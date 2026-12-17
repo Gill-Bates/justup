@@ -58,7 +58,7 @@ jobs:
     # ubuntu-latest migration (actions/runner-images#14748). The docs toolchain
     # is installed from pyproject.toml onto a setup-python interpreter, so the
     # host only has to provide git for the revision-date plugin.
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -178,7 +178,7 @@ jobs:
       )
     needs:
       - build
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       pages: write

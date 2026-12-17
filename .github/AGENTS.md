@@ -7,7 +7,7 @@ GitHub repository automation and assets: CI/CD workflows (PR gate with Python, c
 ## Key Files
 | File | Description |
 |------|-------------|
-| `actionlint.yaml` | actionlint config declaring the `ubuntu-26.04` and `ubuntu-26.04-arm` runner labels that older actionlint releases do not know |
+| `actionlint.yaml` | actionlint config declaring the `ubuntu-26.04-arm` runner label that older actionlint releases do not know |
 | `renovate.json` | Renovate config: `config:best-practices`, weekly schedule (before 6am Monday, Europe/Berlin), max 3 open PRs; auto-merges minor/patch GitHub Actions with digest pinning and 3-day release age, pins Docker digests, groups Python deps from `pyproject.toml` via the `pep621` manager (not auto-merged, labelled `python`), keeps trivy-action always current, majors labelled `breaking-change`, vulnerability alerts labelled `security` |
 | `../tools/verify-libsignal-native.py` | Read-only verifier run inside each release image; checks the libsignal JNI library packaged in the jar (name, ELF header) and dlopen()s it, not a JVM load or Signal delivery |
 | `../tools/verify-runtime-image.py` | Runtime image purity check (no build tools, caches, source trees or object files; filesystem and layers), run before the push |
@@ -38,7 +38,7 @@ GitHub repository automation and assets: CI/CD workflows (PR gate with Python, c
 - The release workflow checks each built image's Nmap worker (privilege separation, scan, traceroute, no `mtr`), libsignal native library (packaging plus dlopen) and runtime-image purity, publishes only a verified candidate index, and compares installed toolchain versions across architectures; it does not prove that Signal starts or sends a message. `security.yml` rescans the published image weekly (untested until its first Actions run).
 
 ### Common Patterns
-- Least-privilege `permissions:` blocks per workflow/job, `concurrency` groups, explicit `timeout-minutes`, named runner images rather than `ubuntu-latest`.
+- Least-privilege `permissions:` blocks per workflow/job, `concurrency` groups, explicit `timeout-minutes`, `ubuntu-latest` for x64 jobs and a named `ubuntu-*-arm` image for arm64, which has no moving label.
 
 ## Dependencies
 

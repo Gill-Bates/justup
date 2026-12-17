@@ -41,7 +41,7 @@ jobs:
     #
     # Nothing here depends on the host's pre-cached toolchains: Python comes
     # from setup-python, which publishes 26.04 builds.
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
@@ -160,7 +160,7 @@ jobs:
 
   container:
     name: Dockerfile + entrypoint
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
@@ -191,7 +191,7 @@ jobs:
 
   frontend:
     name: ESLint + Stylelint + node:test
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
@@ -223,7 +223,7 @@ jobs:
   # Individual shard names are not required checks; the single `browser` gate job below is.
   browser-shards:
     name: Browser shard (${{ matrix.name }})
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -434,7 +434,7 @@ jobs:
     name: Chromium + WebKit UI regressions
     needs: browser-shards
     if: ${{ always() }}
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
@@ -451,7 +451,7 @@ jobs:
   # are required checks: "Browser matrix (shard 1/2)" and "Browser matrix (shard 2/2)".
   browser-matrix:
     name: Browser matrix (shard ${{ matrix.shard }}/2)
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -524,7 +524,7 @@ jobs:
 
   manifest:
     name: pyproject.toml is the only manifest
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
@@ -562,7 +562,7 @@ jobs:
 
   workflows:
     name: Workflow lint (actionlint + shellcheck)
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
@@ -596,7 +596,7 @@ jobs:
 
   source-scan:
     name: Source secrets + misconfiguration
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       TRIVY_VERSION: "0.70.0"

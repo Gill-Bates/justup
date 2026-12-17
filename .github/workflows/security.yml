@@ -33,7 +33,7 @@ jobs:
   # while a newer prerelease exists, which `latest` never follows and this job does not scan.
   resolve:
     name: Resolve published digests
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       IMAGE_NAME: ${{ format('docker.io/{0}/justup', secrets.DOCKERHUB_USERNAME) }}
@@ -73,7 +73,7 @@ jobs:
   scan:
     name: Rescan ${{ matrix.arch }} digest
     needs: resolve
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false

@@ -22,7 +22,7 @@ jobs:
   # Fail fast: cheap tag checks that need no test result run before CI.
   preflight:
     name: Validate tag
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -97,7 +97,7 @@ jobs:
     needs: [preflight, ci]
     # Named runner image: ubuntu-latest migrates in stages and two runs of one
     # tag could otherwise land on different operating systems.
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -240,7 +240,7 @@ jobs:
           set -euo pipefail
           matrix="$(jq -c . <<'JSON'
           {"include": [
-            {"arch":"amd64","runner":"ubuntu-26.04","platform":"linux/amd64","cache_scope":"amd64","test_image":"justup:test-amd64","container_name":"justup-test-amd64","image_suffix":"amd64"},
+            {"arch":"amd64","runner":"ubuntu-latest","platform":"linux/amd64","cache_scope":"amd64","test_image":"justup:test-amd64","container_name":"justup-test-amd64","image_suffix":"amd64"},
             {"arch":"arm64","runner":"ubuntu-26.04-arm","platform":"linux/arm64","cache_scope":"arm64","test_image":"justup:test-arm64","container_name":"justup-test-arm64","image_suffix":"arm64"}
           ]}
           JSON
@@ -778,7 +778,7 @@ jobs:
     name: Create multi-arch manifest
     needs: [meta, build]
     if: needs.build.result == 'success'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       index_digest: ${{ steps.index.outputs.index_digest }}
@@ -1004,7 +1004,7 @@ jobs:
     name: Remove temporary tags (fragments, candidate)
     needs: [meta, build, create-manifest]
     if: always()
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -1052,7 +1052,7 @@ jobs:
       needs.create-manifest.result == 'success' &&
       needs.cleanup-arch-tags.result == 'success' &&
       needs.meta.outputs.is_newest == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1123,7 +1123,7 @@ jobs:
     # tag pruning failing must not hide an already published, verified release.
     # Atomic: draft, upload every asset, verify size and SHA-256, then publish.
     needs: [meta, create-manifest]
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       VERSION: ${{ needs.meta.outputs.version }}
