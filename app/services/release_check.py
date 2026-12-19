@@ -32,6 +32,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
+from gillbates_github_release_checker import highest_stable_tag, is_newer, parse_version
 
 from ..db import notifications as inbox
 from ..db import sqlite as sqlite_db
@@ -57,25 +58,10 @@ MAINTENANCE_RETRY_SECONDS = 60.0
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 _TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
-_VERSION_RE = re.compile(r"^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$")
 _TAG_RE = re.compile(r"^v(\d{1,6})\.(\d{1,6})\.(\d{1,6})$")
 
-Version = tuple[int, int, int]
 
-
-# ─── Version helpers (central, isolated) ─────────────────────────────────────
-
-
-def parse_version(value: object) -> Version | None:
-    """Parse ``1.2.3`` or ``v1.2.3`` into a comparable tuple; anything else (``dev``, rc, ...) is None."""
-    if not isinstance(value, str):
-        return None
-    match = _VERSION_RE.fullmatch(value.strip().removeprefix("v"))
-    return (int(match[1]), int(match[2]), int(match[3])) if match else None
-
-
-def format_version(version: Version) -> str:
-    return "v" + ".".join(str(part) for part in version)
+# ─── Version helpers ─────────────────────────────────────────────────────────
 
 
 def release_url(tag: object) -> str | None:
@@ -83,12 +69,6 @@ def release_url(tag: object) -> str | None:
     if isinstance(tag, str) and _TAG_RE.fullmatch(tag):
         return RELEASE_PAGE_PREFIX + tag
     return None
-
-
-def is_update_available(local: object, remote: object) -> bool:
-    """True only when both versions parse and *remote* is strictly newer than *local*."""
-    local_v, remote_v = parse_version(local), parse_version(remote)
-    return local_v is not None and remote_v is not None and remote_v > local_v
 
 
 # ─── Response handling ───────────────────────────────────────────────────────
@@ -106,19 +86,12 @@ class FetchResult:
 
 
 def latest_stable_tag(releases: list[object]) -> str | None:
-    """Highest SemVer tag among published stable releases; drafts, pre-releases and odd tags are ignored.
+    """Highest stable ``vMAJOR.MINOR.PATCH`` tag among published releases; odd tags are ignored.
 
     The list order (publication date) is irrelevant: a late-published older release must not hide a newer one.
     """
-    best: tuple[Version, str] | None = None
-    for item in releases:
-        if not isinstance(item, dict) or item.get("draft") is not False or item.get("prerelease") is not False:
-            continue
-        tag = item.get("tag_name")
-        version = parse_version(tag) if isinstance(tag, str) and _TAG_RE.fullmatch(tag) else None
-        if version is not None and (best is None or version > best[0]):
-            best = (version, tag)
-    return best[1] if best else None
+    strict = [item for item in releases if isinstance(item, dict) and _TAG_RE.fullmatch(str(item.get("tag_name")))]
+    return highest_stable_tag(strict)
 
 
 def _retry_after_seconds(response: httpx.Response, now: datetime) -> float | None:
@@ -232,7 +205,7 @@ def reconcile_obsolete(conn: sqlite3.Connection, local_version: object) -> int:
     return len(stale)
 
 
-def notify_release(conn: sqlite3.Connection, local: Version, remote_tag: str) -> int | None:
+def notify_release(conn: sqlite3.Connection, local: str, remote_tag: str) -> int | None:
     """Create the single admin notice for *remote_tag*; None when it already exists."""
     return inbox.emit(
         conn,
@@ -240,7 +213,7 @@ def notify_release(conn: sqlite3.Connection, local: Version, remote_tag: str) ->
         category="activity",
         severity="info",
         title=f"justUp! {remote_tag} is available",
-        body=f"Installed: {format_version(local)} · New release: {remote_tag}",
+        body=f"Installed: v{local.removeprefix('v')} · New release: {remote_tag}",
         idempotency_key=f"{EVENT_TYPE}:{remote_tag}",
         audience=inbox.AUDIENCE_ADMINS,
         # No resource_type: the column's CHECK allows no release type; the event type identifies the tag.
@@ -266,9 +239,8 @@ def apply_result(conn: sqlite3.Connection, result: FetchResult, now: datetime) -
             if result.status == "release":
                 state["latest_tag"] = result.tag
             latest = state.get("latest_tag")
-            local = parse_version(local_raw)
-            if local is not None and is_update_available(local_raw, latest):
-                notify_release(conn, local, latest)
+            if is_newer(local_raw, latest):
+                notify_release(conn, local_raw, latest)
             reconcile_obsolete(conn, local_raw)
         else:
             failures = int(state.get("failures") or 0) + 1
