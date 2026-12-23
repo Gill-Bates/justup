@@ -12,7 +12,7 @@ raising DOWN alerts.
   targets show `unknown`. `unknown` never alerts.
 - When the score recovers, checks resume.
 
-The gate state and its history are shown in a dashboard widget.
+The **Monitor Quality** dashboard widget shows the gate state and its history.
 
 ## Settings
 

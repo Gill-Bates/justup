@@ -110,8 +110,7 @@ is printed to the container output, so restrict access to the Docker logs.
 - **Outgoing**: monitors use the address families the container can route. Docker's default
   bridge network has no IPv6 route unless you enable IPv6 on the network. Without a global
   IPv6 route, IPv6 targets fail with `network unreachable` (TCP, certificate), `unreachable`
-  (ping) or `All connection attempts failed` (HTTP), as observed without a global IPv6 route
-  on the test host.
+  (ping) or `All connection attempts failed` (HTTP).
 - **Which address a monitor uses** for a host name with both A and AAAA records: the public-DNS
   lookup (1.1.1.1, 9.9.9.9) asks A before AAAA, then the system resolver's addresses follow.
   Ping and TCP checks try up to four validated addresses in order; HTTP checks try their

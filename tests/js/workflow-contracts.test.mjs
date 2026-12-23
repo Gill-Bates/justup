@@ -79,22 +79,19 @@ test("notification, wizard and SMTP browser suites are listed and run once with 
   assert.equal(runSteps[0].env.JUSTUP_LAYOUT_JUNIT, "${{ runner.temp }}/notification-wizard-smtp.xml");
 });
 
-test("source scan uses the checksum-verified Trivy binary and proves scanner coverage", () => {
+test("source scan installs the latest Trivy through setup-trivy and proves scanner coverage", () => {
   const job = ciWorkflow.jobs["source-scan"];
-  const installIndex = stepIndex(job.steps, (step) => step.name === "Install checksum-verified Trivy", "verified Trivy install");
+  const installIndex = stepIndex(job.steps, (step) => step.name === "Install Trivy", "Trivy install");
   const scanIndex = stepIndex(job.steps, (step) => step.name === "Trivy source scan", "Trivy source scan");
   const install = job.steps[installIndex];
   const scan = job.steps[scanIndex];
-
-  assert.ok(installIndex < scanIndex, "verified binary must be installed before scanning");
-  assert.match(install.run, /sha256sum --check --strict/);
-  assert.match(install.run, /releases\/download\/v\$\{TRIVY_VERSION\}\/trivy_\$\{TRIVY_VERSION\}_Linux-64bit\.tar\.gz/);
-  assert.match(job.env.TRIVY_SHA256, /^[a-f0-9]{64}$/);
-  assert.match(job.env.TRIVY_VERSION, /^\d+\.\d+\.\d+$/);
+  assert.ok(installIndex < scanIndex, "Trivy must be installed before scanning");
+  assert.match(install.uses, /^aquasecurity\/setup-trivy@[a-f0-9]{40}$/);
+  assert.equal(install.with.version, "latest");
   assert.match(scan.run, /trivy fs \\\n\s+--scanners secret,misconfig/);
   assert.match(scan.run, /Falling back to embedded checks/);
   assert.match(scan.run, /tools\/trivy-report\.py status .*--expect-class config/);
-  assert.equal(scan.with, undefined, "the checksum-verified binary is invoked directly");
+  assert.equal(scan.with, undefined, "the installed binary is invoked directly");
 });
 
 test("release publication is gated by image purity and verified candidate manifests", () => {

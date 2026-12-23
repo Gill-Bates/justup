@@ -26,7 +26,8 @@ receive the cookie. Bearer API requests are not affected.
   `401 Invalid credentials` without checking the password. A public client IP is
   then added to the same exponential lockout as a failed sign-in; private (RFC 1918)
   IPs are logged but never locked. It has no configuration.
-- Failed sign-ins lock out IP and username with exponential delay, up to one hour.
+- Failed sign-ins lock out the client IP address with a doubling delay (2 seconds, 4, 8, ...), up to one
+  hour. The username is not locked. A successful sign-in resets the count.
 - Sign-in takes constant time for unknown users.
 
 ## First admin account

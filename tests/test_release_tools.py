@@ -80,18 +80,14 @@ def test_manifest_rejects_two_entries_for_one_architecture_even_with_different_v
         manifest_tool.platform_digests(bad)
 
 
-def test_manifest_cli_verify_and_children(tmp_path, capsys):
+def test_manifest_cli_verify(tmp_path):
     (tmp_path / "digests").mkdir()
     (tmp_path / "digests" / "amd64").write_text(AMD64)
     (tmp_path / "digests" / "arm64").write_text(ARM64)
     manifest = tmp_path / "m.json"
     manifest.write_text(json.dumps(GOOD))
     assert manifest_tool.main(["x", "verify", str(manifest), str(tmp_path / "digests")]) == 0
-    assert manifest_tool.main(["x", "children", str(manifest), "linux/amd64", "linux/arm64"]) == 0
-    assert f"linux/arm64 {ARM64}" in capsys.readouterr().out
-    # A missing child is a failure, not a shorter scan.
-    assert manifest_tool.main(["x", "children", str(manifest), "linux/amd64", "linux/arm64", "linux/s390x"]) == 1
-    assert manifest_tool.main(["x", "children"]) == 2
+    assert manifest_tool.main(["x", "verify"]) == 2
 
 
 FIELDS = {

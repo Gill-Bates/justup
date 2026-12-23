@@ -58,6 +58,6 @@ remain readable.
 See the [justUp! documentation](https://gill-bates.github.io/justup/) for
 Compose, reverse proxies, configuration, backups, and operations.
 
-[MIT License](https://github.com/Gill-Bates/justup/blob/main/LICENSE)
+[Mozilla Public License 2.0](https://github.com/Gill-Bates/justup/blob/main/LICENSE)
 
 [![Buy me a beer](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20beer&emoji=%F0%9F%8D%BA&slug=tnsteinerx&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/tnsteinerx)

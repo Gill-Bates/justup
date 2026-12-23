@@ -61,8 +61,7 @@ After a scan a summary counts the results (for example "16 ports found: 1 confir
   are closed.
 
 Which service Nmap named (and whether it was identified by a probe or only guessed from the
-port table) is stored with the port when you save. The server takes this from its own
-completed scan job, not from the browser, so it cannot be forged by a client.
+port table) is stored with the port when you save.
 
 ### Manual configuration
 
@@ -82,57 +81,41 @@ routing of the container and its host.
 
 ### How it is determined
 
-justUp! opens one HTTPS connection per address family and provider and reads the plain-text
-answer. Nothing is taken from local interfaces, from the incoming request or from proxy headers.
+For IPv4 and IPv6 separately, justUp! asks two independent services over HTTPS which address
+they see. The list is fixed; no URL is configurable.
 
-| Family | Providers | Operator |
+| Family | Services | Operator |
 | --- | --- | --- |
 | IPv4 | `ipv4.icanhazip.com`, `api4.ipify.org` | Cloudflare, ipify |
 | IPv6 | `ipv6.icanhazip.com`, `api6.ipify.org` | Cloudflare, ipify |
 
-Why these services: HTTPS with certificate and host-name verification, separate host names
-that resolve only to A or only to AAAA records (so a family cannot silently fall back to the
-other), a bare-text answer that is parsed only as an IP address, and two unrelated operators
-that can be compared. The list is fixed; no URL is configurable.
-
-Rules the lookup follows:
-
-- The family is forced per lookup. A failed IPv6 lookup never shows an IPv4 address.
-- The host name is resolved once, every answer must be a public address, and the connection
-  goes to that validated address. Redirects are not followed.
-- An answer must be a public address of the requested family. Private (RFC 1918), CGNAT, ULA,
-  link-local, loopback, documentation, IPv4-mapped and NAT64 addresses are discarded, so a
-  Docker bridge address is never shown as a public address.
-- The answer is limited to 256 bytes and the whole lookup to about 8 seconds. Resolver and
-  connection work runs in small bounded pools; while earlier resolver calls are still hanging
-  new lookups fail fast with "Earlier lookups are still running" instead of queueing.
+- A failed IPv6 lookup never shows an IPv4 address.
+- Only public addresses of the requested family are accepted. A private, CGNAT or link-local
+  answer is discarded, so a Docker bridge address is never shown as public.
+- The lookup takes up to about 8 seconds.
 - The lookup is direct. `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` are not used; if one is set,
   the card says so, because HTTP monitors that use it may leave via another address.
-- The last confirmed address of each family is cached with its flag, ASN and location and kept
-  in the settings database, so it survives a restart. It stays until a lookup confirms a
-  different address, then it is replaced; it never expires. A failed lookup (timeout, private
-  answer, no network) keeps showing the cached address as *Available*. The flag, ASN and
-  location are determined again only when the address, the GeoLite2 City or ASN file or the Enhanced
-  Accuracy / Provider Lookup settings change.
-- A result is also held in memory for 300 seconds and concurrent requests share one lookup.
-  **Refresh** asks for a new measurement, but within 10 seconds of the last one the
-  result is returned and labelled "Cached".
+- The last confirmed address of each family is stored with its flag, ASN and location, so it
+  survives a restart. It never expires and is replaced only when a lookup confirms a different
+  address. A failed lookup keeps showing it as *Available*.
+- A result is reused for 5 minutes. **Refresh** measures again, but within 10 seconds of the
+  last measurement it returns that result, labelled "Cached".
 
 ### States
 
 | State | Meaning | Address shown | Copy |
 | --- | --- | --- | --- |
-| Available | One or both providers agree, or the cached address because the last lookup failed | yes | yes |
-| Inconsistent | Providers report different addresses (for example multi-WAN or policy routing) | all observed values as text | no |
-| Unavailable | No route or no DNS record for this family (for example no IPv6) | no | no |
-| Lookup failed | Timeout, TLS or answer error, resolver busy | no | no |
+| Available | Both services agree, only one answered, or the stored address because the lookup failed | yes | yes |
+| Inconsistent | The services report different addresses (for example multi-WAN or policy routing) | all observed values as text | no |
+| Unavailable | No route for this family (for example no IPv6) | no | no |
+| Lookup failed | Name lookup, connection, timeout, TLS or answer error, or earlier lookups still running | no | no |
 | Checking | A lookup is running; a previous address stays visible | previous, if any | no |
 
 IPv4 and IPv6 are independent: an IPv6 failure does not hide the IPv4 address. If the
 request to justUp! itself fails (HTTP error, timeout), the last address shown is kept.
 A first lookup that fails with nothing cached shows *Lookup failed*; an IPv6 that was never
 available shows *Unavailable* with `No IPv6 connectivity.`
-Messages in the card are one short line (for example `Resolved to private address.`). Longer lines are cut with an ellipsis; hover or focus the
+Messages in the card are one short line (for example `No answer in time.`). Longer lines are cut with an ellipsis; hover or focus the
 text for the full explanation. A *Lookup failed* row without a known reason shows only the
 state word.
 
@@ -143,8 +126,7 @@ operator and the location, for example `AS3320 Deutsche Telekom AG · Bonn, Germ
 appears only if it can be determined; if none can, there is no line. The copy button always
 copies the address only. The line is also shown for the cached address.
 
-The data comes from the same sources as the traceroute and the report provider info; there is
-no separate lookup:
+The data comes from the same sources as the traceroute and the report provider info:
 
 | Part | Source | Needs |
 | --- | --- | --- |
@@ -153,29 +135,25 @@ no separate lookup:
 | ASN and operator | Local GeoLite2 ASN database | nothing |
 | ASN and operator (only if missing locally) | ipwho.is, or ip-api Pro with a key (the Provider Lookup sources) | Enhanced Accuracy **and** Provider Lookup on |
 
-The local data comes first. An online source never replaces a local value; it only fills a part
-that is still missing. With **Enhanced Accuracy** off (the default) the server's own public
-address is not sent to any third party for this line, and the ASN is still shown when the local
-ASN database has it. Without the GeoLite2 City or ASN database the matching part can be absent.
-Private or reserved addresses are never looked up. The
-flag image is loaded from the same pinned `flag-icons` CDN URL as in the traceroute; if it does
-not load, the country code is shown instead.
+An online source never replaces a local value; it only fills a missing part. Without the
+GeoLite2 City or ASN database the matching part can be absent. The flag image is loaded from
+the same pinned `flag-icons` CDN URL as in the traceroute; if it does not load, the country code
+is shown instead.
 
-The geolocation belongs to the measurement: it is computed once per fresh lookup, held in the
-same in-memory cache (`Cached`) and renewed by **Refresh**. A change of Enhanced Accuracy
-applies with the next fresh measurement, not to a cached result. The API adds a `geo` object
-per family (`country_code`, `country`, `city`, `asn`, `as_org`; each `null` if unknown, the
-whole object `null` if nothing is known); existing fields are unchanged.
+The line is refreshed with each new measurement, so a change of Enhanced Accuracy does not
+apply to a "Cached" result.
 
 ### Privacy
 
 To find the addresses, icanhazip.com and ipify.org see the public egress address of the
-server and nothing else. justUp! sends no host name, user data or target. The check runs when
-the Network tab opens and on **Refresh**; there is no polling and nothing is stored. The
-endpoint `GET /settings/network/public-egress` is admin-only, limited to 12 requests per
-minute and sent with `Cache-Control: private, no-store`. The optional flag/ASN/location line
-sends the server's public address to ipwho.is (or ip-api Pro) only with Enhanced Accuracy and
-Provider Lookup on, as described above.
+server; justUp! sends them no host name, user data or target. The check runs when the Network
+tab opens and on **Refresh**; there is no polling. Only the last confirmed address of each family
+is stored, with its flag, ASN and location. The card is available to administrators only and is
+[rate limited](../security/rate-limiting.md).
+
+With **Enhanced Accuracy** off (the default), the address is not sent to any third party for the
+flag, ASN and location line. With it on, the server's public address is sent to the online
+geolocation services described in [Traceroute & maps](traceroute.md).
 
 ### Limits of the result
 
@@ -186,53 +164,44 @@ different address. IPv6 may be missing on a Docker network by default (see
 
 ## Status values
 
-Each endpoint has a **transport status**:
+Each endpoint has a status:
 
-| Value | Meaning |
+| Status | Meaning |
 | --- | --- |
-| `PORT_UP` (`up`) | The port was reached (TCP connect succeeded, UDP state `open`). |
-| `PORT_DOWN` (`down`) | The port was confirmed unreachable (TCP refused or timed out after the retries, UDP state `closed` in two consecutive scans). |
-| `PORT_UNKNOWN` (`unknown`) | No reliable result: an uncertain UDP state, a failed scan engine, a stale or missing result. |
+| Up | The port was reached (TCP connect succeeded, UDP state `open`). |
+| Down | The port was confirmed unreachable (TCP refused or timed out after the retries, UDP state `closed` in two consecutive scans). |
+| Unknown | No reliable result: an uncertain UDP state, a failed scan engine, a stale or missing result. |
 
-The wire and database values are lower case; the UI shows `Up`, `Down` and `Unknown` with
-different icon shapes, so colour is never the only cue.
+Each status has its own icon shape, so colour is never the only cue.
 
-The **service identity** is a separate dimension and never changes the transport status:
-
-| Value | Meaning |
-| --- | --- |
-| `SERVICE_IDENTIFIED` | A probe identified the service (name from an active Nmap probe). |
-| `SERVICE_UNKNOWN` | Not identified. A name that only comes from the port table (`nmap-services`) is shown as a hint and does **not** count as identified. Manual ports are unknown. |
-| `SERVICE_CHANGED` | An explicit re-detection found a different service name or product than the stored one. Re-detection only proposes the change; a confirmed change becomes the new `SERVICE_IDENTIFIED` base. A changed version string alone is a note, not a change. |
-
-A changed service never turns a port down and never raises a DOWN alert.
+The **service identity** is separate and never changes the status. A service counts as
+identified only when an Nmap probe recognised it; a name that only comes from the port table is
+a hint. Manual ports have no identified service. A changed service never turns a port down and
+never raises a DOWN alert.
 
 ### Service re-detection
 
-An administrator can run a fresh service detection (`-sV`) for a target with **Detect services**
-in the network diagnostics of the target page. Nothing is stored by the scan itself.
+An administrator can run a fresh service detection for a target with **Detect services** in the
+target editor.
 
-1. **Preview** (`POST /network-scans/services/{id}/preview`) scans the configured ports and
-   lists what would change, grouped as **Service changed** (new or changed service name or product)
-   and **Version only**. Nothing is stored. Only one detection per target runs at a time; a second
-   request meanwhile answers `409`.
-2. **Apply changes** asks in the shared confirmation dialog; Cancel and Escape send nothing and keep
-   the preview. **Confirm** (`POST /network-scans/services/{id}/confirm`) stores the previewed result. A new
-   service or a changed service name or product becomes the stored identity (a change then
-   becomes the new `SERVICE_IDENTIFIED` base). A version-only change only updates the stored version.
+1. **Detect services** scans the configured ports and lists what would change, grouped as
+   **Service changed** (new or changed service name or product) and **Version only**. Nothing is
+   stored. Only one detection per target runs at a time.
+2. **Apply changes** asks for confirmation; Cancel and Escape keep the preview. Confirming stores
+   the previewed result.
 
-The confirmation token is single-use, bound to the administrator and the target, and valid for
-5 minutes. Confirm answers `409` if the target or a stored service changed since the preview or the
-preview expired, and `404` if the token is unknown, already used or no longer stored. Preview allows 5 requests per minute per IP and 2 per minute per user,
-confirm 10 per minute per IP and 5 per minute per user.
+A preview is valid for 5 minutes and can be applied once. If the target or a stored service
+changed since the preview, or the preview expired, applying fails; run **Detect services** again.
+A preview is limited to 5 per minute per IP and 2 per minute per user, applying to 10 per minute
+per IP and 5 per minute per user.
 
-UDP ports are scanned only against the central host (`host`), never against a separate TCP host.
+UDP ports are scanned only against the target host, never against a separate **TCP host**.
 
 ### Host change
 
-When the scan host of a target changes, the stored port observations no longer describe it.
-TCP rows are reset when the effective TCP host (`tcp_host`, or `host` if empty) changes; UDP rows
-are reset when `host` changes. A change of `host` also resets the target status.
+When you change a host, the stored port results no longer describe it. TCP results are reset
+when the **TCP host** (or the target host, if **TCP host** is empty) changes; UDP results are
+reset when the target host changes, which also resets the target status.
 
 ### Overall target status
 
@@ -240,15 +209,14 @@ A target is `down` if at least one enabled endpoint is confirmed down. Otherwise
 `unknown` if at least one endpoint is unknown, otherwise `up`. Unknown endpoints do not
 cause DOWN alerts and do not send recovery messages. Endpoints that were measured keep
 their own status on the target page even when the target as a whole is `unknown`.
-The UDP aggregate follows the same rule: one confirmed `down` port makes it `down`, all ports `up` make it
-`up`, anything else is `unknown`. History and reports get a `udp_up` point only when the aggregate is known;
-an unknown cycle leaves a gap, not downtime.
+The UDP ports together follow the same rule. A check cycle with an unknown UDP result leaves a gap
+in history and reports, not downtime.
 
 ## Uncertain UDP results
 
 UDP has no handshake. Silence can mean an open port that does not answer, a filtering
 firewall or a lost packet. Nmap reports this honestly, and justUp! maps the Nmap state
-like this (the original Nmap state is stored unchanged next to the status):
+like this (the Nmap state is kept next to the status):
 
 | Nmap state | Status | Downtime |
 | --- | --- | --- |
@@ -295,14 +263,14 @@ result, timeout) says nothing about the target. All UDP ports of that run become
 | TCP check | Every target interval (5 s to 24 h), plain connect. |
 | UDP scan | Every `max(target interval, 300 s)`. A scan never overlaps the previous one of the same target; a skipped cycle is logged. |
 | UDP result age | A result older than two UDP intervals counts as `unknown`. |
-| UDP scan timeout | The smaller of 60 s and half the UDP interval (at least 5 s). |
+| UDP scan timeout | 60 s. |
 | Parallel UDP scans | 2 across all targets. A slow scan never delays the other checks of its target. |
 | Monitoring scan | Only the configured ports, no service detection, no extra ports. |
-| Discovery scan (API) | At most 128 ports; 90 s (Quick) or 180 s (Extended) timeout; 2 Nmap runs at once; 1 active scan per address; 4 active jobs per administrator and 16 in total. |
+| Discovery scan | At most 128 ports; 90 s (Quick) or 180 s (Extended) timeout; 2 Nmap runs at once; 1 active scan per address; 4 active jobs per administrator and 16 in total. |
 | Scan job lifetime | 15 min, then `expired` for 5 more minutes, then removed. |
 | Rate limit | 10 scan starts per minute per IP and 3 per minute per user. |
 
-Service detection (`-sV`) runs during discovery and on explicit administrator re-detection, never in a monitoring cycle.
+Service detection runs during discovery and on explicit administrator re-detection, never in a monitoring cycle.
 
 ## Limits compared with application health checks
 
@@ -320,79 +288,50 @@ An open port proves **transport reachability** and nothing more.
 
 ## IPv4 and IPv6 in checks
 
-Established by reading the code and by running checks on a host without a global IPv6
-route (only `fe80::/64`):
-
-- IPv6 literals work: TCP and certificate checks report `network unreachable`, ping `unreachable`
-  and HTTP `All connection attempts failed`; the `Host` header brackets the literal and drops a
-  zone id. Nmap and traceroute add `-6` for an IPv6 target.
-- IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) are judged by their IPv4 part in the SSRF
-  guard, so `::ffff:10.0.0.1` is treated like `10.0.0.1`.
-- For a host name, the public-DNS lookup prefers A before AAAA (queried over the IPv4
-  resolvers 1.1.1.1 and 9.9.9.9), followed by the system resolver's addresses. Ping and
-  TCP try up to four validated addresses in order (the other IP family comes right after the
-  first address) and share the check timeout; HTTP tries its candidates in order. The certificate
-  check uses the first address. The TLS scan tries up to four validated addresses one after another and moves
-  on only when a connection fails.
-- Observation, not changed: only `ENETUNREACH` (101) is labelled `network unreachable` and
-  retried as transient. `EHOSTUNREACH` (113) appears as `[Errno 113] No route to host` and is not
-  treated as retryable. No failing behaviour was reproduced for it.
+- IPv6 addresses can be entered directly. Without IPv6 connectivity the checks report a failure:
+  TCP and certificate checks `network unreachable`, ping `unreachable`, HTTP
+  `All connection attempts failed`. Nmap and traceroute use IPv6 for an IPv6 target.
+- IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) are judged like their IPv4 address when justUp!
+  blocks forbidden targets.
+- For a host name, IPv4 is preferred: justUp! looks up A before AAAA on the public resolvers
+  1.1.1.1 and 9.9.9.9 and then adds the system resolver's addresses. Ping and TCP try up to four
+  addresses (the other IP family comes second) within the check timeout; HTTP tries its addresses
+  in order. The certificate check uses the first address. The TLS scan tries up to four addresses
+  and moves on only when a connection fails.
+- `No route to host` is reported as `[Errno 113] No route to host` and, unlike
+  `network unreachable`, is not retried.
 
 ## Docker image and Nmap version
 
-- The image contains the **latest stable Nmap release at build time**. There is no
-  pinned version number in the repository; a new Nmap release means a new image build.
-  Betas, nightlies, Debian's `nmap` package and third-party downloads are not used, and
-  Nmap is not updated inside a running container.
-- The release workflow resolves the version once (`tools/nmap-release.py latest`),
-  downloads the source archive, verifies its PGP signature against a fixed Nmap signing-key
-  fingerprint and records the SHA-256 of the archive. A failed verification stops the build.
-  Both architectures are then built from that same version and archive hash, which the
-  Dockerfile checks again (`NMAP_VERSION`, `NMAP_SOURCE_SHA256`, both mandatory and part of
-  the BuildKit cache key, so an old cached binary can not be reused).
-- `linux/amd64` and `linux/arm64` are both **compiled natively from the verified source**
-  with identical configure options. The official x86-64 RPM is deliberately not used: it is
-  a statically linked vendor build with its own OpenSSL, which would make the two
-  architectures differ. Compiler and build tools exist only in a builder stage; the
-  runtime image gets the `nmap` binary and the four data files (`nmap-services`,
-  `nmap-service-probes`, `nmap-protocols`, `nmap-rpc`) through three explicit `COPY`
-  lines. There is no Zenmap, Ncat, Nping or NSE.
-- Each image carries build metadata in `/usr/share/doc/nmap/PROVENANCE.txt`:
-  `nmap_version`, `source_url`, `source_sha256`, `signing_key_fingerprint`,
-  `architecture`, `build_method` (`verified-source`), `binary_sha256` and
-  `runtime_dependencies`. Read it with:
+- The image contains the latest stable Nmap release at the time the image was built, compiled
+  from the PGP-verified upstream source. Nmap is not updated inside a running container; a new
+  Nmap release arrives with a new justUp! image.
+- There is no Zenmap, Ncat, Nping or NSE.
+- Each image records its Nmap version and source in `/usr/share/doc/nmap/PROVENANCE.txt`:
 
   ```bash
   docker run --rm --entrypoint cat giiibates/justup:<version> /usr/share/doc/nmap/PROVENANCE.txt
   ```
 
-- The release gates check, per architecture, that `nmap --version` equals the resolved
-  version, that the provenance matches, that TCP and UDP scans produce parseable XML, that
-  the worker runs with the Compose capability set and that both architectures report the
-  same version and source hash. See [Release image](../development/release-image.md).
+  Replace `<version>` with the justUp! image tag.
 
-!!! warning "Not verified here"
-    The `linux/arm64` build and its tests run only in the release workflow on a native
-    arm64 runner; they were not run on the development host. Trivy's vulnerability scan
-    does not see the Nmap binary (it has no package database entry); it covers only the
-    base libraries.
+!!! warning "Vulnerability scans"
+    Scanners such as Trivy do not see the Nmap binary, because it has no package database entry.
+    A clean scan says nothing about Nmap. See
+    [Release image](../development/release-image.md#what-the-vulnerability-scan-sees-of-nmap).
 
 ## Linux capabilities
 
-- UDP scans send raw packets and need `CAP_NET_RAW`. The web process (`uvicorn`) does **not**
-  get that capability and never starts Nmap.
-- In the Docker image, the entrypoint starts a separate **Nmap worker** under its own user
-  (`justup-nmap`, UID/GID 10001) with only `CAP_NET_RAW` as effective, permitted and ambient
-  capability. The web process talks to it over a Unix socket (`/run/justup/nmap.sock`).
-  If the worker dies, a small supervisor restarts it with growing delays and gives up
-  after 8 consecutive failures (the web server keeps running).
+- UDP scans send raw packets and need `CAP_NET_RAW`. The web process does not get that
+  capability and never starts Nmap.
+- In the Docker image, a separate **Nmap worker** runs under its own user (`justup-nmap`,
+  UID/GID 10001) with only `CAP_NET_RAW`. If it dies, it is restarted with growing delays and
+  given up after 8 consecutive failures; the web server keeps running.
 - The Compose file keeps `cap_drop: ALL` and adds only `CHOWN`, `FOWNER`, `SETUID`,
-  `SETGID` and `NET_RAW`. `NET_RAW` was already needed for ping and traceroute.
+  `SETGID` and `NET_RAW`. `NET_RAW` is also needed for ping and traceroute.
   `no-new-privileges` stays on and there is no `privileged: true`.
-- UDP scans run with Nmap's `--privileged` flag in a fixed argument list so Nmap uses the
-  capability instead of checking for UID 0. TCP needs no extra rights.
 - Without `NET_RAW` in the container, UDP scans fail with `permission_denied` and the UDP
-  ports show `unknown`.
+  ports show `unknown`. TCP needs no extra rights.
 - Outside Docker (`python run.py`) justUp! starts its own unprivileged worker. TCP
   discovery works there; UDP needs raw-socket rights that the process does not have.
 
@@ -406,12 +345,9 @@ route (only `fe80::/64`):
   metadata addresses are blocked; private RFC 1918 ranges are allowed). The name is
   resolved once and Nmap receives only the validated IP address, so DNS rebinding between
   validation and scan is not possible.
-- **No free Nmap arguments.** The API accepts only a host, the protocols and the scope. It
-  rejects extra fields, ports, options, ranges, CIDR blocks and host lists. The command
-  line is built on the server from a fixed list and started without a shell.
-- Nmap's XML output is parsed with `defusedxml` (entities and external references
-  refused, 1 MB output cap). Nmap texts are shown as plain text, never as HTML.
-- Nmap's raw output and error text are not echoed into normal logs or API errors.
+- **No free Nmap arguments.** A scan accepts only a host, the protocols and the scope; ports,
+  options, ranges, CIDR blocks and host lists are rejected.
+- Nmap's raw output and error text are not written to normal logs or API errors.
 - A scan-engine failure never crashes the application and never marks a port down.
 
 ## Troubleshooting
@@ -455,7 +391,7 @@ route (only `fe80::/64`):
 ## Nmap licence
 
 Nmap is distributed under the [Nmap Public Source License (NPSL)](https://nmap.org/npsl/)
-and is a registered trademark of Nmap Software LLC. Nmap is **not** covered by justUp!'s MIT
+and is a registered trademark of Nmap Software LLC. Nmap is **not** covered by justUp!'s MPL-2.0
 licence.
 
 The justUp! image redistributes the unmodified upstream Nmap build described above. The
@@ -465,8 +401,5 @@ source archive, for example `https://nmap.org/dist/nmap-<version>.tar.bz2`; the
 `source_url` and `source_sha256` in `PROVENANCE.txt` identify the same archive.
 The build applies no patches, so the source offered by Nmap is the corresponding source.
 
-!!! note "Open decision"
-    The licence gate for redistributing Nmap in the public image was cleared by the
-    project owner. Each GitHub release also carries the verified source archive, its signature
-    and a manifest (see [Release image](../development/release-image.md#nmap-source-archive-as-a-release-asset)).
-    Whether that meets the project's own source-availability policy is not decided here.
+Each GitHub release also carries the verified source archive, its signature and a manifest (see
+[Release image](../development/release-image.md#nmap-source-archive-as-a-release-asset)).

@@ -14,7 +14,6 @@ This module is imported before uvicorn starts to ensure all logs
 from __future__ import annotations
 
 import logging
-import sys
 import time
 
 from gillbates_logging import LineLog
@@ -46,19 +45,8 @@ class HealthEndpointFilter(logging.Filter):
 LOG = LineLog("justup")
 LOG.setup("INFO")
 
-# Apply same format to uvicorn loggers (including access logs)
-_formatter = LOG.formatter()
-_health_filter = HealthEndpointFilter(interval=60)
-
-for _logger_name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
-    _uv_log = logging.getLogger(_logger_name)
-    _uv_log.handlers.clear()
-    _handler = logging.StreamHandler(sys.stderr)
-    _handler.setFormatter(_formatter)
-    if _logger_name == "uvicorn.access":
-        _handler.addFilter(_health_filter)
-    _uv_log.addHandler(_handler)
-    _uv_log.propagate = False
+# uvicorn loggers propagate to the root handler; only the access filter is added here.
+logging.getLogger("uvicorn.access").addFilter(HealthEndpointFilter(interval=60))
 
 # Reduce noise from HTTP clients
 logging.getLogger("httpx").setLevel(logging.WARNING)

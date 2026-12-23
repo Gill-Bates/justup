@@ -2,17 +2,24 @@
 hide:
   - navigation
 ---
-<p align="center">
-  <img class="justup-docs-logo" src="assets/justup-logo.svg" width="320" alt="justUp! Logo">
-</p>
-<p align="center">
-  <strong>Uptime monitoring – done right!</strong>
-</p>
-<p align="center">
+# justUp! { .hero-title }
+
+<div class="hero" markdown>
+
+<img class="justup-docs-logo" src="assets/justup-logo.svg" width="320" alt="justUp! Logo">
+
+<p class="hero__tagline">Uptime monitoring – done right!</p>
+
+[Get started](getting-started/quick-start.md){ .md-button .md-button--primary }
+[View on GitHub](https://github.com/Gill-Bates/justup){ .md-button }
+
+<p>
   <a href="https://hub.docker.com/r/giiibates/justup"><img src="https://img.shields.io/docker/pulls/giiibates/justup?logo=docker&logoColor=white" alt="Docker Pulls"></a>
   <a href="https://hub.docker.com/r/giiibates/justup"><img src="https://img.shields.io/badge/Platform-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey?logo=linux&logoColor=white" alt="Platform"></a>
-  <a href="https://github.com/Gill-Bates/justup"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License"></a>
+  <a href="https://github.com/Gill-Bates/justup"><img src="https://img.shields.io/badge/License-MPL%202.0-green.svg" alt="License"></a>
 </p>
+
+</div>
 
 ## What is justUp!?
 
@@ -23,14 +30,57 @@ database. No external database or agent is needed.
 
 ## Features
 
-- [Monitoring & checks](features/monitoring.md): setup wizard, check types, dashboard.
-- [Alerts](features/alerts.md): DOWN, recovery, and certificate alerts.
-- [Notifications](features/notifications.md): email, Signal, and the in-app inbox.
-- [PDF reports](features/reports.md): availability, SLA, TLS summary, route.
-- [Traceroute & maps](features/traceroute.md): route timeline and map.
-- [Quality gate](features/quality-gate.md): no false alerts when your own network fails.
-- [Users & roles](features/users.md): viewer, alert handler, admin.
-- [Backup & restore](features/backup.md): signed archive.
+<div class="grid cards" markdown>
+
+-   **Monitoring & checks**
+
+    Setup wizard, check types, dashboard.
+
+    [Monitoring & checks](features/monitoring.md)
+
+-   **Alerts**
+
+    DOWN, recovery, and certificate alerts.
+
+    [Alerts](features/alerts.md)
+
+-   **Notifications**
+
+    Email, Signal, and the in-app inbox.
+
+    [Notifications](features/notifications.md)
+
+-   **PDF reports**
+
+    Availability, SLA, TLS summary, route.
+
+    [PDF reports](features/reports.md)
+
+-   **Traceroute & maps**
+
+    Route timeline and map.
+
+    [Traceroute & maps](features/traceroute.md)
+
+-   **Quality gate**
+
+    No false alerts when your own network fails.
+
+    [Quality gate](features/quality-gate.md)
+
+-   **Users & roles**
+
+    Viewer, alert handler, admin.
+
+    [Users & roles](features/users.md)
+
+-   **Backup & restore**
+
+    Signed archive.
+
+    [Backup & restore](features/backup.md)
+
+</div>
 
 ## Quick start
 
@@ -58,4 +108,4 @@ initial password is in `docker logs justup`; you must change it at first sign-in
 [Docker Hub](https://hub.docker.com/r/giiibates/justup){ .md-button }
 [Report a bug](https://github.com/Gill-Bates/justup/issues){ .md-button }
 
-justUp! is released under the MIT license (see the `LICENSE` file in the [repository](https://github.com/Gill-Bates/justup)).
+justUp! is released under the Mozilla Public License 2.0 (see the `LICENSE` file in the [repository](https://github.com/Gill-Bates/justup)).

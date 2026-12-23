@@ -70,8 +70,7 @@ both and a **Quick** or **Extended** scope. Ports Nmap confirmed open are presel
 - **Unavailable worker.** If Nmap is missing or the worker is down or restarting, the form
   shows the reason, **Scan ports** is disabled and the ports can still be entered by hand.
   The state is re-checked when the page regains focus, every 30 s while it is down and on
-  **Check again**. `GET /network-scans/status` reports it; starting a scan answers `503`
-  with `code` `unavailable`.
+  **Check again**.
 
 Details on discovery, status values, uncertain UDP results, capabilities and licence:
 [Network monitoring with Nmap](network-monitoring.md).
@@ -126,8 +125,8 @@ a screen reader announces the series, time, and value.
 
 ## Dashboard
 
-The dashboard shows online, offline, disabled, and total targets, the connection
-quality widget, and the **Downtime overview (24h)**. It refreshes every 30 s and
+The dashboard shows online, offline, disabled, and total targets, the **Monitor Quality**
+widget, and the **Downtime overview (24h)**. It refreshes every 30 s and
 has a refresh button.
 Each row of the **Downtime overview (24h)** is one link: a click, a tap, or Enter on the focused row opens the target with the same last 24 hours already selected. A middle click or Ctrl+click opens it in a new tab. The range applies only to that visit; the address bar does not keep it, so a reload shows the default 24 hours.
 

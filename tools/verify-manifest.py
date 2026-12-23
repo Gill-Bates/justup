@@ -11,8 +11,6 @@ the expected platforms and, for ``verify``, the digests that were scanned and pu
 
   verify <manifest.json> <digest-dir>   <digest-dir> holds one file per architecture, named
                                         after it, containing that image's sha256 digest.
-  children <manifest.json> <platform>...  print "<platform> <digest>" for each child of the
-                                        index; the platform set must match exactly.
 
 ``manifest.json`` is the output of ``docker buildx imagetools inspect --raw``. Standard library only.
 """
@@ -80,12 +78,6 @@ def main(argv: list[str]) -> int:
             index = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
             found = verify(index, pushed_digests(Path(argv[3])))
             print(f"OK: {argv[2]} describes {', '.join(sorted(found))} with the pushed digests")
-            return 0
-        if len(argv) >= 4 and argv[1] == "children":
-            found = platform_digests(json.loads(Path(argv[2]).read_text(encoding="utf-8")))
-            check_platforms(found, argv[3:])
-            for platform in sorted(found):
-                print(f"{platform} {found[platform]}")
             return 0
     except (ManifestError, ValueError, OSError) as error:
         print(f"FAIL: {error}", file=sys.stderr)

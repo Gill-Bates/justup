@@ -1,24 +1,20 @@
 # Rate Limiting
 
-justUp! limits request rates per client with a small built-in, in-memory sliding-window
-limiter (`app/utils/rate_limit.py`). It has no external dependency, no Redis, and no
-background service. Exceeding a limit answers HTTP `429` with a `Retry-After` header.
+justUp! limits request rates per client with a built-in sliding-window limiter. It needs no
+external service. Exceeding a limit answers HTTP `429` with a `Retry-After` header.
 
 ## How it works
 
-- Every rate-limited route has its own counter. Two routes with the same limit string
+- Every rate-limited route has its own counter. Two routes with the same limit
   count separately.
-- A limit is a FastAPI dependency (`dependencies=[Depends(rate_limit("5/minute"))]`). It
-  runs **before** authentication and body validation, so unauthenticated or invalid
-  requests count against the client's budget and cannot bypass it. The `429` also happens
-  before the handler body, so no expensive work (backup, PDF, mail, Signal) starts.
-- Limits use `N/second|minute|hour|day`. A malformed limit fails at startup.
-- Rejected requests are not recorded, so a client that backs off is admitted again as soon as
+- The limit is checked before authentication and input validation, so unauthenticated or invalid
+  requests also count. A rejected request starts no work (backup, PDF, mail, Signal).
+- Rejected requests are not counted, so a client that backs off is admitted again as soon as
   enough earlier requests have left the window.
 
 ## Client identity
 
-The bucket key is the client IP from `resolve_trusted_client_ip`: `X-Forwarded-For`,
+Limits apply per client IP. `X-Forwarded-For`,
 `X-Real-IP`, or `Forwarded` are honoured only when the direct sender is in
 `TRUSTED_PROXIES`; see [Reverse proxy](../configuration/reverse-proxy.md). Forged
 headers from other peers create no new buckets.
@@ -39,8 +35,10 @@ headers from other peers create no new buckets.
 | `/ui/fragments/target-status/{target_id}` | GET | `60/minute` | IP |
 | `/ui/fragments/uptime/{target_id}` | GET | `300/minute` | IP |
 | `/ui/fragments/traceroute/{target_id}` | GET | `10/minute` | IP |
+| `/ui/fragments/signal-qr` | GET | `6/minute` | IP |
 | `/reports/targets/{target_id}/pdf` | GET | `5/minute` | IP |
 | `/reports/targets/{target_id}/pdf/request` | POST | `5/minute` | IP |
+| `/settings/db-health` | GET | `10/minute` | IP |
 | `/settings/tsdb/purge` | POST | `10/minute` | IP |
 | `/settings/alerts/purge` | POST | `10/minute` | IP |
 | `/settings/auth/toggle` | POST | `5/minute` | IP |
@@ -60,6 +58,7 @@ headers from other peers create no new buckets.
 | `/signal/register` | POST | `3/hour` | user |
 | `/signal/verify` | POST | `10/hour` | user |
 | `/targets/{target_id}/test-alert` | POST | `5/minute` | IP |
+| `/targets/{target_id}/alert-users` | PUT | `30/minute` | IP |
 | `/recipients/verify-signal` | POST | `10/minute` | IP |
 | `/recipients/{recipient_id}/recheck-signal` | POST | `5/minute` | IP |
 | `/recipients/{recipient_id}/test` | POST | `10/minute` | IP |
@@ -74,9 +73,6 @@ headers from other peers create no new buckets.
 | `/network-scans/services/{target_id}/preview` | POST | `5/minute` and `2/minute` | IP and user |
 | `/network-scans/services/{target_id}/confirm` | POST | `10/minute` and `5/minute` | IP and user |
 | `/csp-report` | POST | `30/minute` | IP |
-
-A regression test (`tests/test_rate_limit.py`) pins this table, including that no route is
-counted twice.
 
 ## Login limit and lockout
 
@@ -113,16 +109,14 @@ Content-Type: application/json
 ```
 
 `Retry-After` is a whole number of seconds, at least `1`. Clients should wait that long.
-The login page counts down from it; htmx fragments are not swapped on a non-2xx answer.
+The login page counts down from it; the web interface keeps the current content when a partial update is rejected.
 
 ## Memory bound and failure behaviour
 
-- Each counter tracks at most 10,000 client buckets. Expired buckets are removed when the
-  table is full; active buckets are never evicted to make room.
-- If the table is full of active buckets, new clients are rejected with `429` (`Retry-After`
-  up to 60 s) until buckets expire. Known clients keep their counters.
-- Any internal error also rejects the request with `429`. The cause is logged (at most once
-  per minute) and never sent to the client.
+- Each limit tracks at most 10,000 clients at a time. When all are active, new clients are rejected
+  with `429` (`Retry-After` up to 60 s) until entries expire. Known clients keep their counters.
+- If the limiter itself fails, it rejects the request with `429`. The cause is written to the log
+  (at most once per minute) and never sent to the client.
 
 ## Limits of the single-process model
 

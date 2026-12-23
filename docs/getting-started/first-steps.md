@@ -23,9 +23,10 @@ See [Monitoring & checks](../features/monitoring.md).
 
 ## 3. Set up notifications
 
-1. Create at least one recipient with an email address and/or a Signal number.
-2. Assign the recipient to targets.
-3. Configure SMTP and/or signal-cli.
+1. Configure email (Settings > SMTP) and/or register a Signal account (Settings > Signal).
+2. Create at least one recipient with an email address and/or a Signal number. A Signal number
+   needs a registered Signal account.
+3. Assign the recipient to targets.
 
 See [Notifications](../features/notifications.md).
 

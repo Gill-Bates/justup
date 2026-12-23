@@ -1,6 +1,40 @@
 # AGENTS.md
 
+**License:** justUp! is MPL-2.0 (`LICENSE`). The current `gillbates-*` v0.10.0 releases declare MIT. Review the license metadata when moving to compiled releases.
+
 Central rules for AI agents working in this repository. Subdirectory instructions (for example `.github/AGENTS.md`, `.github/workflows/AGENTS.md`) stay valid and add to these.
+
+## Build and release artifacts
+
+Use the `ci-pipelines` release and Trivy gate rules for pipeline changes. Build each release
+image once per target platform. Smoke-test and scan that image in the local Docker store, verify
+its image ID before pushing, and build the multi-arch index from the platform digests returned by
+the pushes. Attach attestations to the published digest. Use the scanner supplied by a reviewed,
+SHA-pinned Trivy action, or a release CLI verified by checksum or signature. Retain the full
+vulnerability report before filtering the blocking verdict.
+
+Use the `python` compiled-distributions, `docker`, and `ci-pipelines` rules for `gillbates-*`.
+Build the stripped Cython wheels once per run, source revision, target platform and Python ABI.
+Use the locked source commit or an explicitly pinned commit for the build. Release tags name the
+versions. Before export, check the expected names and versions, the wheel content allowlist,
+and native ELF modules without `.symtab`, `.debug_*` or `.zdebug_*` sections. Use the producer
+repository's versioned wheel and installed-tree checker. Where a local copy is still needed,
+generate it from the shared source and check it for drift. Tests and the image build reuse the
+same artifact for their variant and verify the exact file set and SHA-256 hashes.
+Pass wheels as a named build context and scope Git credentials to the wheel builder as a BuildKit
+secret. Keep private implementation sources out of all shipped layers. Check the installed
+packages and native imports in the finished image on each shipped platform. Align the builder
+and runtime base by digest. Use the same locked public runtime dependencies and install them
+from hash-checked wheels in tests and the image.
+
+**Current implementation**
+
+`ci.yml` exports `wheels-<arch>` for the test jobs and `docker-build.yml`. The current
+`geoip`, `logging`, and `public-ip` v0.10.0 pins build pure-Python wheels. The builder checks
+the wheel count and the release checks general image purity. Alignment requires compiled releases,
+wheel and installed-tree contents and strip checks, and exact artifact hashes. The release also
+resolves the platform digest by tag after the push and uses a moving Trivy version and filtered
+reports. See `.github/workflows/AGENTS.md` for the job wiring.
 
 ## Heavy local test runs
 

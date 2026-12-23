@@ -8,29 +8,12 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 RELEASE = (WORKFLOWS / "docker-build.yml").read_text(encoding="utf-8")
-SECURITY = (WORKFLOWS / "security.yml").read_text(encoding="utf-8")
-
-
-def matrix_platforms() -> list[str]:
-    block = RELEASE.split("jq -c . <<'JSON'", 1)[1].split("JSON", 1)[0]
-    return sorted(entry["platform"] for entry in json.loads(block)["include"])
-
-
-def test_security_rescan_expects_the_release_matrix_platforms():
-    expected = re.search(r"EXPECTED_PLATFORMS: '([^']+)'", SECURITY).group(1).split()
-    assert sorted(expected) == matrix_platforms()
-
-
-def test_security_rescan_is_read_only():
-    assert "permissions:\n  contents: read" in SECURITY
-    assert not re.search(r"docker/login-action|imagetools create|docker push|:\s*write", SECURITY)
 
 
 def test_purity_gate_runs_before_the_registry_push():
@@ -55,7 +38,7 @@ def test_temporary_tag_cleanup_does_not_depend_on_artifacts():
 
 
 def test_no_trivy_result_is_defaulted_to_zero():
-    assert not re.search(r"\|\|\s*echo 0", RELEASE + SECURITY)
+    assert not re.search(r"\|\|\s*echo 0", RELEASE)
 
 
 def test_published_version_tag_is_checked_before_it_is_written():

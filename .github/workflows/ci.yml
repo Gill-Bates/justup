@@ -3,8 +3,9 @@
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 #
 # CI runs on every branch push and on pull requests targeting main. docker-build.yml
-# calls it for a tagged commit; docs-build.yml deploys pages and security.yml rescans
-# the published image. It runs code, test, container, browser and source-scan gates.
+# calls it for a tagged commit; docs-build.yml deploys pages. It runs the one build of the
+# gillbates wheels plus code, test, container, browser and source-scan gates; docker-build.yml
+# builds its images from those wheels.
 #
 
 name: CI
@@ -31,8 +32,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The gillbates-* wheels are built here once per run and architecture, in the base image family
+  # of the runtime image. The test jobs install them and docker-build.yml builds its images from
+  # them, so the wheels that pass the tests are the wheels that ship. Native runners: a CI runner
+  # wheel is not valid for the Debian image, and arm64 needs its own.
+  wheels:
+    name: Wheels (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            platform: linux/amd64
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            platform: linux/arm64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          cache-binary: false
+      - name: Require the private-repository token
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: ': "${RELEASE_TOKEN:?Missing RELEASE_TOKEN secret (not available to pull requests from forks)}"'
+      # The token is a BuildKit secret, never an ARG or ENV; the target exports only the wheels, flat.
+      - name: Build the gillbates wheels
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PYTHON_LIBRARIES_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          WHEELS_DIR: ${{ runner.temp }}/wheels
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --secret id=python_libraries_token,env=PYTHON_LIBRARIES_TOKEN \
+            --pull \
+            --platform "$PLATFORM" \
+            --target export \
+            --output "type=local,dest=$WHEELS_DIR" \
+            -f .github/docker/Dockerfile.wheels \
+            .
+      - name: Upload wheels
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wheels-${{ matrix.arch }}
+          path: ${{ runner.temp }}/wheels/
+          retention-days: 1
+          if-no-files-found: error
   python:
     name: Ruff + pytest
+    needs: wheels
     # Every job here names its image instead of following ubuntu-latest, which
     # moves x64 runners to Ubuntu 26.04 in a gradual rollout from 2026-10-19 to
     # 2026-11-19 (actions/runner-images#14748) - weeks in which two runs of one
@@ -72,22 +128,24 @@ jobs:
           bash -c 'source "$1"; verify_wheel_provenance "$2" "$3" "$4" "$5"' \
             bash docker/vendor/sslyze/build-wheel.sh "$wheel" pyproject.toml \
             docker/vendor/PROVENANCE.json python
+      - name: Download wheels
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: wheels-amd64
+          path: ${{ runner.temp }}/wheels
       - name: Install latest compatible runtime dependencies
         env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          WHEELS_DIR: ${{ runner.temp }}/wheels
         run: |
           set -euo pipefail
-          : "${RELEASE_TOKEN:?Missing RELEASE_TOKEN secret (not available to pull requests from forks)}"
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
           pip install --only-binary=:all: \
             --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-runtime.txt"
-          # Private shared packages: token via a credential helper, never in the URL or the log.
-          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
-          export GIT_CONFIG_KEY_1=credential.helper
-          export GIT_CONFIG_VALUE_1='!f() { echo username=x-access-token; echo "password=${RELEASE_TOKEN}"; }; f'
-          pip install --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-shared.txt"
+          # The shared packages come from the wheels job (no git, no token): one wheel per pin.
+          test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
+          pip install "$WHEELS_DIR"/gillbates_*.whl
           pip check
 
       # Dev tools are a separate, deliberate step: pyproject.toml pins them with
@@ -223,6 +281,7 @@ jobs:
   # Individual shard names are not required checks; the single `browser` gate job below is.
   browser-shards:
     name: Browser shard (${{ matrix.name }})
+    needs: wheels
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -269,22 +328,24 @@ jobs:
           node-version: "24"
           cache: npm
 
+      - name: Download wheels
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: wheels-amd64
+          path: ${{ runner.temp }}/wheels
       - name: Install latest compatible runtime dependencies
         env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          WHEELS_DIR: ${{ runner.temp }}/wheels
         run: |
           set -euo pipefail
-          : "${RELEASE_TOKEN:?Missing RELEASE_TOKEN secret (not available to pull requests from forks)}"
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
           pip install --only-binary=:all: \
             --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-runtime.txt"
-          # Private shared packages: token via a credential helper, never in the URL or the log.
-          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
-          export GIT_CONFIG_KEY_1=credential.helper
-          export GIT_CONFIG_VALUE_1='!f() { echo username=x-access-token; echo "password=${RELEASE_TOKEN}"; }; f'
-          pip install --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-shared.txt"
+          # The shared packages come from the wheels job (no git, no token): one wheel per pin.
+          test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
+          pip install "$WHEELS_DIR"/gillbates_*.whl
           pip check
 
       - name: Install dev tools
@@ -451,6 +512,7 @@ jobs:
   # are required checks: "Browser matrix (shard 1/2)" and "Browser matrix (shard 2/2)".
   browser-matrix:
     name: Browser matrix (shard ${{ matrix.shard }}/2)
+    needs: wheels
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -480,22 +542,24 @@ jobs:
           node-version: "24"
           cache: npm
 
+      - name: Download wheels
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: wheels-amd64
+          path: ${{ runner.temp }}/wheels
       - name: Install latest compatible runtime dependencies
         env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          WHEELS_DIR: ${{ runner.temp }}/wheels
         run: |
           set -euo pipefail
-          : "${RELEASE_TOKEN:?Missing RELEASE_TOKEN secret (not available to pull requests from forks)}"
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
           pip install --only-binary=:all: \
             --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-runtime.txt"
-          # Private shared packages: token via a credential helper, never in the URL or the log.
-          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
-          export GIT_CONFIG_KEY_1=credential.helper
-          export GIT_CONFIG_VALUE_1='!f() { echo username=x-access-token; echo "password=${RELEASE_TOKEN}"; }; f'
-          pip install --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-shared.txt"
+          # The shared packages come from the wheels job (no git, no token): one wheel per pin.
+          test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
+          pip install "$WHEELS_DIR"/gillbates_*.whl
           pip check
 
       - name: Install frontend tools
@@ -598,29 +662,18 @@ jobs:
     name: Source secrets + misconfiguration
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      TRIVY_VERSION: "0.70.0"
-      TRIVY_SHA256: 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
     steps:
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      # Use the official release asset directly; setup-trivy's bootstrap failed after resolving the tag.
-      - name: Install checksum-verified Trivy
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          binary_dir="$RUNNER_TEMP/trivy-bin"
-          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 \
-            --output "$archive" \
-            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          printf '%s  %s\n' "$TRIVY_SHA256" "$archive" | sha256sum --check --strict
-          mkdir -p "$binary_dir"
-          tar -xzf "$archive" -C "$binary_dir" trivy
-          echo "$binary_dir" >> "$GITHUB_PATH"
-          "$binary_dir/trivy" --version
+      - name: Install Trivy
+        # Pinned to an immutable commit SHA, see GHSA-69fq-xp46-6x23.
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        with:
+          version: 'latest' # zizmor: ignore[unpinned-tools] latest Trivy by maintainer decision
+          cache: true
 
       # The release image scan owns vulnerabilities. Scan source here and prove
       # the Dockerfile misconfiguration scanner actually analyzed a config.

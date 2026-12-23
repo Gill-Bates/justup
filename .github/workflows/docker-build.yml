@@ -326,6 +326,12 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # The gillbates wheels the CI gate of this run built and tested for this architecture.
+      - name: Download wheels
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: wheels-${{ matrix.arch }}
+          path: ${{ runner.temp }}/wheels
       # The shared base digest and signal-cli release come from meta.
       - name: Build image for smoke tests
         env:
@@ -339,12 +345,11 @@ jobs:
           BUILD_DATE: ${{ needs.meta.outputs.build_date }}
           VCS_REF: ${{ github.sha }}
           TEST_IMAGE: ${{ matrix.test_image }}
-          PYTHON_LIBRARIES_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          WHEELS_DIR: ${{ runner.temp }}/wheels
         run: |
           set -euo pipefail
-          : "${PYTHON_LIBRARIES_TOKEN:?Missing RELEASE_TOKEN secret}"
           docker buildx build \
-            --secret id=python_libraries_token,env=PYTHON_LIBRARIES_TOKEN \
+            --build-context "wheels=$WHEELS_DIR" \
             --pull \
             --platform "$PLATFORM" \
             --target runtime \
@@ -675,9 +680,9 @@ jobs:
         # commit in March 2026 (GHSA-69fq-xp46-6x23). Runs between the Docker Hub logins.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: 'latest'
           cache: "true"
           image-ref: "${{ matrix.test_image }}"
-          # The reviewed action revision defaults to Trivy v0.70.0.
           format: "json"
           output: "trivy-${{ matrix.image_suffix }}.json"
           exit-code: "1"

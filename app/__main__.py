@@ -35,27 +35,11 @@ UVICORN_LOG_CONFIG = {
     "filters": {
         "access_debug": {"()": _AccessToDebugFilter},
     },
-    "formatters": {
-        "default": {"()": LOG.formatter},
-        "access": {"()": LOG.formatter},
-    },
-    "handlers": {
-        "default": {
-            "formatter": "default",
-            "class": "logging.StreamHandler",
-            "stream": "ext://sys.stderr",
-        },
-        "access": {
-            "formatter": "access",
-            "filters": ["access_debug"],
-            "class": "logging.StreamHandler",
-            "stream": "ext://sys.stderr",
-        },
-    },
     "loggers": {
-        "uvicorn": {"handlers": ["default"], "level": "INFO", "propagate": False},
-        "uvicorn.error": {"handlers": ["default"], "level": "INFO", "propagate": False},
-        "uvicorn.access": {"handlers": ["access"], "level": "WARNING", "propagate": False},
+        # No handlers: records propagate to the root handler that LineLog.setup installed.
+        "uvicorn": {"level": "INFO"},
+        "uvicorn.error": {"level": "INFO"},
+        "uvicorn.access": {"level": "WARNING", "filters": ["access_debug"]},
     },
 }
 
@@ -86,7 +70,7 @@ def main() -> None:
     try:
         cfg = load_config()
     except ConfigValidationError as exc:
-        print(f"\n❌ FATAL: {exc}\n", file=sys.stderr)  # noqa: T201 - startup abort before logging is configured
+        LOG.print_log("CRITICAL", LOG.tags["CRITICAL"], f"FATAL: {exc}")
         raise SystemExit(1) from exc
     app = create_app()
 

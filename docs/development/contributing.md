@@ -38,6 +38,18 @@ Every data table follows one contract in `ui.css` ("Responsive data tables"); a 
 - Card mode: an `rtable` switches to label/value cards when its viewport is narrower than `40rem` (`@container ju-table`). The decision follows the available width, so an open sidebar, a dashboard widget or browser zoom are handled alike. No column is hidden; `ellipsis` and `table-layout: fixed` are not used.
 - Bespoke card layouts (Targets, Users) are allowed only when the data needs them and live inside the same container query.
 - Check: `tests/layout/audit.js` fails on `table-ellipsis`, `table-cell-clipped`, `table-cell-hidden`, `table-scroll-not-operable`, `table-viewport-unlabelled` and `table-mode-mismatch`; the runner seeds long names, many TCP ports and long e-mail addresses.
+
+## PDF typography
+
+- ReportLab report text uses the embedded IBM Plex Sans fonts (Regular, Bold, Italic, Bold Italic)
+  and must be shaped with HarfBuzz (`uharfbuzz`). Generation fails if a font cannot be shaped or
+  lacks a glyph. Material Icons are symbols and stay unshaped.
+- In `app/services/pdf_report.py`, use `_paragraph_style()`, `_draw_text()` and `_text_width()`.
+  Do not use `pdfmetrics.stringWidth()` for report layout.
+- A typography change must keep the shaping contract tests and the full-report rendering checks
+  passing (`tests/test_pdf_report_contracts.py`): searchable text, embedded fonts and layout on A4
+  and Letter.
+
 ## Versioning and release
 
 - The version lives only in `pyproject.toml`.
@@ -53,4 +65,4 @@ Every data table follows one contract in `ui.css` ("Responsive data tables"); a 
   `CHANGELOG.md` (all categories: `New`, `Changed`, `Fix`, `Security`). The heading needs
   the ` - date` part to be found.
 
-justUp! is released under the MIT license; contributions are accepted under it.
+justUp! is released under the Mozilla Public License 2.0; contributions are accepted under it.

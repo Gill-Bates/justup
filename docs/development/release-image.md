@@ -8,7 +8,7 @@ Release images are not bit-for-bit reproducible.
 |-------|-------------------|
 | Python base image | The release workflow (`.github/workflows/docker-build.yml`, step "Resolve rolling toolchain versions") resolves `python:3.14-slim` once per release to `python:3.14-slim@sha256:…` and passes it as `PYTHON_BASE` to both architecture builds. Both architectures therefore build on the same base index, even if the tag moves during the run. |
 | Rust toolchain of the libsignal stage | `RUST_IMAGE` in `docker/Dockerfile`, by tag and digest. |
-| Shared `gillbates-*` packages | Pinned by git tag in `pyproject.toml`, installed in `deps-builder` with the BuildKit secret `python_libraries_token` (the `RELEASE_TOKEN` secret in CI); git and the token exist only inside that `RUN`. |
+| Shared `gillbates-*` packages | Pinned by git tag in `pyproject.toml`, built once per run and architecture by the `wheels` job of `ci.yml` (BuildKit secret `python_libraries_token`, the `RELEASE_TOKEN` secret in CI). The tests install these wheels, and `deps-builder` installs the same ones from the named build context `wheels`; the image build has no git and no token. |
 | Vendored SSLyze | The local wheel in `docker/vendor/wheels/`, pinned by version in `pyproject.toml` and verified against `docker/vendor/PROVENANCE.json`. |
 | signal-cli | Resolved once per release from the latest GitHub release and shared by both builds. Its asset is checked against the SHA-256 digest GitHub publishes. |
 | Built architecture digests | The workflow records one image digest per architecture and builds the manifest from those digests. |
@@ -17,7 +17,9 @@ Release images are not bit-for-bit reproducible.
 
 ## Nmap
 
-Nmap is not pinned. The release workflow resolves the latest stable release once, verifies its PGP signature and source hash and builds both architectures from that same source (details: [Network monitoring with Nmap](../features/network-monitoring.md#docker-image-and-nmap-version)). A new Nmap release ships with the next justUp image build.
+Nmap is not pinned. The release workflow resolves the latest stable release once (`tools/nmap-release.py latest`), verifies its PGP signature against a fixed Nmap signing-key fingerprint and records the SHA-256 of the archive. A failed verification stops the build. Both architectures are compiled natively from that same source with identical configure options; `NMAP_VERSION` and `NMAP_SOURCE_SHA256` are mandatory build arguments that the Dockerfile checks again. The official x86-64 RPM, betas, nightlies and Debian's `nmap` package are not used. A new Nmap release ships with the next justUp image build.
+
+The runtime image gets the `nmap` binary and four data files (`nmap-services`, `nmap-service-probes`, `nmap-protocols`, `nmap-rpc`); compiler and build tools stay in the builder stage. `/usr/share/doc/nmap/PROVENANCE.txt` records `nmap_version`, `source_url`, `source_sha256`, `signing_key_fingerprint`, `architecture`, `build_method`, `binary_sha256` and `runtime_dependencies`. The release gates check per architecture that `nmap --version` equals the resolved version, that the provenance matches, that TCP and UDP scans produce parseable XML, that the worker runs with the Compose capability set and that both architectures report the same version and source hash.
 
 ### Nmap source archive as a release asset
 
@@ -112,7 +114,7 @@ A layer that is large in `docker history` but small in the manifest compresses w
 
 ## Updates
 
-Renovate (`.github/renovate.json`) has a Docker rule with `pinDigests` and proposes digest and version updates for images referenced in the Dockerfile, such as `RUST_IMAGE`. The Python base digest of a release comes from the workflow, not from a pin in the repository, so there is no second pin to keep in sync.
+Images referenced in the Dockerfile, such as `RUST_IMAGE`, carry a digest pin that is updated by hand. The Python base digest of a release comes from the workflow, not from a pin in the repository, so there is no second pin to keep in sync.
 
 ## Published version tags are immutable
 

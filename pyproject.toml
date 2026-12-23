@@ -7,7 +7,8 @@ name = "justup"
 version = "1.0.4"
 description = "justUp! - Lightweight Uptime Monitor"
 requires-python = ">=3.14"
-license = "MIT"
+license = "MPL-2.0"
+license-files = ["LICENSE"]
 # The gillbates-* packages come from the private python-libraries repository, pinned by release tag; they
 # are the only requirements installed from git (pure Python, so a wheel is built on the fly: Docker and CI
 # install them in a separate step without --only-binary, with a token that never reaches the image).
@@ -26,8 +27,8 @@ dependencies = [
     "dnspython>=2.9.2",
     "email-validator>=2.3.0",
     "fastapi>=0.162.3",
-    "gillbates-geoip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-geoip-v0.10.0#subdirectory=packages/geoip",
     "gillbates-github-release-checker @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-github-release-checker-v0.1.1#subdirectory=packages/github-release-checker",
+    "gillbates-geoip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-geoip-v0.10.0#subdirectory=packages/geoip",
     "gillbates-logging @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-logging-v0.10.0#subdirectory=packages/logging",
     "gillbates-public-ip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-public-ip-v0.10.0#subdirectory=packages/public-ip",
     "httpx>=0.28.1",
@@ -57,13 +58,12 @@ dev = [
     "pytest-xdist==3.8.0",
     "ruff==0.17.5",
 ]
-# Documentation toolchain (MkDocs + Material). Direct dependencies are pinned
+# Documentation toolchain (Zensical). Direct dependencies are pinned
 # here; transitive ones are resolved by docs-build.yml, frozen with
 # `pip freeze --all` and Trivy-scanned as that frozen set. Keep this list to
 # direct deps.
 docs = [
-    "mkdocs==1.6.1",
-    "mkdocs-material==9.8.1",
+    "zensical==0.1.7",
     "pymdown-extensions==13.1",
 ]
 

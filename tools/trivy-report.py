@@ -4,7 +4,7 @@
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 #
 
-"""Evaluate a Trivy JSON image report; one place for the release gate, the summary and the rescan.
+"""Evaluate a Trivy JSON image report; one place for the release gate and the summary.
 
 A report counts only when it proves that something was scanned: a JSON object with a non-empty
 ``Results`` list that includes an OS-package result (an image without one was not recognized) and,

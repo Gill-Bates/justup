@@ -18,7 +18,7 @@ Three layers decide whether a new measurement happens:
   starts exactly one new scan. An open page does the same when it becomes
   visible again; a hidden tab never scans, and switching between Dashboard and
   Network diagnostics never reloads. Several browser tabs coalesce into one scan
-  where the browser supports Web Locks or `localStorage` leases.
+  where the browser supports it.
 - **Run new scan.** The refresh icon starts a scan at any time and bypasses both
   caches. The server still allows one scan per target and host at a time and
   rejects a repeat within 15 seconds (HTTP 429, honoured by the page).
@@ -32,16 +32,12 @@ Three layers decide whether a new measurement happens:
   shifts the 24 hours by that offset at most.
 
 Only successful measurements are stored. The browser cache is separated by user
-and target, and by the target's route destination: editing the host or re-creating
-a target under a reused id starts a new entry. Entries are kept as rendered
-fragment HTML in `localStorage` (at most 12 entries of 256 KiB; expired ones are
-dropped after 7 days) and inserted like a live response. Without usable storage
-the page works as before and keeps the result in memory only.
-- **Changed IXP data.** The page carries a key for the active IXP data. An entry
-  stored under another key is dropped and the next view asks the server, which
-  renders its stored route again with the current locations; no new scan runs. This
-  needs the route in the server's memory (kept for 24 hours, lost on restart). After
-  a restart the next view measures once. An unchanged re-import keeps the key.
+and target; editing the host or re-creating a target starts a new entry. It keeps at most
+12 routes, and expired ones are removed after 7 days. Without usable browser storage the
+page keeps the result in memory only.
+
+- **Changed IXP data.** After the IXP data changes, the next view updates the stored route's
+  locations without a new scan. After a server restart, it measures once.
 
 !!! note "Privacy"
     A stored route can contain internal IP addresses and host names. It stays in
@@ -51,10 +47,9 @@ the page works as before and keeps the result in memory only.
 
 ## Method and limits
 
-- **Probe order.** The first attempt is Nmap host discovery with its default probes
-  (`-sn --traceroute`). Only if that yields no trace (no trace found or time-out) does
-  one fallback run with a single port probe (default TCP 443) follow. A TCP or UDP probe
-  requested by the caller runs first, alone. There is never a third attempt.
+- **Probe order.** The first attempt is Nmap host discovery with its default probes. Only if
+  it finds no route (no trace or time-out) does one fallback with a single TCP port 443 probe
+  follow. There is never a third attempt.
 - **Privileges.** Nmap runs with `--privileged` and needs `NET_RAW`. The worker
   receives only that capability; without it the page reports a permission error.
 - **Limits.** At most 30 hops. One shared deadline covers name resolution and all
@@ -71,52 +66,12 @@ the page works as before and keeps the result in memory only.
   traceroute is unavailable.
 
 ## Measured behaviour
-Measured in a three-router lab (network namespaces, IPv4 and IPv6) with Nmap 7.993 from the
-runtime image under the Compose capability profile, against `mtr --json -n -c 3 -m 20` 0.95
-(the removed tool). 10 runs per cell (5 for the last two rows), one trace at a time, p50 in
-seconds. The lab is a clean, low-latency path; absolute times on the internet differ.
+Lab measurements with Nmap (a clean, low-latency network; internet times differ):
 
-| Scenario | MTR p50 | Nmap p50 | Route found |
-| --- | --- | --- | --- |
-| Clean path, 3 hops | 7.8 | 0.2 (IPv6), 0.6 (IPv4)¹ | both: all 3 hops |
-| Router without *time exceeded*, target drops ping | 8.6 | 2.1 | Nmap: 2 hops, destination reached. MTR: 1 hop, destination not reached |
-| Target also drops all TCP and UDP | 8.6 | 2.1 (IPv4), 3.1 (IPv6, no trace) | IPv4: Nmap reached the destination; IPv6: the first attempt found no trace, the fallback (through the worker) found 1 hop after 11.2 s |
-| Target down | 9.0 | 3.1 (no trace), 11.2 with the fallback | MTR shows the routers up to the failing one; plain Nmap often shows nothing |
-
-¹ Back-to-back IPv4 runs hit the kernel's ICMP rate limit (one *time exceeded* per second), so
-some Nmap runs missed a hop and were retried; the IPv6 runs did not.
-
-- **Faster** on a healthy path (about 0.2–0.6 s against 7.8 s), because Nmap sends its probes
-  once instead of three rounds per hop. **Slower** when the target stays silent: after the
-  first attempt returns nothing, the fallback needs up to about 11 s; MTR always needs 8–9 s.
-- When a router or the target blocks ping, Nmap's discovery probes found the destination in
-  cases where MTR's ICMP probes did not.
-- **Probe volume.** Per trace Nmap sent 15–27 packets and MTR 18–59 (counter delta on the
-  client interface, includes unrelated background traffic of the container).
-- **Concurrency.** Two traces run in parallel; the third is refused as *busy* by design (5 of
-  15 requests in a three-parallel run). Nmap is one short process per trace (about 27 MB peak
-  RSS).
-- **Lost compared with MTR:** per-hop loss and average, best and worst round-trip time. A
-  hop's single RTT is one sample and says nothing about loss or stability.
-- **Worker overhead:** about 0–0.5 s over a plain Nmap call (socket, validation, XML parsing).
-- **Sustained load (fake Nmap, not a network measurement).** Test double with 0.8 s per process,
-  5 scan loops and 3 trace loops for 12 s: peak 3 Nmap processes, 33 scans and 15 traces
-  completed, 238 trace requests refused as *busy* (retries every 0.1 s, none queued), longest
-  scan wait 2.5 s, longest trace 0.85 s. Neither kind starved: scans keep two slots, traces one.
-- **Abort, error, time-out (same test double).** 48 mixed scans and traces with failing,
-  hanging and cancelled processes: all slots were free again afterwards and no Nmap process
-  stayed behind. Refused traces used to leave one idle lock entry per address; they no
-  longer do.
-- **IPv6 and a switched-off target (fixture output, not a measurement).** A silent IPv6
-  target runs discovery, then one fallback with `-6` on both runs. Only the router that
-  answered is shown; the destination is never added as a hop, and a target without any route
-  reports *no trace*.
-- **Not measured:** public IPv6 and three parallel traces against a real host. The test
-  environment had no `nmap` binary and no IPv6 route to the internet, so these remain open,
-  as does arm64 (CI only).
-
-If the silent-target case matters, a tuning option would be a shorter budget for the first
-attempt (it currently takes 40 % of the request time); this was not implemented.
+- A trace of a healthy path usually takes under a second.
+- A target that does not answer takes longer: up to about 11 s when the fallback probe runs.
+- A target that is down often yields no route at all.
+- A hop has a single round-trip time. It says nothing about packet loss or stability.
 
 ## Route timeline
 
@@ -187,9 +142,8 @@ justUp! picks one location per hop. Local sources come first; online services ar
 only a fallback (see [Enhanced Accuracy](#enhanced-accuracy-online-geolocation)). Sources:
 
 - **POP detection** from curated hostname-code mappings and explicitly reviewed
-  learned aliases. The PeeringDB refresh stores city-level facility evidence but
-  never creates a hostname alias from a facility alone. Refresh status is at
-  `GET /api/admin/pop/status`; UN/LOCODE import remains a placeholder.
+  learned aliases. A PeeringDB facility alone never creates a hostname alias.
+  Administrators can read the refresh status at `GET /api/admin/pop/status`.
 - **GeoLite2-City** (offline; the GeoLite2-ASN file is updated together with it and
   supplies the ASN of an address). Without the database, traceroute still works, but
   such hops stay off the map. A GeoLite2 point is plotted only when its accuracy
@@ -203,12 +157,9 @@ only a fallback (see [Enhanced Accuracy](#enhanced-accuracy-online-geolocation))
   and a country only when all facilities lie in one country; the administrative
   country of the exchange record is never used. A refresh whose facility data is
   incomplete does not replace the last complete snapshot.
-  After an update that adds the IXP data, the first import does not wait for the
-  30-day freshness window of the facility import: it starts a few minutes after
-  start (`IXP snapshot missing` in `auto_refresh.next_attempt_reason`). A failed
-  attempt, including HTTP 429, keeps the data in place and waits with the normal
-  backoff (15 minutes, doubling, at most 24 hours). `GET /api/admin/pop/status`
-  shows the active snapshot as `ixp_snapshot` (`null` until the first import).
+  After an update that adds the IXP data, the first import starts a few minutes after
+  start. A failed attempt, including HTTP 429, keeps the existing data and retries with a
+  growing delay (15 minutes, doubling, at most 24 hours).
 - **Latency check.** A GeoIP or online position that the measured round-trip times rule
   out is dropped, with or without IXP data. Light in fibre covers about 200 km per
   millisecond, and a probe to a later hop passes the earlier ones, so two hops cannot be
@@ -222,10 +173,8 @@ only a fallback (see [Enhanced Accuracy](#enhanced-accuracy-online-geolocation))
 
 GeoLite2 is queried first. Its result counts as high quality when it has valid
 coordinates, a real city (not only a region), a country code and an accuracy radius
-of at most 25 km. The 25 km limit is a justUp! product decision
-(`MAX_CITY_RADIUS_KM`), not an official MaxMind limit: MaxMind's radius only means
-that the true location lies inside it with roughly 67 % confidence. It is to be
-revisited with real traceroute data.
+of at most 25 km. The 25 km limit is set by justUp!, not by MaxMind: MaxMind's radius
+only means that the true location lies inside it with roughly 67 % confidence.
 
 | GeoLite2 result | Quality | Online call |
 | --- | --- | --- |
@@ -256,13 +205,11 @@ and needs no restart.
 An online result has no evidenced accuracy, so it never replaces a local position.
 For a coarse local result (region or country only) it may supply the place name
 when it agrees on the country and lies near the local position; coordinates, source
-and accuracy class stay local (`place_source` in the decision marks this text-only
-use). Without any local position, the online position is used and stays
+and accuracy class stay local. Without any local position, the online position is used and stays
 approximate. Contradicting sources are reported and the hop stays approximate.
 
-The online lookups of one route run concurrently (4 workers, one request per
-distinct IP, 10 s budget per route). Offline results are available immediately;
-IPs not answered in time keep their local result. Provider lookup (ASN/ISP) is
+The online lookups of one route have a 10 s time budget. Hops not answered in time keep
+their local result. Provider lookup (ASN/ISP) is
 independent of this fallback.
 
 Without a usable source the location stays unknown; justUp! does not guess. If two

@@ -10,7 +10,7 @@ on different transport paths:
 
 ## Session token
 
-The session token is a random, opaque string (`secrets.token_urlsafe(32)`), not a
+The session token is a random, opaque string, not a
 signed or self-describing token. justUp! stores only an HMAC-SHA256 hash of it in
 SQLite, keyed with a key derived from `SECRET_KEY`, so a database copy does not
 reveal usable tokens. The CSRF token is also random and is checked by comparison
@@ -65,7 +65,8 @@ Every unsafe request (`POST`, `PUT`, `PATCH`, `DELETE`) that is authenticated by
 `X-CSRF-Token` header (value of the `csrf_token` cookie) and a matching `Origin` header; otherwise it
 answers `403`. `/ui/*`, `/login`, `/me/theme`, `/me/complete-required-change`, `/me/dashboard-layout` and
 `/logout` require the CSRF header in every case. Bearer requests do not need it. The `csrf_token` cookie
-lives as long as the longest session (7 days) and is renewed after each checked request.
+lives as long as the longest session (7 days). A new value is set after sign-in, a forced password change
+and sign-out, so read it from the cookie again after these calls.
 
 ## Token lifetime
 

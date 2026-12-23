@@ -93,13 +93,11 @@ Only the immediate SMTP answer is evaluated:
 
 - A recipient rejected with 5xx, or a message rejected after `DATA` with 5xx, fails at once. A 4xx
   answer is retried with backoff.
-- A queue entry has exactly one recipient address; an entry with several addresses is not sent. Should a
-  server still accept only part of the recipients, the entry fails without retry (a retry would send a
-  copy to the recipients that already received it); the log shows the count and codes, not addresses.
+- A queue entry has exactly one recipient address. If a server accepts only part of the recipients,
+  the entry fails without retry, so nobody receives a second copy.
 - A lost connection before the message content was sent is retried as "not accepted". A timeout,
   disconnect or TLS record error while the content or the final answer is outstanding leaves the
-  acceptance unknown: it is retried and marked `[UNCERTAIN]`. The phase is taken from the `DATA`
-  exchange; an interruption between the `DATA` command and the first answer is counted as "not accepted".
+  acceptance unknown: it is retried and marked `[UNCERTAIN]`.
 - Once the server answered 250 after `DATA`, a failing `QUIT` or close cannot change the result.
 - No `VRFY`, no MX lookup of recipients and no DSN request is used.
 
@@ -121,9 +119,9 @@ when email itself is down, and they never trigger another email:
   outage entry is switched to the final state instead of adding a second warning.
 - **Email handoff recovered:** the first accepted message after a reported outage creates one entry
   stating that the SMTP handoff succeeded again. It does not say that mail was delivered. A restart
-  neither loses an open outage nor creates a recovery: the state is stored in the `settings` table.
+  neither loses an open outage nor creates a recovery.
 
-On the dashboard and in Settings, failed handoffs of the last 24 hours (`failed_recent`) mark the queue
+On the dashboard and in Settings, failed handoffs of the last 24 hours mark the queue
 as failed even when nothing is waiting; older failures only appear in the log. Flush removes failed
 entries.
 
@@ -134,10 +132,8 @@ the queue or clear the log.
 ### Background service alerts
 
 The service watchdog reports to the same inbox (category *activity*, admins only), so a failing
-background service is visible although the web server stays healthy. The alert is written with its own
-short database connection and does not depend on the monitoring scheduler or the SMTP queue; it never
-sends an email. If the database is briefly unreachable, the alert is queued in memory (at most 50) and
-stored as soon as it is back, as long as the process runs.
+background service is visible although the web server stays healthy. It works without the monitoring
+scheduler and the email queue, and it never sends an email.
 
 | Entry | When | Severity |
 | --- | --- | --- |
@@ -151,20 +147,18 @@ The first stable run after a container start also closes an entry a previous pro
 service name, time, state, crash count and the exception class name are stored, never an error message.
 Orderly shutdown and a backup restore are not crashes and raise nothing.
 
-Services that catch errors inside their own loop report each iteration to the watchdog. They count as
-*degraded* after consecutive failed iterations that also span at least 2 minutes:
+Some services also count as *degraded* after repeated failed runs that span at least 2 minutes:
 
 | Service | Threshold |
 | --- | --- |
-| Monitoring scheduler | 5 failed iterations (a scheduler that fails is no longer counted as alive for the 30 minute hang check) |
-| PDF cleanup | 3 failed cycles |
+| Monitoring scheduler | 5 failed runs |
+| PDF cleanup | 3 failed runs |
 | POP location refresh, release check | 3 failed attempts (they run rarely) |
 
 Limits: `/healthz` keeps answering `200` with `degraded: true`, and Docker restarts the container only
-when the process exits, not when it turns *unhealthy*. A complete container or host outage cannot be
-reported by the inbox itself; use an external availability monitor on `/healthz`. The PDF worker reports
-crashes of its task but not single failed jobs (the requester gets those). The event bus (SSE) is not
-supervised: it runs no background task of its own (keep-alives belong to each client stream), so there is nothing to restart or to report a heartbeat.
+when the process exits, not when it turns *unhealthy*. The inbox cannot report a complete container or
+host outage; use an external availability monitor on `/healthz`. A failed single PDF report is reported
+to the user who requested it, not as a service alert.
 
 ## Email (SMTP)
 

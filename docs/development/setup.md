@@ -22,7 +22,8 @@ pip install --only-binary=:all: \
   --find-links docker/vendor/wheels -r /tmp/justup-runtime-requirements.txt
 # Shared packages from the private python-libraries repository (see below)
 pip install -e /opt/python-libraries/packages/geoip \
-  -e /opt/python-libraries/packages/logging -e /opt/python-libraries/packages/public-ip
+  -e /opt/python-libraries/packages/logging -e /opt/python-libraries/packages/public-ip \
+  -e /opt/python-libraries/packages/github-release-checker
 python tools/pyproject-deps.py dev > /tmp/justup-dev-requirements.txt
 pip install --only-binary=:all: -r /tmp/justup-dev-requirements.txt
 python tools/pyproject-deps.py docs > /tmp/justup-docs-requirements.txt
@@ -33,18 +34,21 @@ The direct runtime dependencies are in `pyproject.toml`; each install resolves t
 newest compatible wheels available at that time. `sslyze==6.3.1+justup.1` does not exist on PyPI:
 the own, provenance-documented wheel is obtained via `--find-links docker/vendor/wheels`.
 Docker and CI verify its SHA-256 against `docker/vendor/PROVENANCE.json` before installation.
-Dev tools remain pinned in the `dev` extra; MkDocs tools are in the
+Dev tools remain pinned in the `dev` extra; Zensical is in the
 `docs` extra. `tools/pyproject-deps.py` prints the respective direct dependencies.
 
 ### Shared packages
 
-`gillbates-geoip` (GeoLite2 download and lookups), `gillbates-logging` (log line format, startup banner) and
-`gillbates-public-ip` (public egress address) come from the private `Gill-Bates/python-libraries`
+`gillbates-geoip` (GeoLite2 download and lookups), `gillbates-logging` (log line format, startup banner),
+`gillbates-public-ip` (public egress address) and `gillbates-github-release-checker` (update check) come from the private `Gill-Bates/python-libraries`
 repository. `pyproject.toml` pins each by release tag (`gillbates-<name>-vX.Y.Z`); the tag must exist before
 a build. For local work install them editable from a checkout, as above. CI installs them from the pinned tag
-with the `RELEASE_TOKEN` secret; a Docker build reads the token from the BuildKit secret
-`python_libraries_token` (`--secret id=python_libraries_token,env=PYTHON_LIBRARIES_TOKEN`), so it never ends up in a
-layer or in the image history.
+with the `RELEASE_TOKEN` secret, but only once: the `wheels` job of `ci.yml` builds the wheels per architecture
+(`.github/docker/Dockerfile.wheels`, BuildKit secret `python_libraries_token`), the test jobs install those wheels
+and `docker-build.yml` hands the same wheels to the image build as the named build context `wheels`. The image
+build needs no git and no token. A local image build needs the wheels first: build them with the block
+`Gillbates wheels` of `setup.conf` into `./wheels` (gitignored), then pass `--build-context wheels=wheels`. A build
+without that context fails at the install step.
 
 ## Frontend tools
 
@@ -113,8 +117,8 @@ A local `npx playwright test` outside the wrapper only prints a warning that no 
 ## Build the documentation locally
 
 ```bash
-.venv/bin/mkdocs serve -f docs/mkdocs.yml      # live preview
-.venv/bin/mkdocs build -f docs/mkdocs.yml --strict
+.venv/bin/zensical serve -f zensical.toml      # live preview
+.venv/bin/zensical build -f zensical.toml --strict --clean
 ```
 
 !!! note "strict build"

@@ -1,6 +1,6 @@
 # Endpoints
 
-This overview lists the most important JSON endpoints. FastAPI publishes the
+This overview lists the most important JSON endpoints. The server publishes the
 complete, field-level list at `http(s)://<justup-host>/openapi.json` and
 `http(s)://<justup-host>/docs`. Most paths live directly at the root,
 without a general `/api` prefix; exceptions are `/api/meta` and

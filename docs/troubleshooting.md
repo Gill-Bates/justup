@@ -34,15 +34,16 @@ docker logs -f justup
     docker exec -it justup justup-cli reset password admin
     ```
 
-??? question "Account locked"
-    Failed sign-ins lock out the IP and username with growing delay (up to one
-    hour). Wait it out. See [Authentication](security/authentication.md).
+??? question "Too many failed attempts"
+    Failed sign-ins lock out your client IP address with a growing delay (up to one
+    hour). The account itself is not locked. Wait it out. See [Authentication](security/authentication.md).
 
 ## No notifications
 
 ??? question "Email does not arrive"
-    Check the SMTP settings and send a test email. The delivery queue retries up
-    to 5 times; Settings > Delivery Queue shows the log.
+    Check the SMTP settings and send a test email. The delivery queue retries temporary
+    failures for up to 24 hours. Errors that waiting cannot fix are retried 5 times.
+    Settings > Delivery Queue shows the log.
 
 ??? question "Signal does not send"
     Check that the signal-cli account is registered or linked and send a test
@@ -86,8 +87,8 @@ docker logs -f justup
     map. See [Traceroute & maps](features/traceroute.md).
 
 ??? info "ASN missing in the Public outbound IPs card"
-    The ASN comes from `geoip/GeoLite2-ASN.mmdb`. An existing installation gets the
-    file at the next start (restart the server so the new code loads); check
+    The ASN comes from `geoip/GeoLite2-ASN.mmdb`. A missing file is downloaded at the
+    next start, so restart the container and check
     "GeoIP ASN (DB)" on the About page. Without the file, the ASN appears only with
     Enhanced Accuracy and Provider Lookup on.
 

@@ -25,7 +25,7 @@ Settings > General > Access & Sessions (see [Settings](../configuration/settings
 
 ## Sign-in
 
-After repeated failed sign-ins, the IP and the username are locked out with
+After repeated failed sign-ins, the client IP address is locked out with
 growing delay (up to one hour). See [Authentication](../security/authentication.md).
 
 ## Reset a password

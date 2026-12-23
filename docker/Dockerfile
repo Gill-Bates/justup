@@ -12,6 +12,8 @@ ARG JAVA_MAJOR=25
 # pinned by digest, since the stage compiles code that ends up in the image.
 ARG RUST_IMAGE=rust:1.98.1-slim-trixie@sha256:4cd829461bd5c4d511c32e269da9cb8929223b666519d8004e35fc8d1d771ab7
 
+# Default for the named build context `wheels`; it only lets the file parse without one.
+FROM scratch AS wheels
 # ──────────────────────────────────────────────────────────────
 # Stage 1: Dependencies
 # ──────────────────────────────────────────────────────────────
@@ -30,15 +32,14 @@ WORKDIR /build
 # archive but from the vendored, SHA-256-pinned justUp wheel (docker/vendor/wheels/,
 # provenance in docker/vendor/PROVENANCE.json); --find-links points pip at it.
 # A missing wheel, a wrong hash or a wrong platform fails the build.
-# The pure-Python gillbates-* packages (git-pinned in pyproject.toml) are installed afterwards in the same
-# layer without --only-binary; git and the BuildKit secret python_libraries_token exist only inside this RUN.
+# The gillbates-* wheels are not built here: ci.yml job `wheels` builds them once per run and
+# architecture, the tests install them, and they arrive as the named build context `wheels`.
 # pip is the one shipped in the digest-pinned base image and is not upgraded here.
 COPY pyproject.toml /build/pyproject.toml
 COPY tools/pyproject-deps.py /build/tools/pyproject-deps.py
 COPY docker/vendor/wheels/ /tmp/wheels/
 COPY docker/vendor/PROVENANCE.json /tmp/PROVENANCE.json
-
-RUN --mount=type=secret,id=python_libraries_token,required=true \
+RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
     test -n "$BUILD_DATE" \
  && python /build/tools/pyproject-deps.py > /tmp/requirements-all.txt \
  && grep -v ' @ git+' /tmp/requirements-all.txt > /tmp/requirements-runtime.txt \
@@ -46,16 +47,11 @@ RUN --mount=type=secret,id=python_libraries_token,required=true \
  && python -c 'import hashlib,json,pathlib; p=json.load(open("/tmp/PROVENANCE.json")); w=pathlib.Path("/tmp/wheels")/pathlib.Path(p["wheel"]).name; assert w.is_file() and w.name=="sslyze-{}-{}.whl".format(p["version"],p["tags"]); assert w.stat().st_size==p["size_bytes"] and hashlib.sha256(w.read_bytes()).hexdigest()==p["sha256"]' \
  && pip install --no-cache-dir --root-user-action=ignore --only-binary=:all: \
         --find-links /tmp/wheels -r /tmp/requirements-runtime.txt \
- && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git \
- && GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
-    GIT_CONFIG_KEY_1=credential.helper \
-    GIT_CONFIG_VALUE_1='!f() { echo username=x-access-token; echo "password=$(cat /run/secrets/python_libraries_token)"; }; f' \
-    pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements-shared.txt \
- && apt-get purge -y --auto-remove git && rm -rf /var/lib/apt/lists/* \
+ && test "$(find /tmp/libs-wheels -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < /tmp/requirements-shared.txt)" \
+ && pip install --no-cache-dir --root-user-action=ignore \
+        /tmp/libs-wheels/gillbates_*.whl \
  && pip check \
  && rm -rf /tmp/requirements-all.txt /tmp/requirements-runtime.txt /tmp/requirements-shared.txt /tmp/PROVENANCE.json /tmp/wheels
-
-
 # ──────────────────────────────────────────────────────────────
 # Stage 1b: Clean Python deps for runtime copy (strip build-only tools)
 # ──────────────────────────────────────────────────────────────
@@ -488,7 +484,7 @@ LABEL maintainer="Gill-Bates" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.platform="${TARGETPLATFORM}" \
       org.opencontainers.image.source="https://github.com/Gill-Bates/justUp" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="MPL-2.0" \
       io.justup.java.major="${JAVA_MAJOR}"
 
 # Runtime deps - single RUN to minimize layers

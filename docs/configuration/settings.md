@@ -61,9 +61,7 @@ values are [environment variables](environment.md).
   Enable it only if accurate measurement results matter to you and you agree to
   have public IP addresses shared with third parties.
   Private addresses never are sent. A new installation starts with it off; the
-  choice you make is stored and kept. Pre-release databases are not carried over (see
-  [Database baseline](../development/database-maintenance.md#schema-baseline-and-versioning)):
-  set the switch again after a reset. If the setting cannot be read, no online
+  choice you make is stored and kept. If the setting cannot be read, no online
   request is made. The ASN is read from the local GeoLite2 ASN database first; this
   switch only gates the third-party lookup that fills what the local data lacks.
   Provider Lookup (ASN/ISP) is independent. See
@@ -76,8 +74,7 @@ values are [environment variables](environment.md).
   are handled as one unit with the same updater: they are checked together, each is
   verified and replaced atomically, and a failed download of one keeps its old file
   and does not stop the other or the start. With the switch off, a missing file is
-  still downloaded once. An existing installation gets the ASN file after a restart
-  (so the new Python code loads); there is no separate update button or schedule.
+  still downloaded once. Downloads happen only at start; there is no update button or schedule.
   The ASN file is shown on the About page and needs no extra setting.
 - **Require Authentication** (General tab, Access & Sessions card, on by default): while on,
   every access needs sign-in. Switching it off needs the admin password; every page and API

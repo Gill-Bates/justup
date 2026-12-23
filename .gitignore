@@ -38,6 +38,16 @@ npm-debug.log*
 # ─── Generated at build time (commit SHA, see setup.conf / Dockerfile) ───
 /BUILD_INFO
 
+# ─── Local gillbates wheels for the `wheels` build context (see setup.conf) ───
+/wheels/
+# Build and release artifacts: wheels, checksums, image digests and scan reports
+*.whl
+SHA256SUMS
+/wheel-artifact/
+/digests/
+/trivy-*.json
+/trivy-*.status
+/trivy-*.log
 # ─── Vendored wheels: only the hash-pinned SSLyze wheel is committed ───
 # Rebuild instructions: docker/vendor/sslyze/build-wheel.sh. Use dir/* (not dir/) so the re-include works.
 docker/vendor/wheels/*
@@ -72,7 +82,8 @@ Desktop.ini
 .omx/
 .worktrees/
 
-# ─── MkDocs build output ───
+# ─── Zensical build output and cache ───
 /site/
+/.cache/
 
 *.bundle
