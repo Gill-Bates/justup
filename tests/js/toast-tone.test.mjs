@@ -13,7 +13,10 @@ const SOURCE = readFileSync(new URL("../../app/static/js/app.js", import.meta.ur
 const WARNING_SOURCE = readFileSync(new URL("../../app/static/js/utils/warning.js", import.meta.url), "utf8");
 function setup() {
 	const classes = new Set();
+	const closeClasses = new Set();
+	const closeEl = { classList: { toggle(name, force) { if (force) closeClasses.add(name); else closeClasses.delete(name); } } };
 	const toastEl = {
+		querySelector: (selector) => selector === ".btn-close" ? closeEl : null,
 		classList: {
 			add: (...n) => n.forEach((c) => classes.add(c)),
 			remove: (...n) => n.forEach((c) => classes.delete(c)),
@@ -44,20 +47,24 @@ function setup() {
 	// init() throws further down (theme, clock) on this minimal DOM; justUpToast is defined before that.
 	try { vm.runInNewContext(SOURCE, sandbox); } catch { /* see above */ }
 	for (const fn of ready) { try { fn(); } catch { /* unrelated init needs a full DOM */ } }
-	return { toasts: sandbox.justUpToast, classes, children };
+	return { toasts: sandbox.justUpToast, classes, closeClasses, children };
 }
 test("info toast uses the neutral secondary tone with the info icon, not success", () => {
-	const { toasts, classes, children } = setup();
+	const { toasts, classes, closeClasses, children } = setup();
 	toasts.info("fyi");
 	assert.deepEqual([...classes], ["text-bg-secondary"]);
 	assert.equal(children[0].textContent, "info");
+	assert.deepEqual([...closeClasses], ["btn-close-white"]);
 });
 test("success, error and warning toasts keep their own tones", () => {
-	const { toasts, classes } = setup();
+	const { toasts, classes, closeClasses } = setup();
 	toasts.success("ok");
 	assert.deepEqual([...classes], ["text-bg-success"]);
+	assert.deepEqual([...closeClasses], ["btn-close-white"]);
 	toasts.error("bad");
 	assert.deepEqual([...classes], ["text-bg-danger"]);
+	assert.deepEqual([...closeClasses], ["btn-close-white"]);
 	toasts.warning("hmm");
 	assert.deepEqual([...classes], ["text-bg-warning"]);
+	assert.deepEqual([...closeClasses], []);
 });

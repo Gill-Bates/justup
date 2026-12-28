@@ -102,14 +102,10 @@ for dir in "${REQUIRED_DIRS[@]}"; do
     fi
 done
 
-# Ensure the service home is writable after UID/GID remap
-for dir in /home/justup; do
-    if [ -d "$dir" ]; then
-        if [ "$(stat -c '%u:%g' "$dir")" != "$PUID:$PGID" ]; then
-            chown "$PUID:$PGID" "$dir"
-        fi
-    fi
-done
+# UID/GID remapping must also leave the service home writable.
+if [ -d /home/justup ] && [ "$(stat -c '%u:%g' /home/justup)" != "$PUID:$PGID" ]; then
+    chown "$PUID:$PGID" /home/justup
+fi
 
 if ! gosu justup test -w /app/data; then
     echo "Error: /app/data is not writable by UID=$PUID, GID=$PGID" >&2

@@ -49,12 +49,12 @@ class TestRequestId:
 
 
 class TestCrypto:
-    def test_reset_clears_primary_key_cache(self, monkeypatch):
+    def test_reset_clears_primary_key_cache(self, monkeypatch, tmp_path):
         monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode("ascii"))
         crypto.reset_fernet_cache()
         first = crypto.get_primary_key()
-        monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode("ascii"))
-        assert crypto.get_primary_key() == first  # cached until reset
+        monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path / "other-installation"))
+        assert crypto.get_primary_key() != first
         crypto.reset_fernet_cache()
         assert crypto.get_primary_key() != first
 
@@ -63,6 +63,33 @@ class TestCrypto:
         a = crypto.derive_domain_keys(b"one")[0]
         assert a != crypto.derive_domain_keys(b"two")[0]
         assert a != crypto.get_primary_key()
+
+    @pytest.mark.parametrize("damage", ["missing", "permissions", "replacement"])
+    def test_persistent_key_damage_rejects_secret_and_token_use(self, tmp_path, damage):
+        from app.models.users import hash_token
+
+        stored = crypto.encrypt_secret("private-value")
+        path = tmp_path / "installation" / "crypto" / crypto.KEY_FILENAME
+        if damage == "missing":
+            path.unlink()
+        elif damage == "permissions":
+            path.chmod(0o644)
+        else:
+            path.write_bytes(b"x" * 32)
+        with pytest.raises(crypto.MissingEncryptionKeyError):
+            crypto.decrypt_secret(stored)
+        with pytest.raises(crypto.MissingEncryptionKeyError):
+            hash_token("opaque-token")
+
+    def test_key_and_ciphertext_survive_cache_reset(self, tmp_path, monkeypatch):
+        stored = crypto.encrypt_secret("private-value")
+        primary = crypto.get_primary_key()
+        path = tmp_path / "installation" / "crypto" / crypto.KEY_FILENAME
+        assert path.stat().st_mode & 0o777 == 0o600
+        monkeypatch.setenv("SECRET_KEYS", "ignored-invalid-external-key")
+        crypto.reset_fernet_cache()
+        assert crypto.decrypt_secret(stored) == "private-value"
+        assert crypto.get_primary_key() == primary
 
 
 class TestSettingsCache:

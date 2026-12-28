@@ -344,8 +344,8 @@ def backup_hmac_keys() -> list[bytes]:
     """HMAC keys for backups, primary (signing) key first.
 
     The external override is a comma-separated rotation list ``NEW,OLD``: the first key signs, all
-    verify, each is validated individually. Without it, one domain-separated key is derived per
-    SECRET_KEY(S) entry, so backups signed with a rotated-out SECRET_KEYS entry still verify.
+    verify, each is validated individually. Without it, the signing key is derived from the
+    internally managed installation key using a separate purpose.
     """
     external = os.environ.get(BACKUP_HMAC_SECRET_ENV, "").strip()
     if external:

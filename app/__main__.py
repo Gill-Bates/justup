@@ -52,6 +52,8 @@ def make_server_class():
     import uvicorn
 
     class _Server(uvicorn.Server):
+        _event_stream_close_requested = False
+
         @contextlib.contextmanager
         def capture_signals(self):
             with super().capture_signals():
@@ -62,12 +64,15 @@ def make_server_class():
                     restore()
 
         def close_event_streams(self, _sig: int) -> None:
+            if self._event_stream_close_requested:
+                return
+            self._event_stream_close_requested = True
             bus = getattr(getattr(self.config.app, "state", None), "event_bus", None)
             if bus is not None:
                 bus.close_threadsafe()
 
         def handle_exit(self, sig, frame) -> None:
-            # Direct stop calls from an embedding thread do not pass through OS signal handlers.
+            # Both OS signals and direct embedding-thread stop calls close streams before Uvicorn waits.
             try:
                 self.close_event_streams(sig)
             except RuntimeError, OSError:

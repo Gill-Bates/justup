@@ -68,6 +68,15 @@ function assertReleaseGates(document) {
 test("CI runs on every branch and supports manual dispatch", () => {
   assert.deepEqual(ciWorkflow.on.push.branches, ["**"]);
   assert.ok(Object.hasOwn(ciWorkflow.on, "workflow_dispatch"));
+  const lint = ciWorkflow.jobs.workflows.steps.find((step) => step.name === "actionlint");
+  const [, exception] = lint.run.match(/-ignore\s+'([^']+)'/);
+  const exact = 'reusable workflow call "$/.github/workflows/ci.yml" at "uses" is not following the format "owner/repo/path/to/workflow.yml@ref" nor "./path/to/workflow.yml". see https://docs.github.com/en/actions/learn-github-actions/reusing-workflows for more details';
+  const allowed = new RegExp(exception);
+  assert.ok(allowed.test(exact), "only the approved unsupported same-commit call is exempted");
+  assert.ok(!allowed.test(exact.replace("$/.github/workflows/ci.yml", "$/.github/workflows/other.yml")));
+  assert.ok(!allowed.test(exact.replace("$/.github", "$/xgithub")));
+  assert.ok(!allowed.test(exact + " additional diagnostic"));
+  assert.ok(!allowed.test("shellcheck reported issue in this script: SC2043"));
 });
 
 test("notification, wizard and SMTP browser suites are listed and run once with JUnit output", () => {

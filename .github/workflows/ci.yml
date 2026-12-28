@@ -693,7 +693,11 @@ jobs:
         run: python3 tools/pipeline-install.py actionlint
 
       - name: actionlint
-        run: actionlint -color
+        # Approved false-positive exception: actionlint 1.7.12 lacks $/ support (rhysd/actionlint#711).
+        # Match only the exact same-commit ci.yml call; retain every other workflow and ShellCheck finding.
+        run: >-
+          actionlint -color -ignore
+          '^reusable workflow call "\$/\.github/workflows/ci\.yml" at "uses" is not following the format "owner/repo/path/to/workflow\.yml@ref" nor "\./path/to/workflow\.yml"\. see https://docs\.github\.com/en/actions/learn-github-actions/reusing-workflows for more details$'
 
       - name: Install pinned zizmor
         run: |

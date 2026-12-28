@@ -117,9 +117,9 @@ def test_explicit_false_with_full_or_partial_credentials_is_refused(scheduler, d
     assert all(not inst.sent and inst.logged_in is None for inst in fakes[0].instances)
 
 
-def test_undecryptable_password_aborts_before_any_connection(scheduler, db_path, fakes, monkeypatch):
+def test_undecryptable_password_aborts_before_any_connection(scheduler, db_path, fakes, tmp_path):
     stored = encrypt_secret(_PASSWORD)
-    monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode("ascii"))  # key rotated away
+    (tmp_path / "installation" / "crypto" / crypto.KEY_FILENAME).unlink()
     crypto.reset_fernet_cache()
     _configure(db_path, smtp_user="alerts", smtp_password=stored, smtp_use_tls=False, smtp_port=25)
     with pytest.raises(smtp_transport.SMTPConfigurationError) as exc:

@@ -167,7 +167,7 @@ def validate_runtime_config() -> None:
     settings DB or auto-detected, so they are not checked here.
 
     Raises:
-        MissingEncryptionKeyError: If SECRET_KEY(S) is missing or not a valid Fernet key.
+        MissingEncryptionKeyError: If the persistent installation key cannot be safely loaded.
             The message never contains key material.
     """
     # Local import avoids a config <-> crypto import cycle.

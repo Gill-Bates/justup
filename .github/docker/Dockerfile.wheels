@@ -7,9 +7,13 @@ ENV PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     build-essential ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
+RUN useradd --uid 10001 --create-home --user-group wheel-builder \
+    && mkdir /wheels \
+    && chown 10001:10001 /wheels
+USER 10001:10001
 # The token is a BuildKit secret, scoped by a credential helper to this RUN and never part of a layer.
 RUN --mount=type=bind,target=/ctx \
-    --mount=type=secret,id=python_libraries_token,required=true \
+    --mount=type=secret,id=python_libraries_token,required=true,uid=10001,gid=10001,mode=0400 \
     set -euo pipefail; \
     export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 \
         GIT_CONFIG_KEY_0=credential.https://github.com/Gill-Bates/python-libraries.git.helper \
@@ -24,4 +28,5 @@ RUN --mount=type=bind,target=/ctx \
     rm -f /tmp/private-requirements.txt
 # Only the wheels leave the build: `--output type=local,dest=<dir>` writes them flat into <dir>.
 FROM scratch AS export
+USER 10001:10001
 COPY --from=build /wheels/ /

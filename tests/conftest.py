@@ -23,6 +23,11 @@ def pytest_report_header() -> str:
 
 
 @pytest.fixture(autouse=True)
+def _private_installation_keys(monkeypatch, tmp_path):
+    monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path / "installation"))
+
+
+@pytest.fixture(autouse=True)
 def _reset_rate_limits():
     """Rate-limit counters are process-wide; no test may inherit another test's budget."""
     reset_all()

@@ -79,4 +79,4 @@ def test_signal_chain_closes_streams_and_preserves_uvicorn_exit(monkeypatch, cap
     if broken_bus:
         assert "callback failed" in caplog.text
     else:
-        assert closed
+        assert closed == [True]

@@ -424,21 +424,21 @@ def test_bootstrap_keeps_existing_geoip_setting_and_seeds_missing(tmp_path, monk
 # --- validate_runtime_config performs the encryption key check ---------------------------------
 
 
-def test_validate_runtime_config_rejects_missing_key(monkeypatch, caplog):
+def test_validate_runtime_config_rejects_missing_key(tmp_path, caplog):
     from app.utils.crypto import MissingEncryptionKeyError
 
-    monkeypatch.delenv("SECRET_KEY", raising=False)
-    monkeypatch.delenv("SECRET_KEYS", raising=False)
+    config_mod.validate_runtime_config()
+    (tmp_path / "installation" / "crypto" / "encryption-key").unlink()
     with caplog.at_level("INFO"), pytest.raises(MissingEncryptionKeyError):
         config_mod.validate_runtime_config()
     assert "Runtime configuration validated" not in caplog.text
 
 
-def test_validate_runtime_config_rejects_invalid_key_without_leaking_it(monkeypatch, caplog):
+def test_validate_runtime_config_rejects_invalid_key_without_leaking_it(tmp_path, caplog):
     from app.utils.crypto import MissingEncryptionKeyError
 
-    monkeypatch.delenv("SECRET_KEYS", raising=False)
-    monkeypatch.setenv("SECRET_KEY", "not-a-fernet-key-SENTINEL")
+    config_mod.validate_runtime_config()
+    (tmp_path / "installation" / "crypto" / "encryption-key").write_bytes(b"not-a-fernet-key-SENTINEL")
     with caplog.at_level("INFO"), pytest.raises(MissingEncryptionKeyError) as exc:
         config_mod.validate_runtime_config()
     assert "SENTINEL" not in str(exc.value)

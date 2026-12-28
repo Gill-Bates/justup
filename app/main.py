@@ -53,7 +53,7 @@ from .services.notifications.signal_backend import (
 from .services.service_alerts import ServiceAlertSink
 from .utils import bootstrap, config
 from .utils.banner import print_banner
-from .utils.config import ConfigValidationError, load_config, validate_runtime_config
+from .utils.config import ConfigValidationError, load_config
 from .utils.crypto import MissingEncryptionKeyError, validate_encryption_key
 from .utils.rate_limit import RateLimitExceededError, rate_limit_exceeded_handler
 from .utils.request_id import RequestIDMiddleware
@@ -459,10 +459,10 @@ def create_app() -> FastAPI:
     # Configure logging basics before validation (so critical messages are properly formatted)
     from .utils import logging_config  # noqa: F401 — side-effect import
 
-    # Validate encryption key FIRST - exit immediately if missing
+    # Fail before serving requests if the persistent installation key is unavailable.
     try:
         validate_encryption_key()
-    except MissingEncryptionKeyError as e:
+    except (MissingEncryptionKeyError, ConfigValidationError) as e:
         _log.critical(str(e))
         logging.shutdown()
         print(f"\n❌ FATAL: {e}\n", file=sys.stderr)  # noqa: T201 - fatal message after logging.shutdown()
@@ -477,9 +477,6 @@ def create_app() -> FastAPI:
         print(f"\n❌ FATAL: {e}\n", file=sys.stderr)  # noqa: T201 - fatal message after logging.shutdown()
         raise SystemExit(1) from e
     _setup_logging(cfg.log_level)
-
-    # Raises only MissingEncryptionKeyError, which validate_encryption_key() above already ruled out.
-    validate_runtime_config()
 
     app = FastAPI(title="justUp", version=get_version(), lifespan=_lifespan)
     app.state.cfg = cfg
