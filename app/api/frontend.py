@@ -614,7 +614,7 @@ def _rollup_days() -> dict[str, int]:
     """Retention windows per resolution, taken from the TSDB rollup config."""
     return {
         "raw": tsdb_db.ROLLUP_CONFIG["raw"][1],
-        "5m": tsdb_db.ROLLUP_CONFIG["5m_median"][1],
+        "5m": tsdb_db.ROLLUP_CONFIG["5m"][1],
         "max": tsdb_db.MAX_RETENTION_DAYS,
         "max_years": tsdb_db.MAX_RETENTION_DAYS // 365,
     }

@@ -888,7 +888,7 @@ async function auditDashboardGrid(browser, app, adminState, browserName, phase) 
 				assert.equal(await quality.locator('.quality-target').first().textContent(), '1.1.1.1');
 				assert.equal(await quality.locator('.quality-target').first().getAttribute('aria-label'), 'DE: 1.1.1.1');
 				assert.equal(await quality.locator('.quality-target').first().locator('img').getAttribute('src'),
-					'https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/de.svg');
+					'/flags/de.svg');
 				assert.equal(await quality.locator('.quality-target').nth(1).textContent(), '8.8.8.8');
 				assert.match(await quality.locator('.quality-target').nth(1).locator('.quality-target-flag').evaluate((icon) => getComputedStyle(icon).maskImage),
 					/\/static\/img\/icons\/flag\.svg/);

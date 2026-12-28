@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from gillbates_sqlite_toolkit import connect as toolkit_connect
+
 # Keep the pre-split logger name: log filters and caplog assertions address app.db.sqlite.
 _log = logging.getLogger("app.db.sqlite")
 
@@ -115,16 +117,16 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn: sqlite3.Connection | None = None
     try:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(
-            str(db_path),
+        conn = toolkit_connect(
+            db_path,
             detect_types=sqlite3.PARSE_DECLTYPES,
             check_same_thread=False,
-            timeout=BUSY_TIMEOUT_MS / 1000,
+            busy_timeout_ms=BUSY_TIMEOUT_MS,
+            synchronous=SYNCHRONOUS_MODE,
+            journal_mode=None,
+            isolation_level="",
+            repair_permissions=True,
         )
-        conn.row_factory = sqlite3.Row
-        conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute(f"PRAGMA synchronous={SYNCHRONOUS_MODE}")
     except BaseException:
         if conn is not None:
             conn.close()  # never leak a handle when a PRAGMA fails

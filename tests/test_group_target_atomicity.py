@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -209,9 +210,10 @@ class _FailingCommit:
 
 
 def _series(tsdb_dir: Path, tid: int) -> Path:
-    path = tsdb_dir / f"target_{tid}" / "ping_ms.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('{"ts": "2026-01-01T00:00:00+00:00", "value": 1}\n', encoding="utf-8")
+    tsdb.append_point(tsdb_dir, target_id=tid, metric="ping_ms", value=1, retention_days=30, at=datetime.now(UTC))
+    path = tsdb_dir / f"target-{tid}.db"
+    assert path.is_file()
+    assert [p.value for p in tsdb.query(tsdb_dir, target_id=tid, metric="ping_ms")] == [1]
     return path
 
 
@@ -233,20 +235,17 @@ def test_delete_commit_failure_after_file_removal_is_retryable(conn, caplog):
     proxy.fail = False
     assert client.delete(f"/targets/{tid}").status_code == 204
     assert sqlite_db.get_target(conn, tid) is None
-    assert not series.parent.exists()
+    assert not series.exists()
 
 
-def test_delete_with_remaining_files_rolls_back_row_and_logs(conn, monkeypatch, caplog):
+def test_delete_with_remaining_files_rolls_back_row_and_logs(conn, caplog):
     tid = sqlite_db.create_target(conn, _values("t"))
     client = _client(lambda: conn, targets.router, raise_server_exceptions=False)
     series = _series(client.app.state.tsdb_dir, tid)
-    real_rmtree, real_walk = tsdb.shutil.rmtree, tsdb.os.walk
-
-    def deny(*_a, **_k):
-        raise OSError("permission denied")
-
-    monkeypatch.setattr(tsdb.shutil, "rmtree", deny)
-    monkeypatch.setattr(tsdb.os, "walk", lambda *_a, **_k: iter(()))
+    saved = series.with_suffix(".saved")
+    series.rename(saved)
+    series.mkdir()
+    saved.rename(series / "history.db")
     with caplog.at_level(logging.WARNING):
         resp = client.delete(f"/targets/{tid}")
 
@@ -254,13 +253,15 @@ def test_delete_with_remaining_files_rolls_back_row_and_logs(conn, monkeypatch, 
     assert "repeated" in resp.json()["detail"]
     assert sqlite_db.get_target(conn, tid) is not None  # rolled back: no row without a way to retry
     assert series.exists()  # nothing was removed
+    assert (series / "history.db").is_file()
     assert "TSDB removal incomplete" in caplog.text
 
-    monkeypatch.setattr(tsdb.shutil, "rmtree", real_rmtree)
-    monkeypatch.setattr(tsdb.os, "walk", real_walk)
+    (series / "history.db").rename(saved)
+    series.rmdir()
+    saved.rename(series)
     assert client.delete(f"/targets/{tid}").status_code == 204
     assert sqlite_db.get_target(conn, tid) is None
-    assert not series.parent.exists()
+    assert not series.exists()
 
 
 def test_delete_with_raising_file_removal_keeps_row_and_converges(conn, monkeypatch):

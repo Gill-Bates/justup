@@ -15,14 +15,15 @@ measurement gaps and UNKNOWN samples.
 
 from __future__ import annotations
 
-import fcntl
 import itertools
 import math
 import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 import pytest
+from gillbates_tsdb_sqlite import StoreOptions, open_store
 
 from app.db import tsdb
 from app.services import pdf_report
@@ -138,23 +139,19 @@ def _union(spans):
     return merged
 
 
-def _as_spans(blocks):
-    return _union((x, x + w) for x, w in blocks)
-
-
 def _num_spans(blocks):
-    n = pdf_report.mdates.date2num
-    return _union((n(a), n(b)) for a, b in blocks)
+    return _union((start.timestamp() / 86400, end.timestamp() / 86400) for start, end in blocks)
 
 
 def _bridge(blocks, tolerance_days):
-    """Merge ``(start, width)`` blocks whose hole is at most ``tolerance_days``."""
+    """Merge chart spans whose hole is at most ``tolerance_days``."""
     merged: list[list[float]] = []
-    for x, w in sorted(blocks):
+    for start, end in sorted(blocks):
+        x, finish = start.timestamp() / 86400, end.timestamp() / 86400
         if merged and x - merged[-1][1] <= tolerance_days:
-            merged[-1][1] = max(merged[-1][1], x + w)
+            merged[-1][1] = max(merged[-1][1], finish)
         else:
-            merged.append([x, x + w])
+            merged.append([x, finish])
     return merged
 
 
@@ -189,7 +186,7 @@ def _assert_equivalent(series, cycles, step, since, until):
     blocks = pdf_report._uptime_blocks(series, since, until, UTC)  # noqa: SLF001
     expected = _oracle_uptime_blocks(cycles, since, until)
     for key in ("up", "down"):
-        _assert_same_spans(_as_spans(blocks[key]), _num_spans(expected[key]))
+        _assert_same_spans(_num_spans(blocks[key]), _num_spans(expected[key]))
     # The coverage bar bridges holes up to the shared gap rule (the former one drew a hairline per late sample).
     interval = timedelta(seconds=step)
     spans = [(run.first, run.last) for run in series.measured_runs]
@@ -239,104 +236,83 @@ def test_a_missing_value_is_unknown_not_downtime():
 
 
 def _write_target(root: Path, cycles) -> None:
-    """Two availability series; an UNKNOWN cycle is a null value, which both queries ignore."""
-    directory = root / "target_1"
-    directory.mkdir(parents=True)
     rnd = random.Random(5)  # noqa: S311 - reproducible test data
-    with (directory / "http_up.jsonl").open("w") as http, (directory / "ping_up.jsonl").open("w") as ping:
+    with open_store(root / "target-1.db", options=StoreOptions(rollup_widths_us=(300_000_000, 3_600_000_000))) as store:
+        http, ping = [], []
         for ts, value in cycles:
-            stamp = ts.isoformat()
-            ping.write(f'{{"ts": "{stamp}", "value": {"null" if value is None else value}}}\n')
-            # HTTP alone fails now and then; the combined cycle is then down although ping is up.
+            delta = ts - datetime(1970, 1, 1, tzinfo=UTC)
+            stamp = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
+            ping.append((stamp, float(2 if value is None else value)))
             http_value = 0 if value == 1 and rnd.random() < 0.01 else value
-            http.write(f'{{"ts": "{stamp}", "value": {"null" if http_value is None else http_value}}}\n')
+            http.append((stamp, float(2 if http_value is None else http_value)))
+        store.write_many({store.series("http_up").series_id: http, store.series("ping_up").series_id: ping})
 
 
-def _former_samples(root, since, until, metrics=("http_up", "ping_up")):
-    """The former ``query_availability_samples``: every sample materialised as a dict."""
-    return [
-        {"ts": ts.isoformat(), "value": value}
-        for ts, value in tsdb._availability_cycles(root, 1, metrics, since, until)  # noqa: SLF001
-    ]
+def _expected_samples(cycles):
+    rnd = random.Random(5)  # noqa: S311 - same independent fixture stream
+    return [(at, 0 if value == 1 and rnd.random() < 0.01 else value) for at, value in cycles]
 
 
-@pytest.mark.parametrize("compact", [False, True], ids=["active-file", "segments"])
+@pytest.mark.parametrize("flushed", [False, True], ids=["buffer", "native-chunks"])
 @pytest.mark.parametrize(("days", "step"), PERIODS)
-def test_snapshot_runs_equal_the_former_query(tmp_path, days, step, compact):
+def test_native_store_runs_equal_the_independent_sample_oracle(tmp_path, days, step, flushed):
     cycles = _scripted_cycles(days, step, seed=3)
     _write_target(tmp_path, cycles)
-    if compact:
-        assert tsdb.compact_target(tmp_path, 1, now=END + timedelta(days=2), throttle=False).complete
+    if flushed:
+        with open_store(tmp_path / "target-1.db") as store:
+            assert store.flush(before=int(END.timestamp() * 1_000_000)).chunks_written > 0
     since = END - timedelta(days=days)
-    former = _former_samples(tmp_path, since, END)
     series = tsdb.query_availability_runs(
         tmp_path, target_id=1, metrics=("http_up", "ping_up"), interval_seconds=step, since=since, until=END
     )
-    points = [(datetime.fromisoformat(p["ts"]), p["value"]) for p in former]
-    _assert_equivalent(series, points, step, since, END)
-    assert len(series) == len(former)
+    expected = _expected_samples(cycles)
+    _assert_equivalent(series, expected, step, since, END)
+    assert len(series) == len(expected)
 
 
-def test_the_target_lock_is_released_while_reading_and_later_appends_stay_out(tmp_path, monkeypatch):
+def test_native_read_snapshot_keeps_later_appends_out_without_blocking_writers(tmp_path):
     step = 30
     cycles = _scripted_cycles(1, step, seed=9)
     _write_target(tmp_path, cycles)
-    lock_file = tmp_path / "target_1" / ".batch.lock"
-    outcome: list[str] = []
-    real_parse = tsdb._parse_point  # noqa: SLF001
+    outcome = []
+    real_open = tsdb.open_store
 
-    def parse_and_probe(raw_line, since, until):
-        if not outcome:
-            # A writer takes the exclusive target lock in the middle of the read and appends a new cycle.
-            fd = lock_file.open("a+")
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                outcome.append("blocked")
-            else:
-                outcome.append("free")
-                fcntl.flock(fd, fcntl.LOCK_UN)
-            finally:
-                fd.close()
-            assert tsdb.append_points(
-                tmp_path,
-                target_id=1,
-                points=[("http_up", 0), ("ping_up", 0)],
-                retention_days=3650,
-                at=END - timedelta(seconds=1),
-                lock_lost=lambda: False,
-            )
-        return real_parse(raw_line, since, until)
+    def opened(*args, **kwargs):
+        real = real_open(*args, **kwargs)
+        if not kwargs.get("read_only"):
+            return real
+        proxy = mock.MagicMock(wraps=real)
+        proxy.__enter__.return_value = proxy
+        proxy.__exit__.side_effect = real.__exit__
 
-    monkeypatch.setattr(tsdb, "_parse_point", parse_and_probe)
-    series = tsdb.query_availability_runs(
-        tmp_path, target_id=1, metrics=("http_up", "ping_up"), interval_seconds=step, since=END - timedelta(days=1)
-    )
-    monkeypatch.undo()
-    assert outcome == ["free"]
+        def read(*read_args, **read_kwargs):
+            points = real.read(*read_args, **read_kwargs)
+            if not outcome:
+                outcome.append(
+                    tsdb.append_points(
+                        tmp_path,
+                        target_id=1,
+                        points=[("http_up", 0), ("ping_up", 0)],
+                        retention_days=3650,
+                        at=END - timedelta(seconds=1),
+                        lock_lost=lambda: False,
+                    )
+                )
+            return points
+
+        proxy.read.side_effect = read
+        return proxy
+
+    with mock.patch.object(tsdb, "open_store", side_effect=opened):
+        series = tsdb.query_availability_runs(
+            tmp_path, target_id=1, metrics=("http_up", "ping_up"), interval_seconds=step, since=END - timedelta(days=1)
+        )
+    assert outcome == [True]
     assert series.last_sample is not None and series.last_sample < END - timedelta(seconds=1)
-    assert len(series) == len(_former_samples(tmp_path, END - timedelta(days=1), END - timedelta(seconds=2)))
-
-
-def _probe_target_lock(monkeypatch, lock_file: Path, outcome: list[str], on_first=None) -> None:
-    """On the first snapshot read, record whether a writer could take the exclusive target lock."""
-    real = tsdb._iter_snapshot_lines  # noqa: SLF001
-
-    def probe(snap, *, bounded=False):
-        if not outcome:
-            with lock_file.open("a+") as fd:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    outcome.append("blocked")
-                else:
-                    outcome.append("free")
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-            if on_first is not None:
-                on_first()
-        return real(snap, bounded=bounded)
-
-    monkeypatch.setattr(tsdb, "_iter_snapshot_lines", probe)
+    assert len(series) == len(cycles)
+    assert tsdb.query_availability_runs(
+        tmp_path, target_id=1, metrics=("http_up", "ping_up"), interval_seconds=step
+    ).last_sample == END - timedelta(seconds=1)
 
 
 @pytest.mark.parametrize(
@@ -356,51 +332,30 @@ def _probe_target_lock(monkeypatch, lock_file: Path, outcome: list[str], on_firs
     ],
     ids=["query", "zero", "binary", "availability", "cycles", "series", "downtime"],
 )
-def test_target_reads_release_the_lock_before_evaluating(tmp_path, monkeypatch, reader):
+def test_target_reads_use_real_native_stores_and_release_them(tmp_path, reader):
     _write_target(tmp_path, _scripted_cycles(1, 30, seed=9))
-    outcome: list[str] = []
-    _probe_target_lock(monkeypatch, tmp_path / "target_1" / ".batch.lock", outcome)
-    reader(tmp_path, END - timedelta(days=1))
-    assert outcome == ["free"]
+    opened = []
+    real_open = tsdb.open_store
+
+    def tracked(*args, **kwargs):
+        store = real_open(*args, **kwargs)
+        opened.append(store)
+        return store
+
+    with mock.patch.object(tsdb, "open_store", side_effect=tracked):
+        reader(tmp_path, END - timedelta(days=1))
+    assert opened and all(store.closed for store in opened)
 
 
-def test_a_query_sees_the_state_of_its_snapshot_while_appends_continue(tmp_path, monkeypatch):
-    _write_target(tmp_path, _scripted_cycles(1, 30, seed=9))
-    since = END - timedelta(days=1)
-
-    def read() -> list[tsdb.MetricPoint]:
-        return tsdb.query(tmp_path, target_id=1, metric="http_up", since=since, until=END, limit=10**6)
-
-    before = read()
-
-    def append() -> None:
-        assert tsdb.append_points(
-            tmp_path,
-            target_id=1,
-            points=[("http_up", 0), ("ping_up", 0)],
-            retention_days=3650,
-            at=END - timedelta(seconds=1),
-            lock_lost=lambda: False,
-        )
-
-    outcome: list[str] = []
-    _probe_target_lock(monkeypatch, tmp_path / "target_1" / ".batch.lock", outcome, on_first=append)
-    during = read()
-    monkeypatch.undo()
-    assert outcome == ["free"]
-    assert during == before
-    assert len(read()) == len(before) + 1
-
-
-@pytest.mark.parametrize("raw", ["0.7", "1.5", "-1", "NaN", "Infinity", "-Infinity", "null", '"abc"', '"1"', "[1]"])
-def test_non_binary_values_are_no_availability_state(tmp_path, raw):
+@pytest.mark.parametrize("value", [0.7, 1.5, -1, 2])
+def test_non_binary_numeric_values_are_no_availability_state(tmp_path, value):
     base = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=30)
-    (tmp_path / "target_1").mkdir()
-    values = ["1", raw, "1"]
-    lines = [f'{{"ts": "{(base + timedelta(minutes=i)).isoformat()}", "value": {v}}}' for i, v in enumerate(values)]
-    (tmp_path / "target_1" / "http_up.jsonl").write_text("\n".join(lines) + "\n")
+    for i, sample in enumerate((1, value, 1)):
+        tsdb.append_point(
+            tmp_path, target_id=1, metric="http_up", value=sample, retention_days=30, at=base + timedelta(minutes=i)
+        )
     window = {"since": base - timedelta(minutes=1), "until": base + timedelta(minutes=10)}
-    graph = tsdb._availability_transitions(tmp_path, target_id=1, metric="http_up", **window)  # noqa: SLF001
+    graph = tsdb.query_availability_series(tmp_path, target_id=1, enabled_services={"HTTP"}, **window)["HTTP"]
     assert tsdb.count_binary_points(tmp_path, target_id=1, metric="http_up", **window) == (2, 2)
     assert {point["up"] for point in graph} <= {1, None}
     assert all(point["up"] == 1 for point in graph if point["ts"] == base.isoformat())
@@ -408,13 +363,62 @@ def test_non_binary_values_are_no_availability_state(tmp_path, raw):
 
 def test_binary_values_are_availability_state(tmp_path):
     base = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=30)
-    (tmp_path / "target_1").mkdir()
-    lines = [f'{{"ts": "{(base + timedelta(minutes=i)).isoformat()}", "value": {v}}}' for i, v in enumerate("101")]
-    (tmp_path / "target_1" / "http_up.jsonl").write_text("\n".join(lines) + "\n")
+    for i, value in enumerate((1, 0, 1)):
+        tsdb.append_point(
+            tmp_path, target_id=1, metric="http_up", value=value, retention_days=30, at=base + timedelta(minutes=i)
+        )
     window = {"since": base - timedelta(minutes=1), "until": base + timedelta(minutes=10)}
-    graph = tsdb._availability_transitions(tmp_path, target_id=1, metric="http_up", **window)  # noqa: SLF001
+    graph = tsdb.query_availability_series(tmp_path, target_id=1, enabled_services={"HTTP"}, **window)["HTTP"]
     assert tsdb.count_binary_points(tmp_path, target_id=1, metric="http_up", **window) == (2, 3)
     assert 0 in {point["up"] for point in graph}
+
+
+def test_pdf_report_is_built_from_native_chunk_history(tmp_path, monkeypatch):
+    start = END - timedelta(days=5)
+    cycles = [(start + timedelta(minutes=i), 0 if 5 <= i < 10 else 1) for i in range(30)]
+    _write_target(tmp_path, cycles)
+    with open_store(tmp_path / "target-1.db") as store:
+        store.write(
+            store.series("ping_ms").series_id,
+            [(int(at.timestamp() * 1_000_000), float(i)) for i, (at, _) in enumerate(cycles)],
+        )
+        assert store.flush(before=int(END.timestamp() * 1_000_000)).chunks_written > 0
+    availability = tsdb.query_availability_runs(
+        tmp_path, target_id=1, metrics=("http_up", "ping_up"), interval_seconds=60, since=start, until=END
+    )
+    latency = [
+        {"ts": p.ts.isoformat(), "value": p.value}
+        for p in tsdb.query(tmp_path, target_id=1, metric="ping_ms", since=start, until=END)
+    ]
+    assert availability.total == 30 and availability.up == 25
+    target = {
+        "name": "Example",
+        "host": "www.example.com",
+        "http_url": "https://www.example.com/",
+        "enable_http_check": True,
+        "enable_ping": True,
+        "enable_tcp_connect": False,
+        "interval_seconds": 60,
+        "sla_enabled": False,
+    }
+    data = pdf_report.ReportData(
+        target=target,
+        from_date=start,
+        to_date=END,
+        http_data=latency,
+        uptime_data=availability,
+        ping_data=latency,
+        tcp_data=[],
+        cert_data=[],
+        status_code_data=[],
+    )
+    info = {"ip": "203.0.113.5", "asn": "AS64500", "provider": "Example", "location": "Berlin", "country_code": "DE"}
+    monkeypatch.setattr(pdf_report, "lookup_provider_info", lambda _host: info)
+    builder = pdf_report.PDFReportBuilder(data, "a4")
+    monkeypatch.setattr(builder, "_get_whatweb_data", lambda: None)
+    monkeypatch.setattr(builder, "_get_ssl_data", lambda: None)
+    monkeypatch.setattr(builder, "_get_route_data", lambda **_kwargs: ([], [], False))
+    assert builder.build().startswith(b"%PDF")
 
 
 def _true_median(cycles):

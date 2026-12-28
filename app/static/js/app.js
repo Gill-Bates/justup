@@ -356,8 +356,7 @@
 				overflowBadge.className = 'badge quality-target quality-target-overflow';
 				overflowBadge.hidden = true;
 				var layoutFrame = 0;
-				// Same pinned flag-icons URL as traceroute_map.html; CSP img-src and the layout contract test cover this CDN.
-				var flagIconBase = 'https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/';
+				var flagIconBase = '/flags/';
 				function fitsTargets() {
 					var bounds = targetsEl.getBoundingClientRect();
 					if (!bounds.width || !bounds.height) return false;

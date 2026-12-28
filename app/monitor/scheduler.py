@@ -1640,7 +1640,9 @@ class MonitorScheduler:
                     lock_lost,
                 )
                 if not written:
-                    _log.warning("Target %s: check lock was lost while storing, discarding results", target_id)
+                    if not lock_lost():
+                        self._persistence_failures.add((target_id, "tsdb"))
+                    _log.warning("Target %s: metric batch was not persisted, discarding results", target_id)
                     return
             except maintenance.MaintenanceActiveError:
                 return
@@ -2577,16 +2579,16 @@ class MonitorScheduler:
         )
         if result.rollups:
             _log.info("Target %s rollups: %s", target_id, result.rollups)
-        if result.compaction.lines:
+        if result.points_flushed:
             _log.info(
-                "Target %s compressed %d record(s) in %d series%s",
+                "Target %s flushed %d point(s) into %d chunk(s)%s",
                 target_id,
-                result.compaction.lines,
-                result.compaction.series,
+                result.points_flushed,
+                result.chunks_written,
                 "" if result.complete else " (more pending)",
             )
         _log.debug("Target %s housekeeping complete=%s skipped=%s", target_id, result.complete, result.skipped)
-        if result.compaction.errors:
+        if result.errors:
             return HOUSEKEEPING_ERROR_RETRY_SECONDS
         return None if result.complete else HOUSEKEEPING_RETRY_SECONDS
 

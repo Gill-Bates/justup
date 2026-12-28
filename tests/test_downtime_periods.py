@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from gillbates_tsdb_sqlite import StoreOptions, open_store
+
 from app.api import metrics
 from app.db import tsdb
 from app.services import pdf_report
@@ -187,9 +189,9 @@ def test_no_artificial_fifteen_minute_downtimes_from_scheduler_pauses(tmp_path):
 def test_graph_history_and_uptime_agree_on_gaps(tmp_path):
     put(tmp_path, "http_up", [(1, 1), *[(m, 0) for m in range(5, 10)], (30, 1), (31, 1)])
     [period] = periods(tmp_path)
-    graph = tsdb._availability_transitions(
-        tmp_path, target_id=1, metric="http_up", since=at(0), until=at(60), check_interval_seconds=60
-    )
+    graph = tsdb.query_availability_series(
+        tmp_path, target_id=1, enabled_services={"HTTP"}, since=at(0), until=at(60), check_interval_seconds=60
+    )["HTTP"]
     down_from = next(p for p in graph if p["up"] == 0)
     gap_at = next(p for p in graph if p["up"] is None and p["ts"] > down_from["ts"])
     graph_seconds = (datetime.fromisoformat(gap_at["ts"]) - datetime.fromisoformat(down_from["ts"])).total_seconds()
@@ -243,7 +245,6 @@ def test_udp_metrics_are_binary_or_flag_and_protocol_specific():
     assert tsdb.is_binary_metric("udp_up") and tsdb.is_binary_metric("udp_up_53") and tsdb.is_binary_metric("tcp_up_53")
     assert not tsdb.is_binary_metric("udp_up_0") and not tsdb.is_binary_metric("udp_up_65536")
     assert tsdb.is_flag_metric("udp_unknown_53") and not tsdb.is_flag_metric("udp_up_53")
-    assert tsdb._series_path(Path("/x"), 1, "tcp_up_53") != tsdb._series_path(Path("/x"), 1, "udp_up_53")
 
 
 def test_rollup_keeps_unknown_visible_and_down_dominant(tmp_path):
@@ -253,9 +254,10 @@ def test_rollup_keeps_unknown_visible_and_down_dominant(tmp_path):
             tmp_path, target_id=1, metric="udp_unknown_53", value=unknown, retention_days=365, at=at(minute)
         )
     for metric, expected in (("udp_up_53", 0), ("udp_unknown_53", 1)):
-        points = tsdb.query(tmp_path, target_id=1, metric=metric, limit=10)
-        [bucket] = tsdb._resample_points(points, metric=metric, since=at(0), until=at(10), max_points=1)
-        assert bucket.value == expected  # min() for 0/1 state, max() for the UNKNOWN flag
+        shown = tsdb.query_display_series(
+            tmp_path, target_id=1, metric=metric, since=at(0), until=at(10), bucket_seconds=600
+        )
+        assert [point["value"] for point in shown["points"]] == [expected]
 
 
 def test_udp_only_target_has_an_uptime_metric_and_availability_series(tmp_path):
@@ -438,4 +440,28 @@ def test_closed_historical_range_ending_in_down_is_a_closed_period_not_ongoing(t
     assert live.end is None  # the live edge of an open query stays ongoing
     assert [o.end for o in measured_outages([(at(5), 0)], interval_seconds=60, now=at(5.5), period_closed=True)] == [
         at(6)
+    ]
+
+
+def test_downtime_periods_keep_the_newest_outage_beyond_fifty_thousand_points(tmp_path):
+    start = T0 - timedelta(seconds=60_000)
+    down = T0 - timedelta(minutes=10)
+    with open_store(
+        tmp_path / "target-1.db", options=StoreOptions(rollup_widths_us=(300_000_000, 3_600_000_000))
+    ) as store:
+        store.write(
+            store.series("ping_up").series_id,
+            [
+                (
+                    int((start + timedelta(seconds=i)).timestamp() * 1_000_000),
+                    float(not down <= start + timedelta(seconds=i) < down + timedelta(minutes=5)),
+                )
+                for i in range(60_000)
+            ],
+        )
+    found = tsdb.query_downtime_periods(
+        tmp_path, target_id=1, series=[("ping_up", "Ping")], since=start, until=T0, check_interval_seconds=1
+    )
+    assert [(p.start, p.end, p.duration_seconds, p.failed_services) for p in found] == [
+        (down, down + timedelta(minutes=5), 300, ["Ping"])
     ]

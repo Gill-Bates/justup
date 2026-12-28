@@ -141,8 +141,7 @@ function familyLabel(key) {
     return key === 'ipv6' ? 'IPv6' : 'IPv4';
 }
 
-// Same pinned flag-icons URL as app.js and traceroute_map.html; CSP img-src covers this CDN.
-const FLAG_BASE = 'https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/';
+const FLAG_BASE = '/flags/';
 
 function renderGeo(line, geo) {
     if (!line) return;

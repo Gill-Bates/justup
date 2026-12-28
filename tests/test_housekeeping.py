@@ -36,31 +36,44 @@ def _run(s: MonitorScheduler, now, *, cleanup=None):
         mock.patch.object(scheduler.db_retention, "checkpoint_wal", return_value=wal),
         mock.patch.object(scheduler.db_retention, "run_optimize"),
         mock.patch.object(scheduler.db_retention, "collect_db_stats", return_value={}),
-        mock.patch.object(scheduler.tsdb_db, "run_rollups", side_effect=lambda *a, **k: calls.append("rollup") or {}),
-        mock.patch.object(scheduler.tsdb_db, "prune_all_series", side_effect=lambda *a, **k: calls.append("prune")),
+        mock.patch.object(
+            scheduler.tsdb_db,
+            "housekeep_target",
+            side_effect=lambda *a, **k: calls.append("housekeep") or scheduler.tsdb_db.HousekeepingResult(),
+        ),
         mock.patch.object(scheduler, "_stable_housekeeping_jitter", return_value=0),
     ):
         asyncio.run(s._run_housekeeping(now))
     return calls
 
 
-def test_disabled_target_still_rolled_up_then_pruned(tmp_path):
+def test_disabled_target_still_receives_native_housekeeping(tmp_path):
     s = _sched(tmp_path, enabled=False)
-    assert _run(s, utcnow()) == ["rollup", "prune"]
+    assert _run(s, utcnow()) == ["housekeep"]
 
 
-def test_incomplete_compression_backlog_is_retried_after_five_minutes(tmp_path):
+def test_incomplete_housekeeping_backlog_is_retried_after_five_minutes(tmp_path):
     s = _sched(tmp_path, enabled=False)
     now = utcnow()
-    pending = scheduler.tsdb_db.HousekeepingResult(compaction=scheduler.tsdb_db.CompactionResult(complete=False))
-    with mock.patch.object(scheduler.tsdb_db, "housekeep_target", return_value=pending):
-        assert _run(s, now) == []
+    pending = scheduler.tsdb_db.HousekeepingResult(complete=False)
+    with (
+        mock.patch.object(scheduler.tsdb_db, "housekeep_target", return_value=pending),
+        mock.patch.object(scheduler.sqlite_db, "close_connection"),
+        mock.patch.object(
+            scheduler.db_retention, "run_retention", return_value=scheduler.db_retention.RetentionReport()
+        ),
+        mock.patch.object(scheduler.db_retention, "checkpoint_wal", return_value={"mode": "PASSIVE", "busy": 0}),
+        mock.patch.object(scheduler.db_retention, "run_optimize"),
+        mock.patch.object(scheduler.db_retention, "collect_db_stats", return_value={}),
+        mock.patch.object(scheduler, "_stable_housekeeping_jitter", return_value=0),
+    ):
+        asyncio.run(s._run_housekeeping(now))
     assert s._housekeeping_due[7] == now + timedelta(seconds=scheduler.HOUSEKEEPING_RETRY_SECONDS)
-    assert _run(s, now + timedelta(minutes=6)) == ["rollup", "prune"]
+    assert _run(s, now + timedelta(minutes=6)) == ["housekeep"]
     assert s._housekeeping_due[7] > now + timedelta(hours=23)
 
 
-def test_housekeeping_passes_target_retention_to_rollups_and_pruning(tmp_path):
+def test_housekeeping_passes_target_retention_to_native_store(tmp_path):
     s = _sched(tmp_path, enabled=False)
     s._targets[7]["retention_days"] = 45
     with (
@@ -71,25 +84,26 @@ def test_housekeeping_passes_target_retention_to_rollups_and_pruning(tmp_path):
         mock.patch.object(scheduler.db_retention, "checkpoint_wal", return_value={"mode": "PASSIVE", "busy": 0}),
         mock.patch.object(scheduler.db_retention, "run_optimize"),
         mock.patch.object(scheduler.db_retention, "collect_db_stats", return_value={}),
-        mock.patch.object(scheduler.tsdb_db, "run_rollups") as run_rollups,
-        mock.patch.object(scheduler.tsdb_db, "prune_all_series") as prune_all,
+        mock.patch.object(
+            scheduler.tsdb_db, "housekeep_target", return_value=scheduler.tsdb_db.HousekeepingResult()
+        ) as housekeep,
         mock.patch.object(scheduler, "_stable_housekeeping_jitter", return_value=0),
     ):
         asyncio.run(s._run_housekeeping(utcnow()))
 
-    run_rollups.assert_called_once_with(tmp_path, 7, 45)
-    prune_all.assert_called_once_with(tmp_path, 7, 45)
+    assert housekeep.call_count == 1
+    assert housekeep.call_args.args[:3] == (tmp_path, 7, 45)
 
 
 def test_enabled_to_disabled_and_reactivation_keep_schedule(tmp_path):
     s = _sched(tmp_path, enabled=True)
     now = utcnow()
-    assert _run(s, now) == ["rollup", "prune"]
+    assert _run(s, now) == ["housekeep"]
     s._targets[7]["is_enabled"] = False
     assert _run(s, now + timedelta(seconds=1)) == []  # not due yet
-    assert _run(s, now + timedelta(days=2)) == ["rollup", "prune"]
+    assert _run(s, now + timedelta(days=2)) == ["housekeep"]
     s._targets[7]["is_enabled"] = True
-    assert _run(s, now + timedelta(days=4)) == ["rollup", "prune"]
+    assert _run(s, now + timedelta(days=4)) == ["housekeep"]
 
 
 def test_housekeeping_adds_no_raw_points_and_runs_no_checks(tmp_path):
@@ -97,7 +111,7 @@ def test_housekeeping_adds_no_raw_points_and_runs_no_checks(tmp_path):
     with mock.patch.object(s, "_run_target") as run_target:
         _run(s, utcnow())
     run_target.assert_not_called()
-    assert not list(tmp_path.glob("target_7/*.jsonl"))
+    assert not (tmp_path / "target-7.db").exists()
 
 
 def test_db_maintenance_timestamp_only_on_success_and_retries_soon(tmp_path):
@@ -137,9 +151,17 @@ def test_incomplete_retention_backlog_is_retried_soon(tmp_path):
 def test_io_errors_back_off_for_an_hour_instead_of_five_minutes(tmp_path):
     s = _sched(tmp_path, enabled=False)
     now = utcnow()
-    failing = scheduler.tsdb_db.HousekeepingResult(
-        compaction=scheduler.tsdb_db.CompactionResult(complete=False, errors=1)
-    )
-    with mock.patch.object(scheduler.tsdb_db, "housekeep_target", return_value=failing):
-        _run(s, now)
+    failing = scheduler.tsdb_db.HousekeepingResult(complete=False, errors=1)
+    with (
+        mock.patch.object(scheduler.tsdb_db, "housekeep_target", return_value=failing),
+        mock.patch.object(scheduler.sqlite_db, "close_connection"),
+        mock.patch.object(
+            scheduler.db_retention, "run_retention", return_value=scheduler.db_retention.RetentionReport()
+        ),
+        mock.patch.object(scheduler.db_retention, "checkpoint_wal", return_value={"mode": "PASSIVE", "busy": 0}),
+        mock.patch.object(scheduler.db_retention, "run_optimize"),
+        mock.patch.object(scheduler.db_retention, "collect_db_stats", return_value={}),
+        mock.patch.object(scheduler, "_stable_housekeeping_jitter", return_value=0),
+    ):
+        asyncio.run(s._run_housekeeping(now))
     assert s._housekeeping_due[7] == now + timedelta(seconds=scheduler.HOUSEKEEPING_ERROR_RETRY_SECONDS)

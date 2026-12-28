@@ -278,7 +278,7 @@ for (const viewport of [{ name: "1024x768", width: 1024, height: 768 }, { name: 
 				assert.equal(await page.locator(geo4).isVisible(), true);
 				assert.equal(await page.locator(`${geo4} .egress-geo-text`).innerText(), "AS3320 Deutsche Telekom AG \u00b7 Bonn, Germany");
 				assert.equal(await page.locator(geo4).getAttribute("title"), "AS3320 Deutsche Telekom AG \u00b7 Bonn, Germany");
-				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/de.svg");
+				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "/flags/de.svg");
 				assert.equal(await page.locator(`${geo4} .egress-flag`).getAttribute("aria-hidden"), "true"); // the country name is in the text
 				let shown = await state();
 				assert.deepEqual([shown.below, shown.aligned, shown.inside, shown.overflow], [true, true, true, false]);
@@ -305,7 +305,7 @@ for (const viewport of [{ name: "1024x768", width: 1024, height: 768 }, { name: 
 				await page.click("[data-egress-refresh]");
 				await page.waitForFunction(() => document.querySelector('[data-egress-family="ipv4"] .egress-geo-text')?.textContent === "Bonn, Germany");
 				assert.equal(await page.locator(geo4).getAttribute("title"), "Bonn, Germany");
-				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/de.svg");
+				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "/flags/de.svg");
 				shown = await state();
 				assert.deepEqual([shown.below, shown.aligned, shown.inside, shown.overflow, shown.truncated], [true, true, true, false, false]);
 				assert.ok(shown.height < 24, "geo line without ASN must stay one line");
@@ -314,7 +314,7 @@ for (const viewport of [{ name: "1024x768", width: 1024, height: 768 }, { name: 
 				await page.evaluate(() => { window.__next = { ...window.__next, ipv4: window.__family("93.184.216.34", { country_code: "FR", country: "France", city: null, asn: null, as_org: null }) }; });
 				await page.click("[data-egress-refresh]");
 				await page.waitForFunction(() => document.querySelector('[data-egress-family="ipv4"] .egress-geo-text')?.textContent === "France");
-				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/fr.svg");
+				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "/flags/fr.svg");
 				if (shot) await page.locator("[data-public-egress]").screenshot({ path: path.join(shot, `egress-geo-country-${viewport.name}-${theme}.png`) });
 				// 4) nothing known: no line, no placeholder, no gap
 				const before = await page.evaluate(() => document.querySelector('[data-egress-family="ipv4"]').getBoundingClientRect().height);

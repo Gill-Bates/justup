@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+#
+# tests/test_tsdb_storage.py
+# Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
+#
+
+"""Native store durability, atomic cycles, verified snapshots and fail-closed corruption."""
+
+from datetime import UTC, datetime, timedelta
+from unittest import mock
+
+import pytest
+from gillbates_tsdb_sqlite import DatabaseCorruptError, StoreOptions, open_store
+
+from app.db import tsdb
+
+NOW = datetime(2026, 6, 10, 15, 30, tzinfo=UTC)
+
+
+def _batch(root, *, at=NOW, lock_lost=None, points=None):
+    return tsdb.append_points(
+        root,
+        target_id=1,
+        points=points or [("http_up", 1), ("http_ms", 12.5), ("http_status", 200)],
+        retention_days=30,
+        at=at,
+        lock_lost=lock_lost if lock_lost is not None else lambda: False,
+    )
+
+
+def test_every_metric_of_a_cycle_is_durable_in_one_flat_database(tmp_path):
+    assert _batch(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["target-1.db"]
+    with open_store(tmp_path / "target-1.db", read_only=True) as store:
+        assert sorted(s.name for s in store.list_series()) == ["http_ms", "http_status", "http_up"]
+        assert store.stats().buffer_points == 3
+        assert store.verify().ok
+    assert [(p.ts, p.value) for p in tsdb.query(tmp_path, target_id=1, metric="http_ms")] == [(NOW, 12.5)]
+
+
+def test_lost_lock_rolls_back_the_whole_cycle_and_preserves_existing_data(tmp_path):
+    assert _batch(tmp_path, at=NOW - timedelta(minutes=1), points=[("http_up", 0)])
+    calls = 0
+
+    def lost():
+        nonlocal calls
+        calls += 1
+        return calls > 2
+
+    assert _batch(tmp_path, lock_lost=lost) is False
+    assert tsdb.list_metrics(tmp_path, 1) == ["http_up"]
+    assert [(p.ts, p.value) for p in tsdb.query(tmp_path, target_id=1, metric="http_up")] == [
+        (NOW - timedelta(minutes=1), 0)
+    ]
+    assert _batch(tmp_path)
+    assert tsdb.count_availability(tmp_path, target_id=1, metrics=("http_up",)) == (1, 2)
+
+
+def test_invalid_later_metric_cannot_publish_a_prefix(tmp_path):
+    assert _batch(tmp_path, at=NOW - timedelta(minutes=1), points=[("http_up", 0)])
+    assert _batch(tmp_path, points=[("http_up", 1), ("http_ms", float("nan"))]) is False
+    assert tsdb.list_metrics(tmp_path, 1) == ["http_up"]
+    assert [p.value for p in tsdb.query(tmp_path, target_id=1, metric="http_up")] == [0]
+
+
+def test_store_open_failure_returns_false_and_next_call_recovers(tmp_path):
+    with mock.patch.object(tsdb, "open_store", side_effect=OSError("disk full")):
+        assert _batch(tmp_path) is False
+    assert list(tmp_path.iterdir()) == []
+    assert _batch(tmp_path)
+    assert tsdb.count_binary_points(tmp_path, target_id=1, metric="http_up") == (1, 1)
+
+
+def test_native_housekeeping_keeps_queries_identical_and_reports_flush_progress(tmp_path, monkeypatch):
+    monkeypatch.setattr(tsdb, "utcnow", lambda: NOW)
+    with open_store(
+        tmp_path / "target-1.db", options=StoreOptions(rollup_widths_us=(300_000_000, 3_600_000_000))
+    ) as store:
+        store.write(
+            store.series("ping_ms").series_id,
+            [(int((NOW - timedelta(days=5, seconds=i)).timestamp() * 1_000_000), float(i)) for i in range(1200)],
+        )
+    before = tsdb.query(tmp_path, target_id=1, metric="ping_ms", limit=2000)
+    result = tsdb.housekeep_target(tmp_path, 1, 30)
+    assert result.complete and not result.skipped and result.errors == 0
+    assert result.points_flushed == 1200 and result.chunks_written > 0
+    assert tsdb.query(tmp_path, target_id=1, metric="ping_ms", limit=2000) == before
+    assert tsdb.query_latest(tmp_path, target_id=1, metric="ping_ms", count=7) == before[-7:]
+    again = tsdb.housekeep_target(tmp_path, 1, 30)
+    assert again.complete and again.points_flushed == 0
+
+
+def test_housekeeping_failure_keeps_data_and_successful_retry_converges(tmp_path, monkeypatch):
+    monkeypatch.setattr(tsdb, "utcnow", lambda: NOW)
+    assert _batch(tmp_path, at=NOW - timedelta(days=5))
+    before = tsdb.query(tmp_path, target_id=1, metric="http_ms")
+    with mock.patch.object(tsdb, "open_store", side_effect=OSError("busy")):
+        result = tsdb.housekeep_target(tmp_path, 1, 30)
+    assert not result.complete and result.errors > 0
+    assert tsdb.query(tmp_path, target_id=1, metric="http_ms") == before
+    assert tsdb.housekeep_target(tmp_path, 1, 30).complete
+
+
+def test_stop_requested_before_housekeeping_keeps_data_and_reports_pending(tmp_path):
+    assert _batch(tmp_path)
+    result = tsdb.housekeep_target(tmp_path, 1, 30, should_stop=lambda: True)
+    assert not result.complete and result.errors == 0 and result.points_flushed == 0
+    assert [p.value for p in tsdb.query(tmp_path, target_id=1, metric="http_ms")] == [12.5]
+
+
+def test_status_distributions_and_chart_buckets_survive_native_flushing(tmp_path, monkeypatch):
+    monkeypatch.setattr(tsdb, "utcnow", lambda: NOW)
+    start = NOW - timedelta(days=5)
+    for i, (latency, status) in enumerate(((10, 200), (20, 200), (90, 503), (40, 404), (50, 200))):
+        assert _batch(tmp_path, at=start + timedelta(minutes=i), points=[("http_ms", latency), ("http_status", status)])
+
+    def display(metric):
+        return tsdb.query_display_series(
+            tmp_path, target_id=1, metric=metric, since=start, until=start + timedelta(minutes=5), bucket_seconds=300
+        )
+
+    before = {metric: display(metric) for metric in ("http_ms", "http_status")}
+    assert [p["value"] for p in before["http_ms"]["points"]] == [40]
+    assert before["http_status"]["status_counts"] == {"200": 3, "404": 1, "503": 1}
+    assert before["http_status"]["raw_status_only"] is False
+    assert tsdb.housekeep_target(tmp_path, 1, 365).complete
+    assert {metric: display(metric) for metric in before} == before
+
+
+def test_cycle_reader_never_observes_a_half_published_native_batch(tmp_path):
+    import threading
+
+    assert _batch(tmp_path, at=NOW - timedelta(minutes=1), points=[("http_up", 1), ("ping_up", 1)])
+    real_open = tsdb.open_store
+    paused, release = threading.Event(), threading.Event()
+    outcomes = []
+
+    def opened(*args, **kwargs):
+        real = real_open(*args, **kwargs)
+        if kwargs.get("read_only"):
+            return real
+        proxy = mock.MagicMock(wraps=real)
+        proxy.__enter__.return_value = proxy
+        proxy.__exit__.side_effect = real.__exit__
+
+        def write_many(batch):
+            items = list(batch.items())
+            real.write(*items[0])
+            paused.set()
+            assert release.wait(5), "waiting for the reader to inspect an uncommitted cycle"
+            return real.write_many(dict(items[1:]))
+
+        proxy.write_many.side_effect = write_many
+        return proxy
+
+    def writer():
+        outcomes.append(_batch(tmp_path, points=[("http_up", 1), ("ping_up", 0)]))
+
+    thread = threading.Thread(target=writer)
+    with mock.patch.object(tsdb, "open_store", side_effect=opened):
+        thread.start()
+        try:
+            assert paused.wait(5), "waiting for the first native write inside a savepoint"
+            assert tsdb.count_availability(tmp_path, target_id=1, metrics=("http_up", "ping_up")) == (1, 1)
+        finally:
+            release.set()
+            thread.join(10)
+    assert not thread.is_alive() and outcomes == [True]
+    assert tsdb.count_availability(tmp_path, target_id=1, metrics=("http_up", "ping_up")) == (1, 2)
+
+
+def test_snapshot_is_a_verified_independent_backup_of_buffer_and_chunks(tmp_path):
+    root = tmp_path / "metrics"
+    root.mkdir()
+    assert _batch(root, at=NOW - timedelta(days=5))
+    with open_store(root / "target-1.db") as store:
+        assert store.flush(before=int(NOW.timestamp() * 1_000_000)).chunks_written > 0
+    assert _batch(root)
+    before = {metric: tsdb.query(root, target_id=1, metric=metric) for metric in tsdb.list_metrics(root, 1)}
+    destination = tmp_path / "snapshot"
+    assert tsdb.snapshot_tsdb(root, destination) == 1
+    assert sorted(p.name for p in destination.iterdir()) == ["target-1.db"]
+    with open_store(destination / "target-1.db") as store:
+        assert store.verify().ok
+    assert {metric: tsdb.query(destination, target_id=1, metric=metric) for metric in before} == before
+    assert _batch(root, at=NOW + timedelta(minutes=1))
+    assert len(tsdb.query(root, target_id=1, metric="http_ms")) == 3
+    assert tsdb.query(destination, target_id=1, metric="http_ms") == before["http_ms"]
+
+
+def test_snapshot_failure_is_visible_and_preserves_source_data(tmp_path):
+    root = tmp_path / "metrics"
+    root.mkdir()
+    assert _batch(root)
+    before = tsdb.query(root, target_id=1, metric="http_ms")
+    with (
+        mock.patch.object(tsdb, "open_store", side_effect=OSError("backup failed")),
+        pytest.raises(OSError, match="backup failed"),
+    ):
+        tsdb.snapshot_tsdb(root, tmp_path / "snapshot")
+    assert tsdb.query(root, target_id=1, metric="http_ms") == before
+
+
+def test_corrupt_store_fails_closed_without_replacing_the_file(tmp_path):
+    path = tmp_path / "target-1.db"
+    damaged = b"not an SQLite database\x00"
+    path.write_bytes(damaged)
+    path.chmod(0o600)
+    with pytest.raises(DatabaseCorruptError):
+        tsdb.query(tmp_path, target_id=1, metric="http_ms")
+    assert _batch(tmp_path) is False
+    result = tsdb.housekeep_target(tmp_path, 1, 30)
+    assert not result.complete and result.errors > 0
+    assert path.read_bytes() == damaged
+
+
+def test_insecure_store_symlink_never_modifies_its_external_database(tmp_path):
+    root = tmp_path / "external"
+    root.mkdir()
+    assert _batch(root)
+    metrics = tmp_path / "metrics"
+    metrics.mkdir()
+    (metrics / "target-1.db").symlink_to(root / "target-1.db")
+    assert _batch(metrics, at=NOW + timedelta(minutes=1)) is False
+    assert [(p.ts, p.value) for p in tsdb.query(root, target_id=1, metric="http_ms")] == [(NOW, 12.5)]
+
+
+def test_deleted_target_housekeeping_is_a_noop_and_does_not_recreate_store(tmp_path):
+    assert _batch(tmp_path)
+    assert tsdb.delete_target(tmp_path, 1)
+    assert tsdb.delete_target(tmp_path, 1)
+    result = tsdb.housekeep_target(tmp_path, 1, 30)
+    assert result.complete and result.rollups == {} and result.points_flushed == 0
+    assert list(tmp_path.iterdir()) == []

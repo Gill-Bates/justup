@@ -189,8 +189,7 @@ def test_session_survives_process_restart_with_same_secret_key(tmp_path, monkeyp
     try:
         assert _me(second_client, token) == 200
         (tmp_path / "installation" / "crypto" / crypto.KEY_FILENAME).unlink()
-        with pytest.raises(crypto.MissingEncryptionKeyError):
-            _me(second_client, token)
+        assert _me(second_client, token) == 401
     finally:
         sqlite_db.close_connection(second_conn)
 

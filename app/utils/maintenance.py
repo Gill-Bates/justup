@@ -11,7 +11,7 @@ Components that write the data directory (scheduler iterations, PDF jobs, backup
 ``work_section()``. ``begin_maintenance()`` refuses new sections and waits, bounded, until the
 running ones finished, so a restore never swaps files under a live TSDB/PDF/SQLite writer.
 
-The state is per process; cross-process safety of single files stays with the TSDB file locks.
+The state is per process; SQLite locking stays with the TSDB package.
 """
 
 from __future__ import annotations
@@ -20,8 +20,6 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-
-from .storage_stats import invalidate_segment_cache
 
 
 class MaintenanceActiveError(RuntimeError):
@@ -116,9 +114,7 @@ def confirm_data_replaced() -> int:
         if not _ACTIVE:
             raise RuntimeError("confirm_data_replaced() requires an active maintenance window")
         _GENERATION += 1
-        generation = _GENERATION
-    invalidate_segment_cache()  # (path, size, mtime) cannot prove restored segments differ from cached ones
-    return generation
+        return _GENERATION
 
 
 def end_maintenance() -> None:

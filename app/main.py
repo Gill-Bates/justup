@@ -520,6 +520,9 @@ def create_app() -> FastAPI:
 
     static_dir = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+    from gillbates_country_flags import bundled_flags_dir
+
+    app.mount("/flags", StaticFiles(directory=str(bundled_flags_dir())), name="country-flags")
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots_txt():

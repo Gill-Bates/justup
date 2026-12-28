@@ -10,13 +10,12 @@
 # ruff: noqa: SLF001
 from __future__ import annotations
 
-import json
 import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
-from pathlib import Path
+from unittest import mock
 
 import pytest
 from pydantic import ValidationError
@@ -122,73 +121,64 @@ def test_tcp_port_parser_accepts_whole_numbers_of_every_supported_type(good):
     assert parse_port(good) == 443
 
 
-# ─── G2: compaction merge keeps distinct points sharing a timestamp ───────────
+# Native timestamp overwrites remain stable across flushing and late writes.
 
 NOW = datetime(2026, 6, 10, 15, 30, tzinfo=UTC)
 
 
-def _unlink_fails(*_a, **_k):
-    raise OSError("busy")
-
-
-def _line(ts: datetime, value: float) -> str:
-    return json.dumps({"ts": ts.isoformat(), "value": value}) + "\n"
-
-
-def test_merge_keeps_distinct_values_at_same_timestamp_and_drops_identical_lines(tmp_path, monkeypatch):
+def test_last_write_wins_at_the_same_timestamp_before_and_after_flush(tmp_path, monkeypatch):
     monkeypatch.setattr(tsdb, "utcnow", lambda: NOW)
     day = NOW.replace(hour=0, minute=0) - timedelta(days=3)
     t0, t1 = day + timedelta(hours=1), day + timedelta(hours=2)
-    path = tsdb._series_path(tmp_path, 1, "ping_ms")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_line(t0, 1.0) + _line(t1, 2.0), encoding="utf-8")
-    tsdb.housekeep_target(tmp_path, 1, 365, throttle=False)  # day is closed into a segment
-    # Late lines for the closed day: same ts with another value, plus an exact repeat.
-    with path.open("a", encoding="utf-8") as f:
-        f.write(_line(t1, 99.0) + _line(t0, 1.0))
-    tsdb.housekeep_target(tmp_path, 1, 365, throttle=False)  # merge branch
+    for at, value in ((t0, 1.0), (t1, 2.0)):
+        tsdb.append_point(tmp_path, target_id=1, metric="ping_ms", value=value, retention_days=365, at=at)
+    assert tsdb.housekeep_target(tmp_path, 1, 365).complete
+    for at, value in ((t1, 99.0), (t0, 1.0)):
+        tsdb.append_point(tmp_path, target_id=1, metric="ping_ms", value=value, retention_days=365, at=at)
+    assert tsdb.housekeep_target(tmp_path, 1, 365).complete
     pts = tsdb.query(tmp_path, target_id=1, metric="ping_ms", limit=1000)
-    assert sorted((p.ts, p.value) for p in pts) == [(t0, 1.0), (t1, 2.0), (t1, 99.0)]
+    assert [(p.ts, p.value) for p in pts] == [(t0, 1.0), (t1, 99.0)]
 
 
 # ─── G5: removal reports leftovers ───────────────────────────────────────────
 
 
 def test_delete_target_and_purge_report_success(tmp_path):
-    (tmp_path / "target_7").mkdir()
-    (tmp_path / "target_7" / "x.jsonl").write_text("{}\n")
+    tsdb.append_point(tmp_path, target_id=7, metric="ping_ms", value=1, retention_days=30, at=NOW)
     assert tsdb.delete_target(tmp_path, 7) is True
     assert tsdb.delete_target(tmp_path, 7) is True  # repeatable
+    tsdb.append_point(tmp_path, target_id=8, metric="ping_ms", value=1, retention_days=30, at=NOW)
     assert tsdb.purge_tsdb(tmp_path) is True and tmp_path.is_dir()
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_delete_target_reports_remaining_data(tmp_path, monkeypatch, caplog):
-    tdir = tmp_path / "target_8"
-    tdir.mkdir()
-    (tdir / "x.jsonl").write_text("{}\n")
+def test_delete_target_reports_remaining_data(tmp_path, caplog):
+    tsdb.append_point(tmp_path, target_id=8, metric="ping_ms", value=1, retention_days=30, at=NOW)
+    path = tmp_path / "target-8.db"
 
-    def boom(*_a, **_k):
-        raise OSError("busy")
-
-    monkeypatch.setattr(tsdb.shutil, "rmtree", boom)
-    monkeypatch.setattr(Path, "unlink", _unlink_fails)
+    saved = path.with_suffix(".saved")
+    path.rename(saved)
+    path.mkdir()
+    saved.rename(path / "history.db")
     assert tsdb.delete_target(tmp_path, 8) is False
-    assert tdir.exists()
+    assert path.exists()
     assert "incomplete" in caplog.text
-    monkeypatch.undo()
+    (path / "history.db").rename(saved)
+    path.rmdir()
+    saved.rename(path)
     assert tsdb.delete_target(tmp_path, 8) is True  # retry succeeds
 
 
-def test_purge_reports_remaining_data(tmp_path, monkeypatch):
-    (tmp_path / "target_1").mkdir()
-    (tmp_path / "target_1" / "x").write_text("1")
-
-    def boom(*_a, **_k):
-        raise OSError("busy")
-
-    monkeypatch.setattr(tsdb.shutil, "rmtree", boom)
-    monkeypatch.setattr(Path, "unlink", _unlink_fails)
-    assert tsdb.purge_tsdb(tmp_path) is False
+def test_purge_reports_remaining_data(tmp_path):
+    root = tmp_path / "metrics"
+    tsdb.append_point(root, target_id=1, metric="ping_ms", value=1, retention_days=30, at=NOW)
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    assert tsdb.purge_tsdb(alias) is False
+    assert (root / "target-1.db").exists()
+    assert [p.value for p in tsdb.query(root, target_id=1, metric="ping_ms")] == [1]
+    alias.unlink()
+    assert tsdb.purge_tsdb(root)
 
 
 # ─── G3: concurrent grouped deliveries are all counted ───────────────────────
@@ -263,10 +253,19 @@ def test_notification_categories_match_schema_check(mem):
     assert tuple(s.strip().strip("'") for s in in_check.split(",")) == inbox.CATEGORIES
 
 
-def test_rollup_suffixes_match_rollup_config():
-    from app.db import tsdb_segments as seg
+def test_store_open_uses_native_rollup_widths(tmp_path):
+    opened = []
+    real_open = tsdb.open_store
 
-    assert set(seg._ROLLUP_SUFFIXES) == set(tsdb.ROLLUP_CONFIG) - {"raw"}
+    def tracked(*args, **kwargs):
+        store = real_open(*args, **kwargs)
+        opened.append(store)
+        return store
+
+    with mock.patch.object(tsdb, "open_store", side_effect=tracked):
+        tsdb.append_point(tmp_path, target_id=1, metric="ping_ms", value=1, retention_days=30, at=NOW)
+    assert opened and opened[0].options.rollup_widths_us == (300_000_000, 3_600_000_000)
+    assert all(store.closed for store in opened)
 
 
 def test_dashboard_row_bound_matches_schema_check(mem):

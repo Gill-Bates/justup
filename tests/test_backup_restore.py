@@ -1201,10 +1201,11 @@ class TestQuiesceRace:
         assert sqlite_db.get_connection_stats()["pending_connects"] == 0
         assert sqlite_db.begin_quiesce(timeout=1)
 
-    def test_pragma_failure_closes_handle_and_releases_pending(self, tmp_path: Path, monkeypatch):
+    def test_invalid_pragma_rejects_before_open_and_releases_pending(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(sqlite_db, "SYNCHRONOUS_MODE", "FULL; SELECT 1")
-        with pytest.raises(sqlite3.Error):
+        with pytest.raises(ValueError):
             sqlite_db.connect(tmp_path / "p.db")
+        assert not (tmp_path / "p.db").exists()
         assert sqlite_db.get_connection_stats()["pending_connects"] == 0
         assert sqlite_db.get_connection_stats()["currently_open"] == 0
 
