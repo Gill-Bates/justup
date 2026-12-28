@@ -2,13 +2,12 @@
 # .github/workflows/ci.yml
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 #
-# CI runs on every branch push and on pull requests targeting main. docker-build.yml
-# calls it for a tagged commit; docs-build.yml deploys pages. It runs the one build of the
-# gillbates wheels plus code, test, container, browser and source-scan gates; docker-build.yml
-# builds its images from those wheels.
+# CI validates branch heads and PR merge results; docker-build.yml reuses its exact-tag wheels.
+# docs-build.yml owns site deployment; legacy development wheel builds remain until artifact migration.
 #
 
 name: CI
+run-name: 'CI #${{ github.run_number }} (${{ github.event_name }})'
 
 on:
   push:
@@ -28,8 +27,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: >-
+    ci-source-checks-${{ github.event_name }}-${{
+    (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch'))
+    && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # The gillbates-* wheels are built here once per run and architecture, in the base image family
@@ -38,6 +44,7 @@ jobs:
   # wheel is not valid for the Debian image, and arm64 needs its own.
   wheels:
     name: Wheels (${{ matrix.arch }})
+    needs: [workflows, manifest, container, frontend, source-scan]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -45,7 +52,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-latest
+            runner: ubuntu-26.04
             platform: linux/amd64
           - arch: arm64
             runner: ubuntu-26.04-arm
@@ -89,15 +96,8 @@ jobs:
   python:
     name: Ruff + pytest
     needs: wheels
-    # Every job here names its image instead of following ubuntu-latest, which
-    # moves x64 runners to Ubuntu 26.04 in a gradual rollout from 2026-10-19 to
-    # 2026-11-19 (actions/runner-images#14748) - weeks in which two runs of one
-    # commit could disagree about the OS. Taking 26.04 now rather than being
-    # taken there keeps the image a reviewable line instead of a date.
-    #
-    # Nothing here depends on the host's pre-cached toolchains: Python comes
-    # from setup-python, which publishes 26.04 builds.
-    runs-on: ubuntu-latest
+    # A concrete OS family avoids changes during the hosted ubuntu-latest rollout.
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
 
     steps:
@@ -218,7 +218,7 @@ jobs:
 
   container:
     name: Dockerfile + entrypoint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
 
     steps:
@@ -249,7 +249,7 @@ jobs:
 
   frontend:
     name: ESLint + Stylelint + node:test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
 
     steps:
@@ -282,7 +282,7 @@ jobs:
   browser-shards:
     name: Browser shard (${{ matrix.name }})
     needs: wheels
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -441,7 +441,7 @@ jobs:
           JUSTUP_LAYOUT_BROWSERS: chromium
           JUSTUP_LAYOUT_OUTPUT: ${{ runner.temp }}/layout-artifacts
           JUSTUP_LAYOUT_JUNIT: ${{ runner.temp }}/modal-browser-tests.xml
-        run: npx playwright test --config tests/layout/playwright.config.mjs --grep '@modal|@scroll-lock|@dashboard-widgets-modal'
+        run: npx playwright test --config tests/layout/playwright.config.mjs --grep '@modal|@toast-contrast|@scroll-lock|@dashboard-widgets-modal'
 
       # Shards 1/2 and 2/2 split this one grep; Playwright puts every test in exactly one of them.
       - name: Run chart, recipient, route map, confirm dialog, target form and other browser checks (Chromium + WebKit, shard ${{ matrix.shard }}/2)
@@ -495,7 +495,7 @@ jobs:
     name: Chromium + WebKit UI regressions
     needs: browser-shards
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
 
     steps:
@@ -513,7 +513,7 @@ jobs:
   browser-matrix:
     name: Browser matrix (shard ${{ matrix.shard }}/2)
     needs: wheels
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -588,7 +588,7 @@ jobs:
 
   manifest:
     name: pyproject.toml is the only manifest
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
 
     steps:
@@ -626,7 +626,7 @@ jobs:
 
   workflows:
     name: Workflow lint (actionlint + shellcheck)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
 
     steps:
@@ -649,18 +649,29 @@ jobs:
         run: |
           set -euo pipefail
           archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$archive" \
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/actionlint/$archive" \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
-          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check --strict
-          tar -xzf "$archive" actionlint
-          ./actionlint -version
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint/${archive}" | sha256sum --check --strict
+          tar --no-same-owner -xzf "$RUNNER_TEMP/actionlint/$archive" -C "$RUNNER_TEMP/actionlint" actionlint
+          "$RUNNER_TEMP/actionlint/actionlint" -version
 
       - name: actionlint
-        run: ./actionlint -color
+        run: '"$RUNNER_TEMP/actionlint/actionlint" -color'
+
+      - name: Install pinned zizmor
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/python" -m pip install --only-binary=:all: zizmor==1.33.1
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --version
+
+      - name: Actions security lint
+        run: '"$RUNNER_TEMP/zizmor/bin/zizmor" --offline --format github .github/workflows/'
 
   source-scan:
     name: Source secrets + misconfiguration
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -669,22 +680,43 @@ jobs:
           persist-credentials: false
 
       - name: Install Trivy
-        # Pinned to an immutable commit SHA, see GHSA-69fq-xp46-6x23.
-        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
-        with:
-          version: 'latest' # zizmor: ignore[unpinned-tools] latest Trivy by maintainer decision
-          cache: true
+        env:
+          TRIVY_VERSION: "0.77.0"
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          set -euo pipefail
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          mkdir -p "$RUNNER_TEMP/trivy"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/trivy/$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy/${archive}" | sha256sum --check --strict
+          tar --no-same-owner -xzf "$RUNNER_TEMP/trivy/$archive" -C "$RUNNER_TEMP/trivy" trivy
+          "$RUNNER_TEMP/trivy/trivy" --version
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
 
       # The release image scan owns vulnerabilities. Scan source here and prove
       # the Dockerfile misconfiguration scanner actually analyzed a config.
       - name: Trivy source scan
         env:
-          SOURCE_SCAN_REPORT: ${{ runner.temp }}/source-trivy.json
+          SOURCE_SCAN_REPORT: ${{ runner.temp }}/source-trivy-gate.json
+          SOURCE_SCAN_COMPLETE: ${{ runner.temp }}/source-trivy.json
           SOURCE_SCAN_LOG: ${{ runner.temp }}/source-trivy.log
         run: |
           set -euo pipefail
           scan_status=0
+          test -s pyproject.toml
+          test -s docker/Dockerfile
+          : > "$RUNNER_TEMP/source-empty-ignore"
           # Generated/local paths and third-party browser assets are not authored source.
+          trivy fs \
+            --scanners secret,misconfig \
+            --skip-dirs .git,.venv,venv,__pycache__,data,site,app/static/vendor \
+            --format json \
+            --output "$SOURCE_SCAN_COMPLETE" \
+            --ignorefile "$RUNNER_TEMP/source-empty-ignore" \
+            --exit-code 0 \
+            --timeout 5m . > "$SOURCE_SCAN_LOG" 2>&1
+          # Keep unfiltered evidence; only the separate gate applies accepted findings and severities.
           trivy fs \
             --scanners secret,misconfig \
             --skip-dirs .git,.venv,venv,__pycache__,data,site,app/static/vendor \
@@ -693,16 +725,28 @@ jobs:
             --exit-code 1 \
             --severity CRITICAL,HIGH \
             --timeout 5m \
-            --ignorefile .trivyignore.yaml . > "$SOURCE_SCAN_LOG" 2>&1 || scan_status=$?
+            --ignorefile .trivyignore.yaml . >> "$SOURCE_SCAN_LOG" 2>&1 || scan_status=$?
           cat "$SOURCE_SCAN_LOG"
           if grep -Eq 'No enabled scanners found|Falling back to embedded checks' "$SOURCE_SCAN_LOG"; then
             echo "ERROR: Trivy did not load the requested source scanners and checks bundle." >&2
             exit 1
           fi
-          result="$(python3 tools/trivy-report.py status "$SOURCE_SCAN_REPORT" --expect-class config)"
+          python3 tools/trivy-report.py status "$SOURCE_SCAN_REPORT" --expect-class config > /dev/null
           echo "### Trivy source scan" >> "$GITHUB_STEP_SUMMARY"
-          echo "$result" >> "$GITHUB_STEP_SUMMARY"
-          echo "$result"
+          echo "Scanner exit code: $scan_status. Complete findings: source-security artifact." >> "$GITHUB_STEP_SUMMARY"
+          echo "Source scanner exit code: $scan_status"
           if [[ "$scan_status" -ne 0 ]]; then
             exit "$scan_status"
           fi
+
+      - name: Retain source scan evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: source-security
+          path: |
+            ${{ runner.temp }}/source-trivy.json
+            ${{ runner.temp }}/source-trivy-gate.json
+            ${{ runner.temp }}/source-trivy.log
+          retention-days: 7
+          if-no-files-found: error

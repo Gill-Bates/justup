@@ -80,18 +80,31 @@ test("notification, wizard and SMTP browser suites are listed and run once with 
   assert.equal(runSteps[0].env.JUSTUP_LAYOUT_JUNIT, "${{ runner.temp }}/notification-wizard-smtp.xml");
 });
 
-test("source scan installs the latest Trivy through setup-trivy and proves scanner coverage", () => {
+test("source scan verifies its pinned Trivy release and retains scanner coverage evidence", () => {
   const job = ciWorkflow.jobs["source-scan"];
   const installIndex = stepIndex(job.steps, (step) => step.name === "Install Trivy", "Trivy install");
   const scanIndex = stepIndex(job.steps, (step) => step.name === "Trivy source scan", "Trivy source scan");
   const install = job.steps[installIndex];
   const scan = job.steps[scanIndex];
   assert.ok(installIndex < scanIndex, "Trivy must be installed before scanning");
-  assert.match(install.uses, /^aquasecurity\/setup-trivy@[a-f0-9]{40}$/);
-  assert.equal(install.with.version, "latest");
+  assert.equal(install.uses, undefined, "the scanner is installed from a verified release asset");
+  assert.match(install.env.TRIVY_VERSION, /^\d+\.\d+\.\d+$/);
+  assert.match(install.env.TRIVY_SHA256, /^[a-f0-9]{64}$/);
+  assert.match(install.run, /sha256sum --check --strict/);
+  assert.ok(install.run.indexOf("sha256sum") < install.run.indexOf("tar --no-same-owner -xzf"), "verify the archive before extracting it");
+  assert.match(install.run, /"\$RUNNER_TEMP\/trivy\/trivy" --version/);
   assert.match(scan.run, /trivy fs \\\n\s+--scanners secret,misconfig/);
   assert.match(scan.run, /Falling back to embedded checks/);
   assert.match(scan.run, /tools\/trivy-report\.py status .*--expect-class config/);
+  assert.match(scan.run, /--output "\$SOURCE_SCAN_COMPLETE"/);
+  assert.match(scan.run, /--ignorefile "\$RUNNER_TEMP\/source-empty-ignore"/);
+  assert.notEqual(scan.env.SOURCE_SCAN_COMPLETE, scan.env.SOURCE_SCAN_REPORT, "unfiltered evidence must not be overwritten by the gate");
+  const retention = job.steps.find((step) => step.name === "Retain source scan evidence");
+  assert.ok(retention, "source scan evidence has a failure-safe upload");
+  assert.equal(retention.if, "always()");
+  for (const name of ["source-trivy.json", "source-trivy-gate.json", "source-trivy.log"]) {
+    assert.ok(retention.with.path.includes(name), `${name} must survive a failing gate`);
+  }
   assert.equal(scan.with, undefined, "the installed binary is invoked directly");
 });
 

@@ -81,6 +81,7 @@ Desktop.ini
 .omc/
 .omx/
 .worktrees/
+.kilo/
 
 # ─── Zensical build output and cache ───
 /site/

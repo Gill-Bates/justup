@@ -1,6 +1,7 @@
 # .github/workflows/docs-build.yml: build, scan and deploy justUp docs.
 # ci.yml gates source changes; docker-build.yml triggers release refreshes.
 name: Deploy Documentation
+run-name: 'Documentation #${{ github.run_number }} (${{ github.event_name }})'
 
 on:
   push:
@@ -14,6 +15,8 @@ on:
       # scans - a bump to either has to re-run it.
       - 'pyproject.toml'
       - 'tools/pyproject-deps.py'
+      - 'tools/pipeline-docs*.py'
+      - 'tools/pipeline-output.py'
       - '.github/workflows/docs-build.yml'
   pull_request:
     branches:
@@ -23,6 +26,8 @@ on:
       - 'zensical.toml'
       - 'pyproject.toml'
       - 'tools/pyproject-deps.py'
+      - 'tools/pipeline-docs*.py'
+      - 'tools/pipeline-output.py'
       - '.github/workflows/docs-build.yml'
   workflow_dispatch:
   # Rebuild after every successful release so the deployed site follows the
@@ -43,29 +48,27 @@ concurrency:
 
 jobs:
   build:
-    # workflow_run fires on every conclusion of "Docker Multi-Arch Build"
-    # (success, failure, cancelled...). Only a successful release should trigger
-    # a docs rebuild; every other trigger (push, pull_request,
-    # workflow_dispatch) has no such conclusion to check.
     if: >-
       github.event_name != 'workflow_run' ||
-      github.event.workflow_run.conclusion == 'success'
-    # Named, as in ci.yml and docker-build.yml, and on 26.04 ahead of the
-    # ubuntu-latest migration (actions/runner-images#14748). The docs toolchain
-    # is installed from pyproject.toml onto a setup-python interpreter, so the
-    # host only has to provide git.
-    runs-on: ubuntu-latest
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.repository.full_name == github.repository &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    name: Build, validate and scan documentation
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0  # Full history for git-based plugins
-          # No explicit ref: on workflow_run the default checkout is the head of
-          # the default branch, which is what must be deployed. The release's
-          # own head_sha would let a re-run of an older tag publish stale docs
-          # over a newer site.
+          # A release is only a trigger; its head_sha could roll back current main docs.
+
+      - name: Verify release trigger
+        if: github.event_name == 'workflow_run'
+        run: python3 tools/pipeline-docs.py release-trigger
 
       - name: Set temporary directories
         run: |
@@ -77,9 +80,9 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.14'
           cache: pip
           cache-dependency-path: pyproject.toml
 
@@ -91,9 +94,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/pyproject-deps.py docs > "$RUNNER_TEMP/requirements-docs.txt"
-          cat "$RUNNER_TEMP/requirements-docs.txt"
-          pip install --upgrade pip
-          pip install -r "$RUNNER_TEMP/requirements-docs.txt"
+          python -m pip install -r "$RUNNER_TEMP/requirements-docs.txt"
+          python -m pip check
 
       # The docs extra pins only direct dependencies, so the resolved transitive
       # set is only known here. Scanning this very environment, in the job
@@ -102,59 +104,52 @@ jobs:
       # direct dependencies; the frozen list adds the transitive ones. The file
       # name has to contain "requirement" or Trivy's pip analyzer skips it.
       - name: Freeze the resolved docs environment
-        run: pip freeze --all > "$RUNNER_TEMP/requirements.txt"
+        run: |
+          set -euo pipefail
+          python -m pip freeze --all > "$RUNNER_TEMP/requirements.txt"
+          touch "$RUNNER_TEMP/no-accepted-findings"
 
       - name: Trivy scan docs dependencies
         # Pinned to an immutable commit SHA, see GHSA-69fq-xp46-6x23.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          version: 'latest'
           cache: 'true'
+          cache-dir: '${{ runner.temp }}/trivy-cache'
           scan-type: 'fs'
           scan-ref: '${{ runner.temp }}/requirements.txt'
           format: 'json'
           output: '${{ runner.temp }}/docs-trivy.json'
-          exit-code: '1'
-          ignore-unfixed: true
+          exit-code: '0'
+          list-all-pkgs: true
           # Source secrets and misconfiguration are gated in ci.yml.
           scanners: 'vuln'
-          severity: 'CRITICAL,HIGH'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
           timeout: '5m'
-          trivyignores: '.trivyignore'
+        env:
+          TRIVY_IGNOREFILE: '${{ runner.temp }}/no-accepted-findings'
 
-      - name: Verify docs dependency scan coverage
-        run: |
-          set -euo pipefail
-          python3 tools/trivy-report.py status "$RUNNER_TEMP/docs-trivy.json" \
-            --expect-type pip >> "$GITHUB_STEP_SUMMARY"
+      - name: Evaluate complete docs scan and exact package coverage
+        run: python3 tools/pipeline-docs.py scan "$RUNNER_TEMP/requirements.txt" "$RUNNER_TEMP/docs-trivy.json"
+
+      - name: Retain docs scan evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-security-report
+          path: |
+            ${{ runner.temp }}/docs-trivy.json
+            ${{ runner.temp }}/requirements.txt
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Build documentation
         run: |
+          set -euo pipefail
           zensical build --config-file zensical.toml --strict --clean
 
       # Zensical does not report pages missing from nav or nav entries without a page.
       - name: Check navigation
-        run: |
-          python3 - <<'PY'
-          import pathlib, tomllib
-
-          def pages(node):
-              if isinstance(node, str):
-                  yield node
-              else:
-                  for child in node.values() if isinstance(node, dict) else node:
-                      yield from pages(child)
-
-          nav = set(pages(tomllib.loads(pathlib.Path("zensical.toml").read_text())["project"]["nav"]))
-          docs = {
-              p.relative_to("docs").as_posix()
-              for p in pathlib.Path("docs").rglob("*.md")
-              if p.name != "AGENTS.md" and p.relative_to("docs").parts[0] != "spec"
-              and p.relative_to("docs").as_posix() != "development/architecture.md"
-          }
-          if nav != docs:
-              raise SystemExit(f"not in nav: {sorted(docs - nav)}; nav without page: {sorted(nav - docs)}")
-          PY
+        run: python3 tools/pipeline-docs.py output
 
       # Runs against the same build that gets deployed. It used to live in a
       # separate job that rebuilt the docs from a shallow checkout, so the
@@ -167,11 +162,12 @@ jobs:
       # against a root dir where justup/ points at the built site.
       - name: Prepare link check root
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/linkcheck-root"
           ln -sfn "$GITHUB_WORKSPACE/site" "$RUNNER_TEMP/linkcheck-root/justup"
 
       - name: Check links
-        uses: lycheeverse/lychee-action@2b973e86fc7b1f6b36a93795fe2c9c6ae1118621 # v1
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: >-
             --verbose
@@ -192,11 +188,12 @@ jobs:
             github.event_name == 'workflow_dispatch' ||
             github.event_name == 'workflow_run'
           )
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ./site
 
   deploy:
+    name: Deploy verified documentation
     if: |
       github.ref == 'refs/heads/main' &&
       (
@@ -206,8 +203,11 @@ jobs:
       )
     needs:
       - build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
@@ -217,4 +217,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,6 +1,7 @@
 # .github/workflows/docker-build.yml: tag release for justUp.
 # Validates the tag first, then calls ci.yml before publishing; docs-build.yml follows a successful release.
 name: Docker Multi-Arch Build
+run-name: 'Docker release #${{ github.run_number }} (${{ github.ref_name }})'
 
 on:
   push:
@@ -85,7 +86,7 @@ jobs:
   # preflight only proves the commit is on main, not that CI for it passed.
   ci:
     name: CI gate
-    needs: preflight
+    needs: [preflight, meta]
     uses: ./.github/workflows/ci.yml
     secrets:
       RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -94,7 +95,8 @@ jobs:
 
   meta:
     name: Validate build metadata
-    needs: [preflight, ci]
+    needs: preflight
+    environment: release
     # Named runner image: ubuntu-latest migrates in stages and two runs of one
     # tag could otherwise land on different operating systems.
     runs-on: ubuntu-latest
@@ -229,7 +231,7 @@ jobs:
           name: nmap-source
           path: ${{ runner.temp }}/nmap-source/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
       # The only place architectures are declared: build, create-manifest,
       # release-newest.py and the release notes all derive from it. Native
@@ -276,12 +278,12 @@ jobs:
 
   build:
     name: Build ${{ matrix.arch }} image
-    needs: meta
+    needs: [meta, ci]
     env:
       VERSION: ${{ needs.meta.outputs.version }}
-      IMAGE_NAME: ${{ format('{0}/justup', secrets.DOCKERHUB_USERNAME) }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix: ${{ fromJSON(needs.meta.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -317,15 +319,6 @@ jobs:
         with:
           cache-binary: false
 
-      # Logged in only for the build and the push; the third-party Trivy action
-      # runs in between without registry credentials.
-      - name: Log in to Docker Hub (build)
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
       # The gillbates wheels the CI gate of this run built and tested for this architecture.
       - name: Download wheels
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -336,7 +329,6 @@ jobs:
       - name: Build image for smoke tests
         env:
           PLATFORM: ${{ matrix.platform }}
-          CACHE_SCOPE: ${{ matrix.cache_scope }}
           PYTHON_BASE: ${{ needs.meta.outputs.python_base }}
           SIGNAL_CLI_VERSION: ${{ needs.meta.outputs.signal_cli_version }}
           NMAP_VERSION: ${{ needs.meta.outputs.nmap_version }}
@@ -354,8 +346,7 @@ jobs:
             --platform "$PLATFORM" \
             --target runtime \
             --load \
-            --cache-from "type=gha,scope=$CACHE_SCOPE" \
-            --cache-to "type=gha,mode=max,scope=$CACHE_SCOPE" \
+            --iidfile "$RUNNER_TEMP/checked-image-id" \
             --build-arg "PYTHON_BASE=$PYTHON_BASE" \
             --build-arg "SIGNAL_CLI_VERSION=$SIGNAL_CLI_VERSION" \
             --build-arg "NMAP_VERSION=$NMAP_VERSION" \
@@ -367,8 +358,14 @@ jobs:
             -f docker/Dockerfile \
             .
 
-      - name: Log out of Docker Hub
-        run: docker logout
+      - name: Confirm built image identity
+        env:
+          TEST_IMAGE: ${{ matrix.test_image }}
+        run: |
+          set -euo pipefail
+          expected="$(cat "$RUNNER_TEMP/checked-image-id")"
+          [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$(docker image inspect "$TEST_IMAGE" --format '{{.Id}}')" == "$expected" ]]
 
       - name: Smoke test justUp
         env:
@@ -532,7 +529,7 @@ jobs:
         with:
           name: nmap-provenance-${{ matrix.arch }}
           path: nmap-provenance-${{ matrix.arch }}.txt
-          retention-days: 14
+          retention-days: 30
           if-no-files-found: error
 
       # Trivy cannot see Nmap or the libraries compiled into it. SBOM from the image provenance,
@@ -561,7 +558,7 @@ jobs:
           path: |
             nmap-sbom-${{ matrix.arch }}.cdx.json
             nmap-nvd-${{ matrix.arch }}.json
-          retention-days: 14
+          retention-days: 30
           if-no-files-found: warn
 
       # Packaging, ELF header and a dlopen of the library (--load); JNI_OnLoad inside the JVM
@@ -663,40 +660,54 @@ jobs:
         with:
           name: toolchain-${{ matrix.image_suffix }}
           path: toolchain/${{ matrix.image_suffix }}.txt
-          retention-days: 14
+          retention-days: 30
           if-no-files-found: error
-
-      - name: Tag image for push
-        env:
-          TEST_IMAGE: ${{ matrix.test_image }}
-          IMAGE_SUFFIX: ${{ matrix.image_suffix }}
-        run: |
-          set -euo pipefail
-          docker tag "$TEST_IMAGE" "${IMAGE_NAME}:${VERSION}-${IMAGE_SUFFIX}"
 
       - name: Trivy vulnerability scan
         id: trivy
-        # SHA-pinned: trivy-action tags were force-pushed to a credential-stealing
-        # commit in March 2026 (GHSA-69fq-xp46-6x23). Runs between the Docker Hub logins.
+        # This reviewed revision pins setup-trivy and installs its default scanner (v0.70.0).
+        # Image execution and scanning hold no registry publication credentials.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          version: 'latest'
-          cache: "true"
+          cache: "false"
+          cache-dir: ${{ runner.temp }}/trivy-cache
           image-ref: "${{ matrix.test_image }}"
           format: "json"
           output: "trivy-${{ matrix.image_suffix }}.json"
-          exit-code: "1"
-          ignore-unfixed: true
+          exit-code: "0"
+          ignore-unfixed: false
+          list-all-pkgs: true
           # Source secrets and misconfiguration are gated in ci.yml.
           scanners: "vuln"
           vuln-type: "os,library"
-          severity: "CRITICAL,HIGH"
+          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
           timeout: "10m"
-          trivyignores: ".trivyignore"
+        env:
+          TRIVY_IMAGE_SRC: docker
+          TRIVY_IGNOREFILE: /dev/null
 
-      # Scanner failure (exit 1 here, no valid report) and findings (valid report,
-      # counts > 0; the scan step above already failed the job) are reported separately.
-      # "0 findings" appears only for a report that proves an OS target was scanned.
+      # The complete report above is retained independently of the blocking policy scan.
+      - name: Gate fixable image vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          cache: "false"
+          cache-dir: ${{ runner.temp }}/trivy-cache
+          image-ref: ${{ matrix.test_image }}
+          format: json
+          output: ${{ runner.temp }}/trivy-gate-${{ matrix.arch }}.json
+          exit-code: "1"
+          ignore-unfixed: true
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          timeout: 10m
+          trivyignores: .trivyignore
+        env:
+          TRIVY_IMAGE_SRC: docker
+
+      # The summary validates coverage of the complete report even when the policy gate failed.
+      # Only a valid OS-target report can produce a zero-findings summary.
       - name: Generate Trivy summary (${{ matrix.arch }})
         if: ${{ !cancelled() && steps.trivy.conclusion != 'skipped' }}
         env:
@@ -716,8 +727,8 @@ jobs:
         with:
           name: trivy-findings-${{ matrix.image_suffix }}
           path: trivy-${{ matrix.image_suffix }}.json
-          retention-days: 14
-          if-no-files-found: warn
+          retention-days: 30
+          if-no-files-found: error
 
       # The verified Nmap source archive that becomes a release asset must be prepared and equal the
       # archive this image was built from before any registry write; otherwise nothing is pushed.
@@ -737,6 +748,62 @@ jobs:
           python3 tools/release-publish.py source nmap-source "$NMAP_VERSION" "$NMAP_SOURCE_SHA256" \
             "nmap-provenance-${ARCH}.txt"
 
+      - name: Export checked image for publication
+        env:
+          IMAGE_ARCH: ${{ matrix.arch }}
+          TEST_IMAGE: ${{ matrix.test_image }}
+          IMAGE_ID_FILE: ${{ runner.temp }}/checked-image-id
+          IMAGE_HANDOFF: ${{ runner.temp }}/checked-image
+        run: python3 tools/pipeline-release-image.py export
+
+      - name: Upload checked image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checked-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/checked-image/
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ matrix.arch }} image
+    needs: [meta, build]
+    environment: release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.meta.outputs.matrix) }}
+    env:
+      IMAGE_ARCH: ${{ matrix.arch }}
+      TEST_IMAGE: ${{ matrix.test_image }}
+      IMAGE_NAME: ${{ format('{0}/justup', secrets.DOCKERHUB_USERNAME) }}
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Download checked image
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: checked-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/checked-image
+      - name: Verify checked image archive and loaded identity
+        env:
+          IMAGE_HANDOFF: ${{ runner.temp }}/checked-image
+        run: python3 tools/pipeline-release-image.py verify
+      - name: Validate publication credentials
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${DOCKERHUB_USERNAME:?Missing DOCKERHUB_USERNAME secret}"
+          : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN secret}"
       - name: Log in to Docker Hub (push)
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
@@ -746,43 +813,27 @@ jobs:
 
       - name: Push arch-specific image
         env:
-          IMAGE_SUFFIX: ${{ matrix.image_suffix }}
-        run: |
-          set -euo pipefail
-          docker push "${IMAGE_NAME}:${VERSION}-${IMAGE_SUFFIX}"
+          IMAGE_HANDOFF: ${{ runner.temp }}/checked-image
+          DIGESTS_DIR: ${{ runner.temp }}/digests
+        run: python3 tools/pipeline-release-image.py push
 
-      # The manifest is built from digests, not mutable arch tags that are
-      # deleted afterwards. cleanup-arch-tags derives the fragment tags from the
-      # version and the matrix, so a failure here still gets cleaned up.
-      - name: Record image digest
-        env:
-          IMAGE_SUFFIX: ${{ matrix.image_suffix }}
-        run: |
-          set -euo pipefail
-          mkdir -p digests
-
-          digest="$(docker buildx imagetools inspect \
-            "${IMAGE_NAME}:${VERSION}-${IMAGE_SUFFIX}" \
-            --format '{{.Manifest.Digest}}')"
-          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "ERROR: unexpected digest for ${IMAGE_SUFFIX}: '${digest}'" >&2
-            exit 1
-          fi
-          printf '%s' "$digest" > "digests/${IMAGE_SUFFIX}"
-          echo "${IMAGE_SUFFIX} -> ${digest}"
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout docker.io
 
       - name: Upload image digest (${{ matrix.arch }})
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: image-digest-${{ matrix.image_suffix }}
-          path: digests/${{ matrix.image_suffix }}
-          retention-days: 14
+          path: ${{ runner.temp }}/digests/${{ matrix.image_suffix }}
+          retention-days: 30
           if-no-files-found: error
 
   create-manifest:
     name: Create multi-arch manifest
-    needs: [meta, build]
-    if: needs.build.result == 'success'
+    needs: [meta, publish]
+    if: needs.publish.result == 'success'
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -1007,7 +1058,8 @@ jobs:
   # does not exist is fine; any other deletion error fails the job and stays visible.
   cleanup-arch-tags:
     name: Remove temporary tags (fragments, candidate)
-    needs: [meta, build, create-manifest]
+    needs: [meta, build, publish, create-manifest]
+    environment: release
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1052,6 +1104,7 @@ jobs:
   # turns the workflow red but does not block the GitHub release.
   cleanup-dockerhub-tags:
     name: Keep only latest and current version tag
+    environment: release
     needs: [meta, create-manifest, cleanup-arch-tags]
     if: >-
       needs.create-manifest.result == 'success' &&
@@ -1124,6 +1177,7 @@ jobs:
 
   create-release:
     name: Create GitHub Release
+    environment: release
     # Documents the verified manifest. Deliberately not after cleanup-dockerhub-tags:
     # tag pruning failing must not hide an already published, verified release.
     # Atomic: draft, upload every asset, verify size and SHA-256, then publish.
@@ -1286,7 +1340,7 @@ jobs:
               ...trivyRows,
               '| run | workflow details | [Actions Run](' + runUrl + ') |',
               '',
-              '> Scanned with [Trivy](https://trivy.dev/) for HIGH and CRITICAL severity vulnerabilities (unfixed CVEs ignored).',
+              '> Complete [Trivy](https://trivy.dev/) reports include all severities and unfixed CVEs; fixable HIGH and CRITICAL vulnerabilities block publication.',
               '',
               '### Changelog',
               changelogSection || '_No matching CHANGELOG entry found for this version._',

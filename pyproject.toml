@@ -22,15 +22,15 @@ license-files = ["LICENSE"]
 # on PyPI, so the pin cannot be satisfied by anything else. Move back to a PyPI
 # "sslyze>=" requirement once an official release allows cryptography>=50.
 dependencies = [
+    "gillbates-github-release-checker @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-github-release-checker-v0.3.5#subdirectory=packages/github-release-checker",
+    "gillbates-geoip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-geoip-v0.17.0#subdirectory=packages/geoip",
+    "gillbates-logging @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-logging-v0.17.5#subdirectory=packages/logging",
+    "gillbates-public-ip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-public-ip-v0.14.2#subdirectory=packages/public-ip",
     "cryptography>=50.0.2",
     "defusedxml>=0.7.1",
     "dnspython>=2.9.2",
     "email-validator>=2.3.0",
     "fastapi>=0.162.3",
-    "gillbates-github-release-checker @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-github-release-checker-v0.1.1#subdirectory=packages/github-release-checker",
-    "gillbates-geoip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-geoip-v0.10.0#subdirectory=packages/geoip",
-    "gillbates-logging @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-logging-v0.10.0#subdirectory=packages/logging",
-    "gillbates-public-ip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-public-ip-v0.10.0#subdirectory=packages/public-ip",
     "httpx>=0.28.1",
     "jinja2>=3.1.6",
     "markdown>=3.11.3",
@@ -39,7 +39,7 @@ dependencies = [
     "python-multipart>=0.0.33",
     "qrcode>=8.2",
     "reportlab>=5.1.0",
-    "sslyze==6.3.1+justup.1",
+    "sslyze==7.0.1",
     "starlette>=1.10.0",
     "uharfbuzz>=0.57.0",
     "uvicorn>=0.54.0",
@@ -51,11 +51,11 @@ dependencies = [
 # own rules must not fail CI on untouched code. Bumping these is a deliberate
 # commit, not a side effect of a release.
 dev = [
-    "httpx2==2.16.0",
+    "httpx2==2.18.4",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
-    "pytest-xdist==3.8.0",
+    "pytest-xdist==3.9.0",
     "ruff==0.17.8",
 ]
 # Documentation toolchain (Zensical). Direct dependencies are pinned
@@ -63,8 +63,8 @@ dev = [
 # `pip freeze --all` and Trivy-scanned as that frozen set. Keep this list to
 # direct deps.
 docs = [
-    "zensical==0.1.7",
-    "pymdown-extensions==13.1",
+    "pymdown-extensions==14.1",
+    "zensical==0.1.8",
 ]
 
 [tool.setuptools.packages.find]
