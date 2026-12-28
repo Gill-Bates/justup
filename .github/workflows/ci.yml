@@ -62,6 +62,10 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git docker
+        run: python3 tools/pipeline_common.py
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         with:
@@ -105,6 +109,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -227,6 +236,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git docker
+        run: python3 tools/pipeline_common.py
+
       # The image is only ever built from a release tag, so without these two
       # steps a broken entrypoint or Dockerfile stays invisible until the
       # release itself. The full multi-arch build is far too slow for a PR;
@@ -257,6 +271,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -314,6 +333,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -499,6 +523,14 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
       - name: Require all browser shards to succeed
         env:
           SHARDS_RESULT: ${{ needs.browser-shards.result }}
@@ -528,6 +560,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -597,6 +634,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
+
       # VERSION, requirements.txt and docs/requirements-docs.txt were folded
       # into pyproject.toml (see the comment at the top of it). Reintroducing
       # any of them would give the release workflow, the running container and
@@ -635,29 +677,23 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git curl
+        run: python3 tools/pipeline_common.py
+
       # actionlint runs shellcheck over every inline `run:` block when the
       # binary is on PATH, and silently skips it otherwise. Failing here keeps
       # that half of the gate from disappearing unnoticed with a runner image.
       - name: shellcheck is available
         run: command -v shellcheck && shellcheck --version
 
-      # Exact release plus its published sha256 keeps workflow lint repeatable.
+      # One verified installer is shared with source, image and documentation gates.
       - name: Install actionlint
-        env:
-          ACTIONLINT_VERSION: "1.7.12"
-          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          set -euo pipefail
-          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          mkdir -p "$RUNNER_TEMP/actionlint"
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/actionlint/$archive" \
-            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
-          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint/${archive}" | sha256sum --check --strict
-          tar --no-same-owner -xzf "$RUNNER_TEMP/actionlint/$archive" -C "$RUNNER_TEMP/actionlint" actionlint
-          "$RUNNER_TEMP/actionlint/actionlint" -version
+        run: python3 tools/pipeline-install.py actionlint
 
       - name: actionlint
-        run: '"$RUNNER_TEMP/actionlint/actionlint" -color'
+        run: actionlint -color
 
       - name: Install pinned zizmor
         run: |
@@ -679,20 +715,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Trivy
+      - name: Bootstrap pipeline runner
         env:
-          TRIVY_VERSION: "0.77.0"
-          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
-        run: |
-          set -euo pipefail
-          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          mkdir -p "$RUNNER_TEMP/trivy"
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/trivy/$archive" \
-            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
-          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy/${archive}" | sha256sum --check --strict
-          tar --no-same-owner -xzf "$RUNNER_TEMP/trivy/$archive" -C "$RUNNER_TEMP/trivy" trivy
-          "$RUNNER_TEMP/trivy/trivy" --version
-          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+          CI_REQUIRED_TOOLS: git curl
+        run: python3 tools/pipeline_common.py
+
+      - name: Install Trivy
+        run: python3 tools/pipeline-install.py trivy
 
       # The release image scan owns vulnerabilities. Scan source here and prove
       # the Dockerfile misconfiguration scanner actually analyzed a config.
@@ -731,9 +760,12 @@ jobs:
             echo "ERROR: Trivy did not load the requested source scanners and checks bundle." >&2
             exit 1
           fi
-          python3 tools/trivy-report.py status "$SOURCE_SCAN_REPORT" --expect-class config > /dev/null
-          echo "### Trivy source scan" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scanner exit code: $scan_status. Complete findings: source-security artifact." >> "$GITHUB_STEP_SUMMARY"
+          result="$(python3 tools/trivy-report.py status "$SOURCE_SCAN_REPORT" --expect-class config)"
+          {
+            echo "### Trivy source scan"
+            echo "$result"
+            echo "Scanner exit code: $scan_status. Complete findings: source-security artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
           echo "Source scanner exit code: $scan_status"
           if [[ "$scan_status" -ne 0 ]]; then
             exit "$scan_status"

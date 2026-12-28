@@ -13,7 +13,9 @@ import hashlib
 import importlib.util
 import json
 import re
+import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -32,6 +34,9 @@ def load(name: str):
 manifest_tool = load("verify-manifest")
 parity = load("toolchain-parity")
 trivy = load("trivy-report")
+pipeline_common = load("pipeline_common")
+release_image = load("pipeline-release-image")
+docs_pipeline = load("pipeline-docs")
 
 AMD64 = "sha256:" + "a" * 64
 ARM64 = "sha256:" + "b" * 64
@@ -158,6 +163,9 @@ def test_parity_requires_every_direct_dependency(tmp_path, capsys):
 
 def report(vulns=(), classes=("os-pkgs",), types=(), name="justup:test-amd64", **extra):
     results = [{"Target": f"t{i}", "Class": c} for i, c in enumerate(classes)]
+    for result in results:
+        if result["Class"] == "config":
+            result["MisconfSummary"] = {"Successes": 1, "Failures": 0, "Exceptions": 0}
     if types:
         for result, result_type in zip(results, types, strict=True):
             result["Type"] = result_type
@@ -232,6 +240,349 @@ def test_trivy_cli_exit_codes(tmp_path, capsys):
     assert trivy.main(["x", "status", str(tmp_path / "absent.json")]) == 1
     assert "scanner failure" in capsys.readouterr().err
     assert trivy.main(["x", "status"]) == 2
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        None,
+        {},
+        "invalid",
+        {"Successes": True, "Failures": 0, "Exceptions": 0},
+        {"Successes": 1, "Failures": -1, "Exceptions": 0},
+    ],
+)
+def test_source_scan_requires_valid_misconfiguration_coverage(tmp_path, counts, capsys):
+    content = report(classes=("config",))
+    if counts is None:
+        del content["Results"][0]["MisconfSummary"]
+    else:
+        content["Results"][0]["MisconfSummary"] = counts
+    path = write(tmp_path, content)
+    with pytest.raises(trivy.ReportError, match="misconfiguration coverage"):
+        trivy.load(path, expect_class="config")
+    assert trivy.main(["x", "status", str(path), "--expect-class", "config"]) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_source_scan_summary_counts_real_secret_and_misconfiguration_findings(tmp_path):
+    content = report(classes=("config", "secret"))
+    content["Results"][0]["MisconfSummary"] = {"Successes": 1, "Failures": 1, "Exceptions": 0}
+    content["Results"][0]["Misconfigurations"] = [{"ID": "DS-0002", "Severity": "HIGH"}]
+    content["Results"][1]["Secrets"] = [{"RuleID": "api-key", "Severity": "CRITICAL"}, {"Severity": "LOW"}]
+    loaded = trivy.load(write(tmp_path, content), expect_class="config")
+    assert trivy.status_line(loaded) == "Source security: 2 HIGH/CRITICAL secret or misconfiguration findings"
+    assert "2 HIGH/CRITICAL secret or misconfiguration findings" in trivy.summary(loaded, "source")
+    assert "No HIGH/CRITICAL vulnerabilities found" not in trivy.summary(loaded, "source")
+
+
+@pytest.fixture
+def image_handoff(monkeypatch, tmp_path):
+    directory = tmp_path / "handoff"
+    directory.mkdir()
+    archive = directory / "image.tar"
+    archive.write_bytes(b"checked image archive")
+    record = {
+        "arch": "amd64",
+        "source": "c" * 40,
+        "image_id": AMD64,
+        "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+    }
+    (directory / "identity.json").write_text(json.dumps(record))
+    identity_file = tmp_path / "image-id"
+    identity_file.write_text(AMD64 + "\n")
+    for name, value in {
+        "GITHUB_SHA": record["source"],
+        "IMAGE_ARCH": "amd64",
+        "IMAGE_HANDOFF": str(directory),
+        "IMAGE_ID_FILE": str(identity_file),
+        "TEST_IMAGE": "justup:test-amd64",
+        "IMAGE_NAME": "justup/justup",
+        "VERSION": "1.2.3",
+        "DIGESTS_DIR": str(tmp_path / "digests"),
+    }.items():
+        monkeypatch.setenv(name, value)
+    calls = []
+    state = {"identity": AMD64, "push_output": f"1.2.3-amd64: digest: {ARM64} size: 1234"}
+
+    def docker_run(command, **_kwargs):
+        if command[0] == "git":
+            output = str(ROOT) if command[-1] == "--show-toplevel" else "c" * 40
+            return subprocess.CompletedProcess(command, 0, stdout=output + "\n", stderr="")
+        calls.append(command)
+        assert command[0] == "docker"
+        if command[1:3] == ["image", "inspect"]:
+            output = state["identity"]
+        elif command[1:3] == ["image", "save"]:
+            Path(command[-1]).write_bytes(b"checked image archive")
+            output = ""
+        elif command[1:3] == ["image", "push"]:
+            if state.get("push_failure"):
+                raise subprocess.CalledProcessError(1, command, output=state["push_output"])
+            output = state["push_output"]
+        else:
+            assert command[1:3] in (["image", "load"], ["image", "tag"])
+            output = ""
+        return subprocess.CompletedProcess(command, 0, stdout=output + "\n", stderr="")
+
+    monkeypatch.setattr(release_image.subprocess, "run", docker_run)
+    return directory, record, calls, state
+
+
+def test_checked_image_export_verify_and_push_preserve_identity(image_handoff, tmp_path):
+    directory, record, calls, _state = image_handoff
+    (directory / "identity.json").unlink()
+    assert release_image.main(["export"]) == 0
+    assert json.loads((directory / "identity.json").read_text()) == record
+    assert release_image.verify_image(directory, "amd64", "justup:test-amd64") == AMD64
+    assert release_image.main(["push"]) == 0
+    assert (tmp_path / "digests" / "amd64").read_text() == ARM64
+    operations = [command[2] for command in calls]
+    assert operations == ["inspect", "save", "inspect", "load", "inspect", "inspect", "tag", "inspect", "push"]
+    assert ["docker", "image", "tag", AMD64, "justup/justup:1.2.3-amd64"] in calls
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("source", "d" * 40), ("arch", "arm64"), ("sha256", "0" * 64), ("image_id", "sha256:invalid")],
+)
+def test_checked_image_rejects_invalid_handoff_before_loading(image_handoff, tmp_path, field, value, capfd):
+    directory, record, calls, _state = image_handoff
+    record[field] = value
+    (directory / "identity.json").write_text(json.dumps(record))
+    assert release_image.main(["verify"]) == 1
+    assert calls == []
+    assert not (tmp_path / "digests").exists()
+    assert "no successful digest was recorded" in capfd.readouterr().out
+
+
+def test_checked_image_rejects_changed_archive_before_loading(image_handoff):
+    directory, _record, calls, _state = image_handoff
+    (directory / "image.tar").write_bytes(b"substituted image")
+    assert release_image.main(["verify"]) == 1
+    assert calls == []
+
+
+def test_checked_image_rejects_loaded_or_retagged_identity_before_push(image_handoff, tmp_path):
+    _directory, _record, calls, state = image_handoff
+    state["identity"] = ARM64
+    assert release_image.main(["verify"]) == 1
+    assert [command[2] for command in calls] == ["load", "inspect"]
+    calls.clear()
+    assert release_image.main(["push"]) == 1
+    assert [command[2] for command in calls] == ["inspect"]
+    assert not (tmp_path / "digests").exists()
+
+
+def test_checked_image_does_not_export_a_replaced_reference(image_handoff):
+    directory, _record, calls, state = image_handoff
+    (directory / "identity.json").unlink()
+    state["identity"] = ARM64
+    assert release_image.main(["export"]) == 1
+    assert [command[2] for command in calls] == ["inspect"]
+    assert not (directory / "identity.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("source", "d" * 40), ("arch", "arm64"), ("image_id", "sha256:invalid")],
+)
+def test_checked_image_rejects_invalid_push_handoff_before_docker(image_handoff, field, value):
+    directory, record, calls, _state = image_handoff
+    record[field] = value
+    (directory / "identity.json").write_text(json.dumps(record))
+    assert release_image.main(["push"]) == 1
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        "",
+        "layer: pushed",
+        "1.2.3-amd64: digest: sha256:invalid size: 1234",
+        f"1.2.3-amd64: digest: {ARM64} size: invalid",
+        f"1.2.3-amd64: digest: {ARM64} size: 1234\n1.2.3-amd64: digest: {ARM64} size: 1234",
+    ],
+)
+def test_checked_image_malformed_push_never_records_a_digest(image_handoff, tmp_path, response, capfd):
+    _directory, _record, calls, state = image_handoff
+    state["push_output"] = response
+    assert release_image.main(["push"]) == 1
+    assert calls[-1] == ["docker", "image", "push", "justup/justup:1.2.3-amd64"]
+    assert not (tmp_path / "digests").exists()
+    captured = capfd.readouterr()
+    assert ARM64 not in captured.out
+    assert "no successful digest was recorded" in captured.out
+
+
+def test_checked_image_failed_push_does_not_accept_a_digest_in_error_output(image_handoff, tmp_path, capfd):
+    _directory, _record, _calls, state = image_handoff
+    state["push_failure"] = True
+    assert release_image.main(["push"]) == 1
+    assert not (tmp_path / "digests").exists()
+    assert ARM64 not in capfd.readouterr().out
+
+
+@pytest.fixture
+def docs_scan_inputs(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    (tmp_path / ".trivyignore").write_text("")
+    frozen = tmp_path / "requirements.txt"
+    frozen.write_text("Zensical==0.1.8\npymdown_extensions==14.1\n")
+    result = {
+        "Target": str(frozen),
+        "Type": "pip",
+        "Packages": [{"Name": "zensical", "Version": "0.1.8"}, {"Name": "pymdown-extensions", "Version": "14.1"}],
+        "Vulnerabilities": [],
+    }
+    evidence = tmp_path / "docs-trivy.json"
+    evidence.write_text(json.dumps({"Results": [result]}))
+    return frozen, evidence, result
+
+
+def test_docs_scan_proves_exact_normalized_package_versions(docs_scan_inputs, capsys):
+    frozen, evidence, _result = docs_scan_inputs
+    docs_pipeline.scan(frozen, evidence)
+    assert "2 exact packages covered; 0 blocking, 0 unfixed HIGH/CRITICAL" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mismatch", ["missing", "wrong-version", "wrong-package", "wrong-target", "wrong-type"])
+def test_docs_scan_rejects_missing_exact_package_coverage(docs_scan_inputs, mismatch, capsys):
+    frozen, evidence, result = docs_scan_inputs
+    if mismatch == "missing":
+        result["Packages"].pop()
+    elif mismatch == "wrong-version":
+        result["Packages"][0]["Version"] = "0.1.7"
+    elif mismatch == "wrong-package":
+        result["Packages"][0]["Name"] = "other-package"
+    elif mismatch == "wrong-target":
+        result["Target"] = "other-requirements.txt"
+    else:
+        result["Type"] = "npm"
+    evidence.write_text(json.dumps({"Results": [result]}))
+    with pytest.raises(ValueError, match=r"coverage failure|target not scanned"):
+        docs_pipeline.scan(frozen, evidence)
+    assert "exact packages covered" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["{invalid", {}, {"Results": "invalid"}, {"Results": ["invalid"]}, {"Results": []}],
+)
+def test_docs_scan_rejects_malformed_report_without_success(docs_scan_inputs, content, capsys):
+    frozen, evidence, _result = docs_scan_inputs
+    evidence.write_text(content if isinstance(content, str) else json.dumps(content))
+    with pytest.raises(ValueError):
+        docs_pipeline.scan(frozen, evidence)
+    assert "exact packages covered" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("field", ["Packages", "Vulnerabilities"])
+def test_docs_scan_rejects_malformed_target_evidence(docs_scan_inputs, field):
+    frozen, evidence, result = docs_scan_inputs
+    result[field] = "invalid"
+    evidence.write_text(json.dumps({"Results": [result]}))
+    with pytest.raises(ValueError, match="evidence"):
+        docs_pipeline.scan(frozen, evidence)
+
+
+@pytest.mark.parametrize(
+    ("severity", "fixed", "blocking"),
+    [("HIGH", "1", True), ("CRITICAL", "1", True), ("HIGH", "", False), ("LOW", "1", False)],
+)
+def test_docs_scan_blocks_fixable_high_critical_but_reports_unfixed(
+    docs_scan_inputs, severity, fixed, blocking, capsys
+):
+    frozen, evidence, result = docs_scan_inputs
+    result["Vulnerabilities"] = [
+        {
+            "VulnerabilityID": "CVE-2026-1234",
+            "Severity": severity,
+            "PkgName": "zensical",
+            "InstalledVersion": "0.1.8",
+            "FixedVersion": fixed,
+        }
+    ]
+    evidence.write_text(json.dumps({"Results": [result]}))
+    if blocking:
+        with pytest.raises(ValueError, match="Fixable HIGH/CRITICAL"):
+            docs_pipeline.scan(frozen, evidence)
+    else:
+        docs_pipeline.scan(frozen, evidence)
+    output = capsys.readouterr().out
+    assert f"{int(blocking)} blocking" in output
+    if severity == "HIGH" and not fixed:
+        assert "1 unfixed HIGH/CRITICAL" in output
+
+
+@pytest.mark.parametrize(("expiry", "blocking"), [("2026-06-02", False), ("2026-06-01", True), ("2026-05-31", True)])
+def test_docs_scan_expired_ignore_cannot_hide_a_fixable_finding(docs_scan_inputs, monkeypatch, expiry, blocking):
+    frozen, evidence, result = docs_scan_inputs
+
+    class FixedDateTime:
+        @staticmethod
+        def now(zone):
+            return datetime(2026, 6, 1, tzinfo=zone)
+
+    monkeypatch.setattr(docs_pipeline, "datetime", FixedDateTime)
+    (frozen.parent / ".trivyignore").write_text(f"CVE-2026-1234 exp:{expiry}\n")
+    result["Vulnerabilities"] = [
+        {
+            "VulnerabilityID": "CVE-2026-1234",
+            "Severity": "CRITICAL",
+            "PkgName": "zensical",
+            "InstalledVersion": "0.1.8",
+            "FixedVersion": "1",
+        }
+    ]
+    evidence.write_text(json.dumps({"Results": [result]}))
+    if blocking:
+        with pytest.raises(ValueError, match="Fixable HIGH/CRITICAL"):
+            docs_pipeline.scan(frozen, evidence)
+    else:
+        docs_pipeline.scan(frozen, evidence)
+
+
+@pytest.fixture
+def docs_output_inputs(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    (tmp_path / "zensical.toml").write_text(
+        '[project]\ndocs_dir = "docs"\nsite_dir = "site"\nnav = ["index.md", "guide.md"]\n'
+        'extra_css = ["styles.css"]\n[project.theme]\nlogo = "logo.svg"\n'
+    )
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    for name in ("index.md", "guide.md"):
+        (docs / name).write_text("# Page\n")
+    site = tmp_path / "site"
+    (site / "guide").mkdir(parents=True)
+    for name in ("index.html", "guide/index.html", "styles.css", "logo.svg"):
+        (site / name).write_text("generated output")
+    return docs, site
+
+
+def test_docs_output_verifies_navigation_and_generated_assets(docs_output_inputs, capsys):
+    assert docs_output_inputs[1].is_dir()
+    docs_pipeline.output()
+    assert "Verified 2 navigation pages and 4 generated pages/assets" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("missing", ["index.html", "guide/index.html", "styles.css", "logo.svg"])
+def test_docs_output_rejects_missing_navigation_page_or_asset(docs_output_inputs, missing):
+    _docs, site = docs_output_inputs
+    (site / missing).unlink()
+    with pytest.raises(ValueError, match="Generated navigation pages/assets missing"):
+        docs_pipeline.output()
+
+
+def test_docs_output_rejects_unlisted_source_page(docs_output_inputs):
+    docs, _site = docs_output_inputs
+    (docs / "unlisted.md").write_text("# Unlisted\n")
+    with pytest.raises(ValueError, match="not in nav"):
+        docs_pipeline.output()
 
 
 # --- nmap-release.py: stable-release resolution and signature policy ---------------------
@@ -524,7 +875,7 @@ def nmap_workflow_problems(workflow: str, builder_fields: set[str]) -> list[str]
     if not re.search(r'nmap-release\.py fetch "\$nmap_version" "\$verify_dir"', workflow):
         problems.append("meta does not call `fetch VERSION DIR` with the new signature")
     build = workflow[workflow.index("- name: Build image for smoke tests") :]
-    build = build[: build.index("- name: Log out of Docker Hub")]
+    build = build[: build.index("- name: Confirm built image identity")]
     for arg, source in (("NMAP_VERSION", "nmap_version"), ("NMAP_SOURCE_SHA256", "nmap_source_sha256")):
         if build.count(f"{arg}: ${{{{ needs.meta.outputs.{source} }}}}") != 1:
             problems.append(f"{arg} is not mapped once from meta into the build step environment")

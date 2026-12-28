@@ -18,9 +18,43 @@ RELEASE = (WORKFLOWS / "docker-build.yml").read_text(encoding="utf-8")
 
 
 def test_purity_gate_runs_before_the_registry_push():
-    purity = RELEASE.index("< tools/verify-runtime-image.py")
-    assert RELEASE.index("tools/verify-runtime-image.py layers") > purity
-    assert purity < RELEASE.index("Log in to Docker Hub (push)")
+    build = RELEASE.split("\n  build:", 1)[1].split("\n  publish:", 1)[0]
+    purity = build.index("< tools/verify-runtime-image.py")
+    assert (
+        purity < build.index("tools/verify-runtime-image.py layers") < build.index("pipeline-release-image.py export")
+    )
+    assert "secrets.DOCKERHUB_" not in build
+    assert "docker/login-action@" not in build
+    assert "pipeline-release-image.py push" not in build
+
+
+def test_publish_verifies_checked_handoff_before_credentials_without_rebuilding():
+    publish = RELEASE.split("\n  publish:", 1)[1].split("\n  create-manifest:", 1)[0]
+    assert "needs: [meta, build]" in publish
+    assert "environment: release" in publish
+    assert (
+        publish.index("Download checked image")
+        < publish.index("pipeline-release-image.py verify")
+        < publish.index("Validate publication credentials")
+        < publish.index("Log in to Docker Hub (push)")
+        < publish.index("pipeline-release-image.py push")
+        < publish.index("Upload image digest")
+    )
+    assert not re.search(r"docker\s+(?:build|run)\b|docker/build-push-action@", publish)
+    digest_upload = publish.split("- name: Upload image digest", 1)[1]
+    assert "if: always()" not in digest_upload
+    assert "if-no-files-found: error" in digest_upload
+
+
+def test_manifest_consumes_only_successful_publish_digests_and_cleanup_tracks_publish():
+    manifest = RELEASE.split("\n  create-manifest:", 1)[1].split("\n  cleanup-arch-tags:", 1)[0]
+    assert "needs: [meta, publish]" in manifest
+    assert "if: needs.publish.result == 'success'" in manifest
+    assert "pattern: image-digest-*" in manifest
+    assert manifest.index("Download image digests") < manifest.index("Create candidate index")
+    cleanup = RELEASE.split("\n  cleanup-arch-tags:", 1)[1].split("\n  cleanup-dockerhub-tags:", 1)[0]
+    assert "needs: [meta, build, publish, create-manifest]" in cleanup
+    assert "always()" in cleanup
 
 
 def test_version_tag_is_published_only_from_the_verified_candidate():
@@ -101,3 +135,17 @@ def test_every_directory_the_release_job_collects_is_filled_by_an_earlier_step()
     assert {"nmap-nvd", "nmap-provenance", "trivy-reports", "toolchain", "nmap-release-assets"} <= directories
     for directory in directories:
         assert f"path: {directory}/" in before or f" {directory} " in before, directory
+
+
+def test_docs_release_refresh_is_a_success_dependent_same_repository_tag_call():
+    refresh = RELEASE.split("\n  refresh-docs:", 1)[1]
+    assert "needs: create-release" in refresh
+    assert "if: github.event_name == 'push' && github.ref_type == 'tag'" in refresh
+    assert re.search(r"uses: [$./]+\.github/workflows/docs-build\.yml\s", refresh)
+    assert "release-refresh: true" in refresh
+    assert "always()" not in refresh
+    docs = (WORKFLOWS / "docs-build.yml").read_text(encoding="utf-8")
+    assert "workflow_run:" not in docs
+    assert "workflow_call:" in docs
+    assert "ref: ${{ inputs.release-refresh && 'main' || github.sha }}" in docs
+    assert "persist-credentials: false" in docs

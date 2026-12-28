@@ -55,9 +55,21 @@ def load(
         raise ReportError(f"{path}: no {expect_type} result; the expected target was not scanned")
     if expect_class and not any(result.get("Class") == expect_class for result in results):
         raise ReportError(f"{path}: no {expect_class} result; the expected scanner did not run")
+    if expect_class == "config":
+        configs = [result for result in results if result.get("Class") == "config"]
+        for result in configs:
+            counts = result.get("MisconfSummary")
+            if not isinstance(counts, dict) or any(
+                type(counts.get(key)) is not int or counts[key] < 0 for key in ("Successes", "Failures", "Exceptions")
+            ):
+                raise ReportError(f"{path}: missing or invalid misconfiguration coverage summary")
     if not expect_type and not expect_class and not any(result.get("Class") == "os-pkgs" for result in results):
         raise ReportError(f"{path}: no OS package result; the image was not recognized")
     for result in results:
+        for field in ("Misconfigurations", "Secrets"):
+            source = result.get(field, [])
+            if not isinstance(source, list) or not all(isinstance(finding, dict) for finding in source):
+                raise ReportError(f"{path}: malformed {field} in target {result.get('Target')!r}")
         vulnerabilities = result.get("Vulnerabilities", [])
         if not isinstance(vulnerabilities, list) or not all(isinstance(v, dict) for v in vulnerabilities):
             raise ReportError(f"{path}: malformed Vulnerabilities in target {result.get('Target')!r}")
@@ -74,6 +86,15 @@ def findings(report: dict) -> list[dict]:
 
 
 def status_line(report: dict) -> str:
+    if any(result.get("Class") == "config" for result in report["Results"]):
+        source = [
+            finding
+            for result in report["Results"]
+            for field in ("Misconfigurations", "Secrets")
+            for finding in result.get(field, [])
+            if finding.get("Severity") in GATED
+        ]
+        return f"Source security: {len(source)} HIGH/CRITICAL secret or misconfiguration findings"
     rows = findings(report)
     critical = sum(v["Severity"] == "CRITICAL" for v in rows)
     high = len(rows) - critical

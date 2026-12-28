@@ -23,7 +23,7 @@ jobs:
   # Fail fast: cheap tag checks that need no test result run before CI.
   preflight:
     name: Validate tag
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -38,6 +38,11 @@ jobs:
           # Full commit history (no blobs) for the main-ancestry check below.
           fetch-depth: 0
           filter: blob:none
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       # Pinned so tomllib (below) does not depend on the runner's system Python.
       - name: Set up Python
@@ -87,7 +92,7 @@ jobs:
   ci:
     name: CI gate
     needs: [preflight, meta]
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
     secrets:
       RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
     permissions:
@@ -99,7 +104,7 @@ jobs:
     environment: release
     # Named runner image: ubuntu-latest migrates in stages and two runs of one
     # tag could otherwise land on different operating systems.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -122,6 +127,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git docker curl
+        run: python3 tools/pipeline_common.py
 
       # Pinned so tomllib (below) does not depend on the runner's system Python.
       - name: Set up Python
@@ -242,7 +252,7 @@ jobs:
           set -euo pipefail
           matrix="$(jq -c . <<'JSON'
           {"include": [
-            {"arch":"amd64","runner":"ubuntu-latest","platform":"linux/amd64","cache_scope":"amd64","test_image":"justup:test-amd64","container_name":"justup-test-amd64","image_suffix":"amd64"},
+            {"arch":"amd64","runner":"ubuntu-26.04","platform":"linux/amd64","cache_scope":"amd64","test_image":"justup:test-amd64","container_name":"justup-test-amd64","image_suffix":"amd64"},
             {"arch":"arm64","runner":"ubuntu-26.04-arm","platform":"linux/arm64","cache_scope":"arm64","test_image":"justup:test-arm64","container_name":"justup-test-arm64","image_suffix":"arm64"}
           ]}
           JSON
@@ -297,6 +307,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git docker curl
+        run: python3 tools/pipeline_common.py
 
       # libsignal is compiled from source and the cache export is close to a
       # stock runner's free space; none of these toolchains take part in the build.
@@ -663,12 +678,15 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Install verified Trivy
+        run: python3 tools/pipeline-install.py trivy
+
       - name: Trivy vulnerability scan
         id: trivy
-        # This reviewed revision pins setup-trivy and installs its default scanner (v0.70.0).
-        # Image execution and scanning hold no registry publication credentials.
+        # The checksum-verified native CLI is reused by both image scans.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          skip-setup-trivy: true
           cache: "false"
           cache-dir: ${{ runner.temp }}/trivy-cache
           image-ref: "${{ matrix.test_image }}"
@@ -787,6 +805,10 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git docker
+        run: python3 tools/pipeline_common.py
       - name: Download checked image
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -834,7 +856,7 @@ jobs:
     needs: [meta, publish]
     if: needs.publish.result == 'success'
     environment: release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       index_digest: ${{ steps.index.outputs.index_digest }}
@@ -855,6 +877,11 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git docker
+        run: python3 tools/pipeline_common.py
 
       - name: Log in to Docker Hub
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
@@ -1061,7 +1088,7 @@ jobs:
     needs: [meta, build, publish, create-manifest]
     environment: release
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -1072,6 +1099,11 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       - name: Delete temporary tags
         env:
@@ -1110,7 +1142,7 @@ jobs:
       needs.create-manifest.result == 'success' &&
       needs.cleanup-arch-tags.result == 'success' &&
       needs.meta.outputs.is_newest == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1121,6 +1153,11 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       - name: Delete all non-current Docker Hub tags
         env:
@@ -1182,7 +1219,7 @@ jobs:
     # tag pruning failing must not hide an already published, verified release.
     # Atomic: draft, upload every asset, verify size and SHA-256, then publish.
     needs: [meta, create-manifest]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
       VERSION: ${{ needs.meta.outputs.version }}
@@ -1204,6 +1241,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
 
       - name: Download Trivy findings
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -1478,3 +1520,15 @@ jobs:
       - name: Release already published
         if: steps.plan.outputs.state == 'published-complete'
         run: echo "v${VERSION} is already published with exactly the expected assets; nothing changed"
+
+  refresh-docs:
+    name: Refresh documentation from main
+    needs: create-release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: $/.github/workflows/docs-build.yml
+    with:
+      release-refresh: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

@@ -8,70 +8,24 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
-import subprocess
 import sys
 import tomllib
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 
+from pipeline_common import log, print_header
+
 AUTHOR = "Gill-Bates"
 HELP_URL = "https://github.com/Gill-Bates/justup/blob/main/.github/workflows/docs-build.yml"
-RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
-
-
-def safe_text(value: object) -> str:
-    return " ".join(str(value).split()).replace("::", ": :").replace("##[", "## [").replace("##vso[", "## vso[")
 
 
 def report(message: str) -> None:
-    text = safe_text(message)
-    sys.stdout.write(text + "\n")
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with Path(summary).open("a", encoding="utf-8") as stream:
-            stream.write(text.replace("<", "&lt;").replace(">", "&gt;") + "\n\n")
+    log("info", message)
 
 
 def header() -> None:
-    script = Path(__file__).resolve()
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(script.parent), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=True,
-        )
-        version = result.stdout.strip()
-    except OSError, subprocess.SubprocessError:
-        version = os.environ.get("GITHUB_SHA", "unknown")
-    for key, value in (
-        ("Script", script.name),
-        ("Description", __doc__),
-        ("Version", version),
-        ("Source", f"tools/{script.name}"),
-        ("Author", AUTHOR),
-        ("Help", HELP_URL),
-    ):
-        sys.stdout.write(f"{key}: {safe_text(value)}\n")
-
-
-def release_trigger() -> None:
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-    run = event["workflow_run"]
-    repository = os.environ["GITHUB_REPOSITORY"]
-    if not (
-        run["conclusion"] == "success"
-        and run["event"] == "push"
-        and run["repository"]["full_name"] == repository
-        and run["head_repository"]["full_name"] == repository
-        and RELEASE_TAG.fullmatch(run["head_branch"])
-        and run["path"] == ".github/workflows/docker-build.yml"
-    ):
-        raise ValueError("Docs refresh requires a successful same-repository version-tag release push")
-    report("Verified version-tag release trigger; build uses current main, not the release revision")
+    print_header(Path(__file__), __doc__, AUTHOR, HELP_URL)
 
 
 def pages(node: object):
@@ -195,24 +149,22 @@ def scan(frozen: Path, evidence: Path) -> None:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(line_buffering=True)
     header()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("release-trigger")
     commands.add_parser("output")
     scan_parser = commands.add_parser("scan")
     scan_parser.add_argument("frozen", type=Path)
     scan_parser.add_argument("evidence", type=Path)
     args = parser.parse_args()
     try:
-        if args.command == "release-trigger":
-            release_trigger()
-        elif args.command == "output":
+        if args.command == "output":
             output()
         else:
             scan(args.frozen, args.evidence)
     except (OSError, ValueError, KeyError, TypeError) as error:
-        report(f"Documentation gate failed: {error}")
+        log("error", f"Documentation gate failed: {error}")
         return 1
     return 0
 

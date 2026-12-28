@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from pipeline_common import log, print_header
+
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 TRANSFER_ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 
@@ -91,6 +93,13 @@ def push_image(directory: Path, arch: str, reference: str) -> None:
 
 
 def main(args: list[str]) -> int:
+    sys.stdout.reconfigure(line_buffering=True)
+    print_header(
+        Path(__file__),
+        __doc__,
+        "Gill-Bates",
+        "https://github.com/Gill-Bates/justup/blob/main/.github/workflows/docker-build.yml",
+    )
     try:
         arch = os.environ["IMAGE_ARCH"]
         if not re.fullmatch(r"[a-z0-9]+", arch):
@@ -108,7 +117,7 @@ def main(args: list[str]) -> int:
             return 2
     except TRANSFER_ERRORS:
         # Tool output can include registry-controlled text; do not echo it as workflow commands.
-        print("ERROR: checked-image transfer failed; no successful digest was recorded", file=sys.stderr)
+        log("error", "Checked-image transfer failed; no successful digest was recorded")
         return 1
     return 0
 

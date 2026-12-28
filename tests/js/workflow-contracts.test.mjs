@@ -38,12 +38,17 @@ function assertReleaseGates(document) {
     /^\s*python3 tools\/verify-runtime-image\.py layers "\$archive"\s*$/m,
     "purity verifier must run without masking its exit code",
   );
-  const pushIndex = stepIndex(buildSteps, (step) => step.name === "Log in to Docker Hub (push)", "registry push login");
-  assert.ok(purityIndex < pushIndex, "runtime image purity must pass before registry push credentials are used");
+  assert.ok(!buildSteps.some((step) => step.uses?.startsWith("docker/login-action@")), "image execution must have no registry login");
+  assert.equal(document.jobs.build.environment, undefined, "image execution must not receive publication environment secrets");
+  const publish = document.jobs.publish;
+  assert.deepEqual([...publish.needs].sort(), ["build", "meta"], "publication must depend on all checked builds");
+  const identityIndex = stepIndex(publish.steps, (step) => step.run?.includes("pipeline-release-image.py verify"), "checked image identity");
+  const pushIndex = stepIndex(publish.steps, (step) => step.name === "Log in to Docker Hub (push)", "registry push login");
+  assert.ok(identityIndex < pushIndex, "checked image identity must pass before registry push credentials are used");
 
   const manifest = document.jobs["create-manifest"];
-  assert.deepEqual([...manifest.needs].sort(), ["build", "meta"], "manifest job must depend on metadata and all builds");
-  assert.match(manifest.if, /needs\.build\.result\s*==\s*'success'/);
+  assert.deepEqual([...manifest.needs].sort(), ["meta", "publish"], "manifest job must depend on metadata and all publications");
+  assert.match(manifest.if, /needs\.publish\.result\s*==\s*'success'/);
   const steps = manifest.steps;
   const candidateIndex = stepIndex(steps, (step) => step.name === "Create candidate index", "candidate index creation");
   const verifyIndex = stepIndex(
@@ -88,11 +93,11 @@ test("source scan verifies its pinned Trivy release and retains scanner coverage
   const scan = job.steps[scanIndex];
   assert.ok(installIndex < scanIndex, "Trivy must be installed before scanning");
   assert.equal(install.uses, undefined, "the scanner is installed from a verified release asset");
-  assert.match(install.env.TRIVY_VERSION, /^\d+\.\d+\.\d+$/);
-  assert.match(install.env.TRIVY_SHA256, /^[a-f0-9]{64}$/);
-  assert.match(install.run, /sha256sum --check --strict/);
-  assert.ok(install.run.indexOf("sha256sum") < install.run.indexOf("tar --no-same-owner -xzf"), "verify the archive before extracting it");
-  assert.match(install.run, /"\$RUNNER_TEMP\/trivy\/trivy" --version/);
+  assert.equal(install.run, "python3 tools/pipeline-install.py trivy", "all gates use the shared verified installer");
+  const installer = readFileSync(new URL("../../tools/pipeline-install.py", import.meta.url), "utf8");
+  assert.match(installer, /"trivy": \("aquasecurity\/trivy", "\d+\.\d+\.\d+"\)/);
+  assert.ok(installer.indexOf("Downloaded tool checksum mismatch") < installer.indexOf("tarfile.open"), "verify the archive before opening it");
+  assert.match(installer, /members\[0\]\.isfile\(\)/, "only the exact regular binary is installed");
   assert.match(scan.run, /trivy fs \\\n\s+--scanners secret,misconfig/);
   assert.match(scan.run, /Falling back to embedded checks/);
   assert.match(scan.run, /tools\/trivy-report\.py status .*--expect-class config/);

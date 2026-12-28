@@ -1,5 +1,5 @@
 # .github/workflows/docs-build.yml: build, scan and deploy justUp docs.
-# ci.yml gates source changes; docker-build.yml triggers release refreshes.
+# ci.yml gates source changes; docker-build.yml calls a current-main release refresh.
 name: Deploy Documentation
 run-name: 'Documentation #${{ github.run_number }} (${{ github.event_name }})'
 
@@ -16,7 +16,8 @@ on:
       - 'pyproject.toml'
       - 'tools/pyproject-deps.py'
       - 'tools/pipeline-docs*.py'
-      - 'tools/pipeline-output.py'
+      - 'tools/pipeline_common.py'
+      - 'tools/pipeline-install.py'
       - '.github/workflows/docs-build.yml'
   pull_request:
     branches:
@@ -27,16 +28,16 @@ on:
       - 'pyproject.toml'
       - 'tools/pyproject-deps.py'
       - 'tools/pipeline-docs*.py'
-      - 'tools/pipeline-output.py'
+      - 'tools/pipeline_common.py'
+      - 'tools/pipeline-install.py'
       - '.github/workflows/docs-build.yml'
   workflow_dispatch:
-  # Rebuild after every successful release so the deployed site follows the
-  # published state, independent of which paths changed.
-  workflow_run:
-    workflows:
-      - 'Docker Multi-Arch Build'
-    types:
-      - completed
+  workflow_call:
+    inputs:
+      release-refresh:
+        description: Build current main after a successful release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,13 +49,6 @@ concurrency:
 
 jobs:
   build:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.repository.full_name == github.repository &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       startsWith(github.event.workflow_run.head_branch, 'v'))
     name: Build, validate and scan documentation
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -64,11 +58,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0  # Full history for git-based plugins
-          # A release is only a trigger; its head_sha could roll back current main docs.
+          # A release refresh must not roll back current main documentation.
+          ref: ${{ inputs.release-refresh && 'main' || github.sha }}
 
-      - name: Verify release trigger
-        if: github.event_name == 'workflow_run'
-        run: python3 tools/pipeline-docs.py release-trigger
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git curl
+        run: python3 tools/pipeline_common.py
 
       - name: Set temporary directories
         run: |
@@ -109,10 +105,14 @@ jobs:
           python -m pip freeze --all > "$RUNNER_TEMP/requirements.txt"
           touch "$RUNNER_TEMP/no-accepted-findings"
 
+      - name: Install verified Trivy
+        run: python3 tools/pipeline-install.py trivy
+
       - name: Trivy scan docs dependencies
         # Pinned to an immutable commit SHA, see GHSA-69fq-xp46-6x23.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          skip-setup-trivy: true
           cache: 'true'
           cache-dir: '${{ runner.temp }}/trivy-cache'
           scan-type: 'fs'
@@ -182,11 +182,11 @@ jobs:
 
       - name: Upload artifact
         if: |
-          github.ref == 'refs/heads/main' &&
+          (github.ref == 'refs/heads/main' || inputs.release-refresh) &&
           (
             github.event_name == 'push' ||
             github.event_name == 'workflow_dispatch' ||
-            github.event_name == 'workflow_run'
+            inputs.release-refresh
           )
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
@@ -195,11 +195,11 @@ jobs:
   deploy:
     name: Deploy verified documentation
     if: |
-      github.ref == 'refs/heads/main' &&
+      (github.ref == 'refs/heads/main' || inputs.release-refresh) &&
       (
         github.event_name == 'push' ||
         github.event_name == 'workflow_dispatch' ||
-        github.event_name == 'workflow_run'
+        inputs.release-refresh
       )
     needs:
       - build
@@ -209,12 +209,22 @@ jobs:
       group: pages
       cancel-in-progress: false
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.release-refresh && 'main' || github.sha }}
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
