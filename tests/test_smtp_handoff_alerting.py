@@ -2,6 +2,7 @@
 #
 # tests/test_smtp_handoff_alerting.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """SMTP hand-off states and administrative alerting (no real mail, no external recipient).

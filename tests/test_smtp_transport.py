@@ -2,6 +2,7 @@
 #
 # tests/test_smtp_transport.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Hardened SMTP transport: encryption is enforced on every send path (DECISIONS B6).

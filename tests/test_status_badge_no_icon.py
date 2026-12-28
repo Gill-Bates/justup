@@ -2,6 +2,7 @@
 #
 # tests/test_status_badge_no_icon.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Central guard (DESIGN.md, "Badges"): a status badge never contains an icon, in Jinja or in JS."""

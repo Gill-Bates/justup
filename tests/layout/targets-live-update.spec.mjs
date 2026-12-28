@@ -1,6 +1,7 @@
 //
 // tests/layout/targets-live-update.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Targets page live refresh (DESIGN.md, "Load stability"): a poll that changes one status rewrites

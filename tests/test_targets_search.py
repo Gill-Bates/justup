@@ -2,6 +2,7 @@
 #
 # tests/test_targets_search.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Targets page search: field markup and the unpaginated fragment the client-side filter needs."""

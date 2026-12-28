@@ -2,6 +2,7 @@
 #
 # app/db/retention.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """SQLite retention and maintenance: batched pruning, WAL/size diagnostics, PRAGMA optimize.

@@ -2,6 +2,7 @@
 #
 # tests/test_traceroute_route_model.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Contracts for the shared traceroute route model and the two geo-correctness fixes.

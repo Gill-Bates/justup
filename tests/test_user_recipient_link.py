@@ -2,6 +2,7 @@
 #
 # tests/test_user_recipient_link.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """User <-> recipient 1:1 link in the data layer: lifecycle, delete protection, atomicity, concurrency."""

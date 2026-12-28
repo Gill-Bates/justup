@@ -2,6 +2,7 @@
 #
 # tests/test_user_modals_markup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Markup contract of the Create/Edit User dialogs (notification channels) and the delete/recipient hints."""

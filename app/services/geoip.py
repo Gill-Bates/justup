@@ -2,6 +2,7 @@
 #
 # app/services/geoip.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """The GeoLite2 City and ASN databases of the data directory, served by ``gillbates_geoip``.

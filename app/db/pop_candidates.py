@@ -2,6 +2,7 @@
 #
 # app/db/pop_candidates.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Bounded, non-authoritative PoP observations and explicit human review."""

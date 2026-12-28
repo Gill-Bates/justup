@@ -1,6 +1,7 @@
 //
 // tests/layout/harness.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Shared app, seed and audit helpers used by the Playwright Test layout specifications.

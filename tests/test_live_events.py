@@ -2,6 +2,7 @@
 #
 # tests/test_live_events.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Event bus and the authenticated SSE channel: fan-out, audiences, session revocation, overflow, shutdown."""

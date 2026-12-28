@@ -1,6 +1,7 @@
 //
 // tests/layout/combined-zoom-reset.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Combined response-time chart: double-click and the "Reset zoom" button return the chart to its load

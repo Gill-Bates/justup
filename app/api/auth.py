@@ -2,6 +2,7 @@
 #
 # app/api/auth.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Authentication dependencies for API routes and the HTML frontend."""

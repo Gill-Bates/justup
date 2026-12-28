@@ -2,6 +2,7 @@
 #
 # app/db/sqlite/schema_v1.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Frozen DDL of schema version 1 (also the layout of the former stamp 10).

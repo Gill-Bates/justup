@@ -56,7 +56,7 @@ dev = [
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
     "pytest-xdist==3.8.0",
-    "ruff==0.17.5",
+    "ruff==0.17.8",
 ]
 # Documentation toolchain (Zensical). Direct dependencies are pinned
 # here; transitive ones are resolved by docs-build.yml, frozen with

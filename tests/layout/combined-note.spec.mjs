@@ -1,6 +1,7 @@
 //
 // tests/layout/combined-note.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Chart area of a target without an HTTP check: no "HTTP check is not enabled" note anywhere and no

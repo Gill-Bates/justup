@@ -1,6 +1,7 @@
 //
 // tests/layout/card-overlays.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Overlays that leave their card stay whole (DESIGN.md DC-CARD-6, section 3.3): an open dropdown menu is hit-testable at

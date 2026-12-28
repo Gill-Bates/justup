@@ -2,6 +2,7 @@
 #
 # tests/test_ssrf_guard.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Shared SSRF guard used by the WhatWeb and SSLyze scanners (resolver mocked, no network)."""

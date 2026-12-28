@@ -1,6 +1,7 @@
 //
 // app/static/js/utils/port-scan-core.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Pure rules of the port picker (no DOM): port parsing, protocol-typed input, merging, the meaning of

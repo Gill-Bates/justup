@@ -1,6 +1,7 @@
 //
 // app/static/js/alerts-panel.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 /** Alerts panel on the notifications page: filter auto-submit, acknowledge and close-all actions. */

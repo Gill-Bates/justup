@@ -2,6 +2,7 @@
 #
 # tests/test_ip_lookup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """External IP lookup privacy, fallback and source contracts."""

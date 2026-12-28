@@ -2,6 +2,7 @@
 #
 # app/models/alerts.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Alert models for downtime and incident tracking."""

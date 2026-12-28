@@ -2,6 +2,7 @@
 #
 # tests/test_smtp_scheduler_send.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """End-to-end SMTP send path of the scheduler: real DB settings -> spooler -> send_message.

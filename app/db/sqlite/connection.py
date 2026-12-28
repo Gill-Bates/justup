@@ -2,6 +2,7 @@
 #
 # app/db/sqlite/connection.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """SQLite connections: registry, quiesce for backups, pragmas and transaction helpers."""

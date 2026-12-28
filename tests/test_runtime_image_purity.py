@@ -2,6 +2,7 @@
 #
 # tests/test_runtime_image_purity.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """tools/verify-runtime-image.py against synthetic root file systems and image archives."""

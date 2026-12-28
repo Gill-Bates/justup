@@ -2,6 +2,7 @@
 #
 # tests/test_signal_delivery_classification.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Signal failure classification: sender, recipient and identity problems are told apart."""

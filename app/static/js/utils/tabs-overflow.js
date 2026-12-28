@@ -1,6 +1,7 @@
 //
 // app/static/js/utils/tabs-overflow.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Overflow behaviour of every shared tab strip (.ju-tabs, DESIGN.md "Tabs"): marks which edges can still be

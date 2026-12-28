@@ -1,6 +1,7 @@
 //
 // tests/layout/modal.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Browser regression checks for the modal dismissal policy, using the shared Playwright test runner.

@@ -2,6 +2,7 @@
 #
 # tools/make-dummy-dbs.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Create throw-away dummy databases with sample rows for tests and smoke runs.

@@ -2,6 +2,7 @@
 #
 # tests/test_tls_scanner.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """TLS scanner contracts: target validation, normalization, tri-state verdicts and local-server scans.

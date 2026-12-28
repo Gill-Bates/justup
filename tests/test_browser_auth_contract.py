@@ -2,6 +2,7 @@
 #
 # tests/test_browser_auth_contract.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Browser auth contract: session cookie + Origin + CSRF on every browser route class, bearer unchanged."""

@@ -1,6 +1,7 @@
 //
 // app/static/js/utils/blob-download.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 /** Blob URL mechanics shared by client-side downloads. */

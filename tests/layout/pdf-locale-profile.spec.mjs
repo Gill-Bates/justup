@@ -1,6 +1,7 @@
 //
 // tests/layout/pdf-locale-profile.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // The browser supplies the active Intl conventions to a PDF job without placing Unicode in Fetch headers.

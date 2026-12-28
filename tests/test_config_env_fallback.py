@@ -2,6 +2,7 @@
 #
 # tests/test_config_env_fallback.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Invalid LOG_LEVEL / JUSTUP_PORT values fall back to the defaults and say so in the log."""

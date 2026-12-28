@@ -2,6 +2,7 @@
 #
 # app/services/flag_images.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Best-effort country flag PNGs for PDF reports, loaded from a fixed HTTPS host.

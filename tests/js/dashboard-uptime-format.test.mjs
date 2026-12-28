@@ -1,6 +1,7 @@
 //
 // tests/js/dashboard-uptime-format.test.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // The server never shows "100%" for a series with a failure (app/utils/formatters.py format_availability).

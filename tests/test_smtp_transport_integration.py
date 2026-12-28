@@ -2,6 +2,7 @@
 #
 # tests/test_smtp_transport_integration.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Transport against a real SMTP server on localhost (real sockets, real smtplib, no fakes).

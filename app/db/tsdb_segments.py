@@ -2,6 +2,7 @@
 #
 # app/db/tsdb_segments.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Segment naming and gzip I/O primitives for the time-series store.

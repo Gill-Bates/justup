@@ -2,6 +2,7 @@
 #
 # tests/test_dockerhub.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Docker Hub helper used by the release workflow, with HTTP mocked."""

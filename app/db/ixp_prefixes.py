@@ -2,6 +2,7 @@
 #
 # app/db/ixp_prefixes.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Persistence of the IXP peering-LAN prefix snapshot (ixp_exchanges, ixp_prefixes, ixp_snapshot).

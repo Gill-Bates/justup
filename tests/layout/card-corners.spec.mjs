@@ -1,6 +1,7 @@
 //
 // tests/layout/card-corners.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Cards keep their rounded frame (DESIGN.md DC-CARD-5, section 3.3): a header, body or table that touches a

@@ -2,6 +2,7 @@
 #
 # app/db/sqlite/network_ports.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Protocol-specific target port identity, service metadata, and latest status."""

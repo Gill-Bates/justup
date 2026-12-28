@@ -2,6 +2,7 @@
 #
 # tests/test_unknown_status_display.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """UNKNOWN is not DOWN on the dashboard and the detail page, and it hides no measured check."""

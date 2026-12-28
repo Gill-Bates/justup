@@ -2,6 +2,7 @@
 #
 # app/services/target_profiles.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Deterministic starting settings for the target creation wizard."""

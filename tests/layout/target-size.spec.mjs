@@ -1,6 +1,7 @@
 //
 // tests/layout/target-size.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // DC-RESP-6 / D13: on a coarse pointer the shared target token is 44 px and the icon buttons that use it

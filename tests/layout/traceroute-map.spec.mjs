@@ -1,6 +1,7 @@
 //
 // tests/layout/traceroute-map.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Traceroute map legibility: direction remains visible without reading hop numbers, dense regions

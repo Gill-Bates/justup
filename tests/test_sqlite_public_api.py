@@ -2,6 +2,7 @@
 #
 # tests/test_sqlite_public_api.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Public surface of ``app.db.sqlite`` after the split of the former ``app/db/sqlite.py`` module.

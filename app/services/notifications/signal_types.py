@@ -2,6 +2,7 @@
 #
 # app/services/notifications/signal_types.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Signal status data types."""

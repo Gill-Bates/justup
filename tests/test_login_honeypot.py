@@ -2,6 +2,7 @@
 #
 # tests/test_login_honeypot.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Login honeypot: hidden form field that bots fill; hits feed the existing IP lockout."""

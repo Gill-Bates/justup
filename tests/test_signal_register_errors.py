@@ -2,6 +2,7 @@
 #
 # tests/test_signal_register_errors.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Signal registration errors reach the UI as stable codes, never as text to be matched."""

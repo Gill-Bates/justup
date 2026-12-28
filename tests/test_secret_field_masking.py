@@ -2,6 +2,7 @@
 #
 # tests/test_secret_field_masking.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Write-only secret fields: the UI shows a fixed mask, the stored value never reaches the browser."""

@@ -1,6 +1,7 @@
 //
 // tests/layout/availability-colors.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Availability chart colours (DESIGN.md DC-CHART-3, DC-CHART-4, DC-CHART-6): series take categorical

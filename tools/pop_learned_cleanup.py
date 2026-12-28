@@ -2,6 +2,7 @@
 #
 # tools/pop_learned_cleanup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Inspect and remove pop_locations rows with source='learned'.

@@ -2,6 +2,7 @@
 #
 # app/utils/ssrf.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Shared SSRF guard for outbound scanners: resolve once, validate, return the address to use."""

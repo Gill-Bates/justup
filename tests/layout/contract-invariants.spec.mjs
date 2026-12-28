@@ -1,6 +1,7 @@
 //
 // tests/layout/contract-invariants.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Contract invariants that no other spec proves on its own (DESIGN.md 10.1, DC-GATE-2):

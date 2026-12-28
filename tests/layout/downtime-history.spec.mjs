@@ -1,6 +1,7 @@
 //
 // tests/layout/downtime-history.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Downtime card of the target details: compact events, one scroll area, no overlap or overflow in narrow cards.

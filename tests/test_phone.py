@@ -2,6 +2,7 @@
 #
 # tests/test_phone.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """E.164 normalization: ASCII digits only, formatting characters tolerated."""

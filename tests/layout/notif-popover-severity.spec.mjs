@@ -1,6 +1,7 @@
 //
 // tests/layout/notif-popover-severity.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // DC-NOTIF-3/-6: popover severity is a status dot plus a word and independent of the unread marker.

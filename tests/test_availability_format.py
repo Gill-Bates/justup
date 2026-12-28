@@ -2,6 +2,7 @@
 #
 # tests/test_availability_format.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Availability is never displayed as 100 % unless it is exactly 100; other percentages are unchanged."""

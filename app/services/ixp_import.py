@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #
-# app/services/ixp_import.py
+# Source file app/services/ixp_import.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Build a validated IXP prefix snapshot from PeeringDB tables (pure, no I/O).

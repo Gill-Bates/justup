@@ -2,6 +2,7 @@
 #
 # app/utils/public_url.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Operator-configured public hostname and the instance URLs derived from it.

@@ -1,6 +1,7 @@
 //
 // app/static/js/targets-live-update.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Live refresh of the Targets list without replacing it (DESIGN.md, "Load stability"). The poll answer

@@ -2,6 +2,7 @@
 #
 # app/utils/tls_target.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Parse and validate a TLS scan target; pin the scan to its validated addresses."""

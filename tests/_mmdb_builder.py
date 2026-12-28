@@ -2,6 +2,7 @@
 #
 # tests/_mmdb_builder.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Smallest possible MaxMind DB writer for tests: a few networks, 24-bit records, IPv6 tree.

@@ -1,6 +1,7 @@
 //
 // tests/js/toast-tone.test.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // N05 / DC-STATE-3: an info toast is neutral (secondary), never the success colour.

@@ -2,6 +2,7 @@
 #
 # tests/test_nmap_scanner.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Nmap adapter: XML parsing, argument construction, bounded and cancellable process handling.

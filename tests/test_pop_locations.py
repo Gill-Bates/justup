@@ -2,6 +2,7 @@
 #
 # tests/test_pop_locations.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """POP location listing sort contract and welcome mail link rendering."""

@@ -2,6 +2,7 @@
 #
 # tests/test_spooler_recovery.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Spooler crash recovery and corrupt-row handling; SignalRateLimited construction."""

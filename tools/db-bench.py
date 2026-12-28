@@ -2,6 +2,7 @@
 #
 # tools/db-bench.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Offline SQLite benchmarks for justUp (never touches real data; always uses a temp DB).

@@ -2,6 +2,7 @@
 #
 # tests/test_layout_stub_cleanup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """The layout app stub must not outlive a test worker that was killed without cleanup."""

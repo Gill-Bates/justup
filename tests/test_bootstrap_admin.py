@@ -2,6 +2,7 @@
 #
 # tests/test_bootstrap_admin.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Bootstrap admin: one-time console password, forced change and first-boot gate."""

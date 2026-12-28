@@ -2,6 +2,7 @@
 #
 # tools/purge-secret-history.sh
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # Purpose: Remove leaked setup.conf blobs (DEC-11) from the whole Git history.

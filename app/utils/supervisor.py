@@ -2,6 +2,7 @@
 #
 # app/utils/supervisor.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Central watchdog for the long-running asyncio services of the application.

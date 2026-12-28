@@ -2,6 +2,7 @@
 #
 # tests/test_traceroute_characterisation.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Characterisation of the web and PDF traceroute pipelines (T8): pins today's behaviour.

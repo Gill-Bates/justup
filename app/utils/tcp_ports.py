@@ -2,6 +2,7 @@
 #
 # app/utils/tcp_ports.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """The one strict rule for TCP port lists: validated on write, executed by the scheduler."""

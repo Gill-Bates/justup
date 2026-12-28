@@ -2,6 +2,7 @@
 #
 # tests/test_nmap_worker_supervisor.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """docker/nmap-worker.sh: readiness handshake, bounded restarts and the published status."""

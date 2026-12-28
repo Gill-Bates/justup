@@ -2,6 +2,7 @@
 #
 # tests/test_db_review_fixes.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # Regression tests for the external DB/middleware/models review (DB-REVIEW.md).

@@ -2,6 +2,7 @@
 #
 # tests/test_public_egress.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Public egress lookup (Settings > Network): all network access is mocked, nothing leaves the machine."""

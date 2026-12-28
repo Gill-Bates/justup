@@ -1,6 +1,7 @@
 //
 // app/static/js/utils/warning.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Shared S9 warning marker (DESIGN.md DC-WARN-1). Message text is always inserted as text.

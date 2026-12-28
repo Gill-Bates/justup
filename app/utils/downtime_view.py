@@ -2,6 +2,7 @@
 #
 # app/utils/downtime_view.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """View model of the downtime history: status terms, compact time ranges and durations.

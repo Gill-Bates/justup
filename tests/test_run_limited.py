@@ -2,6 +2,7 @@
 #
 # tests/test_run_limited.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Contract of tools/run-limited.sh: shared slots, exit codes, signals and worker caps.

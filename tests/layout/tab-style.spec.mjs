@@ -1,6 +1,7 @@
 //
 // tests/layout/tab-style.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Every tab strip is the one shared component (DESIGN.md, "Tabs"): the computed look of the strip, an inactive tab and

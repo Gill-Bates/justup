@@ -2,6 +2,7 @@
 #
 # app/utils/storage_stats.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Storage statistics for the SQLite file and the time-series directory (JSONL and gzip segments)."""

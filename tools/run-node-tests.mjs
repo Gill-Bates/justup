@@ -1,6 +1,7 @@
 //
 // tools/run-node-tests.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Local `npm run test:local`: node --test with a concurrency taken from the machine budget.

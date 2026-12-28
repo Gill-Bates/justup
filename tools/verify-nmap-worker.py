@@ -2,6 +2,7 @@
 #
 # tools/verify-nmap-worker.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Check the Nmap worker's privilege separation and scans inside a running justUp container.

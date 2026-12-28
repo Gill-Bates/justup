@@ -2,6 +2,7 @@
 #
 # tests/test_route_map_rules.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Legibility rules of the traceroute map: line contrast, label selection and limits (web and PDF share them)."""

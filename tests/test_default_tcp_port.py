@@ -2,6 +2,7 @@
 #
 # tests/test_default_tcp_port.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """One default TCP port for the model, the scheduler and the PDF report; each keeps its own handling of bad input."""

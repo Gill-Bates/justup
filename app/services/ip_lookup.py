@@ -2,6 +2,7 @@
 #
 # app/services/ip_lookup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Shared HTTPS lookup for public IP metadata used by reports and traceroutes.

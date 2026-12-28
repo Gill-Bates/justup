@@ -2,6 +2,7 @@
 #
 # tests/test_reset_confirm_markup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Reset metrics and delete target confirm through the shared design-contract dialog, never a native popup."""

@@ -2,6 +2,7 @@
 #
 # tests/test_geoip_asn_update.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Startup refresh of the GeoLite2 databases: when bootstrap asks gillbates_geoip to download (no network)."""

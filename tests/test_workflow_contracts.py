@@ -2,6 +2,7 @@
 #
 # tests/test_workflow_contracts.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Cross-file contracts of the release workflows that no single tool test covers."""

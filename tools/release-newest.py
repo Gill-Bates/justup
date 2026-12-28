@@ -2,6 +2,7 @@
 #
 # tools/release-newest.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Decide which release privileges a version has, given the tags already published.

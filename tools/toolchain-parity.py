@@ -2,6 +2,7 @@
 #
 # tools/toolchain-parity.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Compare the per-architecture toolchain manifests recorded by the release build.

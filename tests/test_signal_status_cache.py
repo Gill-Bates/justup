@@ -2,6 +2,7 @@
 #
 # tests/test_signal_status_cache.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # ruff: noqa: SLF001 - exercise the link process lifecycle without a subprocess

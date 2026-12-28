@@ -2,6 +2,7 @@
 #
 # app/services/service_alerts.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Administrative inbox alerts for the service supervisor.

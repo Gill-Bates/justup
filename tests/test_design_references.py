@@ -2,6 +2,7 @@
 #
 # tests/test_design_references.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """DC-REF-1: every file, spec and rule ID that DESIGN.md names resolves."""

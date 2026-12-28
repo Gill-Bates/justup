@@ -1,6 +1,7 @@
 //
 // tests/layout/dashboard-widget-values.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Browser run of the values the dashboard widgets render (the served scripts, mocked server answers):

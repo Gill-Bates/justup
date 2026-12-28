@@ -1,6 +1,7 @@
 //
 // app/static/js/settings.users.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // User Management and SMTP Functions for Settings Page

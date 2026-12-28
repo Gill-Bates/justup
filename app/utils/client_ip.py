@@ -2,6 +2,7 @@
 #
 # app/utils/client_ip.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Trusted-proxy aware client IP resolution shared by auth and audit logging."""

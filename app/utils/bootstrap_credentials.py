@@ -2,6 +2,7 @@
 #
 # app/utils/bootstrap_credentials.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Retrievable copy of the initial admin password, kept only until it was changed.

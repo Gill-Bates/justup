@@ -1,6 +1,7 @@
 //
 // tests/layout/recipient-signal-recheck.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Settings > Recipients "Re-check Signal" row action: keyboard operation, busy and failure states,

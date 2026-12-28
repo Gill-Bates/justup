@@ -2,6 +2,7 @@
 #
 # tools/run-limited.sh
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # Purpose: Run one heavy local test command under a shared host-wide semaphore, a CPU budget and

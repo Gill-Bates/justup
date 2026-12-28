@@ -2,6 +2,7 @@
 #
 # app/utils/report_metrics.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Metric collection rules shared by the synchronous PDF endpoint and the background PDF worker."""

@@ -2,6 +2,7 @@
 #
 # app/services/traceroute_service.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Shared traceroute service for the web UI and the PDF report.

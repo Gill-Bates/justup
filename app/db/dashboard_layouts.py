@@ -2,6 +2,7 @@
 #
 # app/db/dashboard_layouts.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Per-user dashboard layout storage (one row per placed widget).

@@ -2,6 +2,7 @@
 #
 # tests/test_group_target_atomicity.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Group check-and-write atomicity and target-delete failure ordering (OPEN-TASKS review residue)."""

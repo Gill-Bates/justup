@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #
-# tests/test_models_and_settings.py
+# Source file tests/test_models_and_settings.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # ruff: noqa: S106

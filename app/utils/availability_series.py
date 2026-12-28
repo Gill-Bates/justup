@@ -2,6 +2,7 @@
 #
 # app/utils/availability_series.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Run-length form of an availability sample stream, for reports over long periods.

@@ -2,6 +2,7 @@
 #
 # app/db/sqlite/login_attempts.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Login failure tracking and IP lockout (rate limiting)."""

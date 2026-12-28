@@ -2,6 +2,7 @@
 #
 # tests/test_email_template.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Default alert email: rendering, optional sections, escaping, the inline-logo MIME

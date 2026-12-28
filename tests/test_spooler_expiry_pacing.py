@@ -2,6 +2,7 @@
 #
 # tests/test_spooler_expiry_pacing.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Spooler: expiry of non-terminal rows, atomic pacing reservation, channel-key parity."""

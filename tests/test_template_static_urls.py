@@ -2,6 +2,7 @@
 #
 # tests/test_template_static_urls.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Every literal /static/... URL in a template must point at a file under app/static.

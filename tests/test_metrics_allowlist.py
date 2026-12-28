@@ -2,6 +2,7 @@
 #
 # tests/test_metrics_allowlist.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Metric names the series endpoint serves: only series the monitor really writes, TCP and UDP kept apart."""

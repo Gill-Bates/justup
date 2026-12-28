@@ -2,6 +2,7 @@
 #
 # app/db/sqlite/target_status.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Latest per-target status snapshot rows."""

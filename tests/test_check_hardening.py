@@ -2,6 +2,7 @@
 #
 # tests/test_check_hardening.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Host contract (FR-06) and subprocess argument hygiene (NFR-07)."""

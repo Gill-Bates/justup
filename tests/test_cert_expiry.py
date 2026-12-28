@@ -2,6 +2,7 @@
 #
 # tests/test_cert_expiry.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Certificate expiry semantics: floored day count, shared severity, expired certificates stay visible."""

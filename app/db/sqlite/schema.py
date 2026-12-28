@@ -2,6 +2,7 @@
 #
 # app/db/sqlite/schema.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """SQLite baseline schema (DDL), schema version constants and the incompatible-schema error."""

@@ -2,6 +2,7 @@
 #
 # tests/test_user_recipient_migration.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Schema migration 1 -> 2 (recipients.user_id) from version 1 and the legacy stamp 10, and startup on both."""

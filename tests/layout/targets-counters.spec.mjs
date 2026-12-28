@@ -1,6 +1,7 @@
 //
 // tests/layout/targets-counters.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Targets list check counters (DESIGN.md DC-TLIST-2): at 320 and 390 px the summary does not overflow,

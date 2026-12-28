@@ -2,6 +2,7 @@
 #
 # tools/release-publish.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Decisions and checks for the atomic GitHub release: draft first, verify every asset, then publish.

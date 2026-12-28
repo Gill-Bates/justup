@@ -2,6 +2,7 @@
 #
 # app/db/sqlite/settings.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Key/value application settings stored in SQLite."""

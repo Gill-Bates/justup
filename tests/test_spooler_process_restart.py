@@ -2,6 +2,7 @@
 #
 # tests/test_spooler_process_restart.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Real process restart of the spooler against a local dummy SMTP server (nothing leaves localhost).

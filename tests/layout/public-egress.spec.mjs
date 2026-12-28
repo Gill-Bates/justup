@@ -1,6 +1,7 @@
 //
 // tests/layout/public-egress.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Settings > Network "Public outbound IPs": grid position, independent family states, refresh and copy

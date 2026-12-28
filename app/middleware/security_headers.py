@@ -2,6 +2,7 @@
 #
 # app/middleware/security_headers.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Central security response headers (anti-clickjacking, report-only CSP)."""

@@ -2,6 +2,7 @@
 #
 # tests/test_public_url.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Public hostname: validation, the settings API, and the links it puts into alert mails and Signal texts."""

@@ -1,6 +1,7 @@
 //
 // tests/layout/target-endpoints.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Target detail, Dashboard tab: every enabled check is a badge in the Checks hero and there is no "Network

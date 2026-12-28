@@ -2,6 +2,7 @@
 #
 # tests/test_nmap_local_worker.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Outside Docker no entrypoint starts the Nmap worker: the app supervises its own unprivileged one."""

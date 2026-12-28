@@ -2,6 +2,7 @@
 #
 # tests/test_traceroute_map_markup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Route map fragment: the shared legibility rules reach the page as data attributes, the legend names every kind."""

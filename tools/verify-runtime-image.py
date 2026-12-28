@@ -2,6 +2,7 @@
 #
 # tools/verify-runtime-image.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Check that a justUp runtime image carries no build tools or build leftovers (standard library only).

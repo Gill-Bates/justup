@@ -2,6 +2,7 @@
 #
 # tests/test_nvd_gate.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """tools/nvd-gate.py: SBOM generation and the blocking NVD check (offline, injected NVD answers)."""

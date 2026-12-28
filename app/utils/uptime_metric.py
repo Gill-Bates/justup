@@ -2,6 +2,7 @@
 #
 # app/utils/uptime_metric.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Choice of the availability metric that represents a target."""

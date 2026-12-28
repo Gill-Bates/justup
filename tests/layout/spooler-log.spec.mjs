@@ -1,6 +1,7 @@
 //
 // tests/layout/spooler-log.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Delivery Queue Log (DESIGN.md, table contract): a narrow container shows one card per entry with

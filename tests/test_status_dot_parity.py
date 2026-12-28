@@ -2,6 +2,7 @@
 #
 # tests/test_status_dot_parity.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Server (Jinja) and client (JuStatusDot) producers of status dots must render the same dot."""

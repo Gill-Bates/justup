@@ -2,6 +2,7 @@
 #
 # tools/nvd-gate.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """SBOM and NVD gate for the software compiled into the Nmap binary (Trivy cannot see it).

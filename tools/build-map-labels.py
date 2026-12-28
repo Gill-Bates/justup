@@ -2,6 +2,7 @@
 #
 # tools/build-map-labels.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Build app/static/vendor/geo/labels.json (country and city labels for the traceroute map).

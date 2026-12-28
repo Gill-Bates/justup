@@ -2,6 +2,7 @@
 #
 # tests/test_geo_resolver.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Quality matrix, determinism and fallback contracts of the shared geo resolver (no network)."""

@@ -2,6 +2,7 @@
 #
 # tools/image-dependency-versions.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Print the installed versions of justUp's direct dependencies as key=value lines.

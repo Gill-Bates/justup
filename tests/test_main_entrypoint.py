@@ -2,6 +2,7 @@
 #
 # tests/test_main_entrypoint.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """app.__main__.main(): a SIGINT re-raised by uvicorn after shutdown must end quietly."""

@@ -2,6 +2,7 @@
 #
 # app/services/geo_resolver.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Pure, deterministic selection of the best-evidenced location for one IP.

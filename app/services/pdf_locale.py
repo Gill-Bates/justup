@@ -2,6 +2,7 @@
 #
 # app/services/pdf_locale.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Per-report number and date formatting from a browser Intl profile."""

@@ -2,6 +2,7 @@
 #
 # app/db/notifications.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Central notification inbox: persistent events with per-user read state.

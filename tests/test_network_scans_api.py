@@ -2,6 +2,7 @@
 #
 # tests/test_network_scans_api.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Nmap scan job API: authorization, validation, job lifecycle, cancellation and limits.

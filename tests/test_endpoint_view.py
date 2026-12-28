@@ -2,6 +2,7 @@
 #
 # tests/test_endpoint_view.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Endpoint view model and the Checks badges: ICMP apart, TCP/UDP unambiguous, UNKNOWN never rendered like DOWN."""

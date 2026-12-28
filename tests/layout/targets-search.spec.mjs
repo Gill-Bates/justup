@@ -1,6 +1,7 @@
 //
 // tests/layout/targets-search.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Targets page search: filters while typing, opens groups with hits for the duration of the search,

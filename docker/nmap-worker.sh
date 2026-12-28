@@ -2,6 +2,7 @@
 #
 # docker/nmap-worker.sh
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # Runs the privileged Nmap worker (the only process holding CAP_NET_RAW) next to the web

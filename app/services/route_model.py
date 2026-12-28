@@ -2,6 +2,7 @@
 #
 # app/services/route_model.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Tool-independent traceroute route model shared by the worker, the web UI and the PDF report.

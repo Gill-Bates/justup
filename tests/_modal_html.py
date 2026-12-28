@@ -2,6 +2,7 @@
 #
 # tests/_modal_html.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 from html.parser import HTMLParser

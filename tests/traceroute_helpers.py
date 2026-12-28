@@ -2,6 +2,7 @@
 #
 # tests/traceroute_helpers.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Test helpers: feed hop fixtures through the real traceroute service via a fake Nmap client."""

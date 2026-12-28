@@ -2,6 +2,7 @@
 #
 # tests/test_theme_preference.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Theme schema and cookie-session contracts."""

@@ -2,6 +2,7 @@
 #
 # tools/pop_candidate_review.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Inspect and explicitly review unknown PoP candidates in a local justUp database.

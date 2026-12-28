@@ -2,6 +2,7 @@
 #
 # app/models/network_scan.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Typed results shared by Nmap scanning and persistence."""

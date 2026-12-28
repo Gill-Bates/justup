@@ -1,6 +1,7 @@
 //
 // app/static/js/network-scan-picker.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Port picker of the target wizard and the target form: manual, protocol-typed entry and Nmap discovery.

@@ -2,6 +2,7 @@
 #
 # app/utils/runtime_fields.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Load and validate the UI-managed runtime settings (formerly ENV-driven)."""

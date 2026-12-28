@@ -1,6 +1,7 @@
 //
 // tests/layout/smtp-link-field.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Mail template editor, "Insert link": the address is typed into a field of the editor (no native prompt),

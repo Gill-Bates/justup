@@ -2,6 +2,7 @@
 #
 # tests/test_status_helper.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """build_target_status with real sqlite3.Row inputs."""

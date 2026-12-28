@@ -2,6 +2,7 @@
 #
 # tests/test_service_alerts.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # ruff: noqa: SLF001 - white-box access to the sink queue and the scheduler loop

@@ -2,6 +2,7 @@
 #
 # tests/test_welcome_notification_name.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """The welcome message names the target as stored when the task runs, not as it was when it was queued."""

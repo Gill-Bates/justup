@@ -1,6 +1,7 @@
 //
 // tools/test-budget.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Single place that derives the local test resource budget (slots, cores per run, worker counts)

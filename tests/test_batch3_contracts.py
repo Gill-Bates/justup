@@ -2,6 +2,7 @@
 #
 # tests/test_batch3_contracts.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 # ruff: noqa: ARG001, DTZ001

@@ -2,6 +2,7 @@
 #
 # app/services/ixp_index.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """In-memory longest-prefix index over the IXP prefix snapshot (IPv4 and IPv6).

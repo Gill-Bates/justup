@@ -2,6 +2,7 @@
 #
 # tests/test_gui_decisions_103.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """1.0.3 decisions D11, D12 and D16: shared marker palette, dashboard label, shared PDF axis style."""

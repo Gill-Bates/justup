@@ -2,6 +2,7 @@
 #
 # tests/test_notification_category_icons.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Notification row icons: one category map on the server, mirrored by the bell popover script."""

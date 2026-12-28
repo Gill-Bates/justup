@@ -2,6 +2,7 @@
 #
 # app/middleware/body_limit.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Cap the request body of the backup restore upload before multipart parsing and authentication."""

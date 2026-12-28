@@ -2,6 +2,7 @@
 #
 # tests/test_spooler_resilience.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Spooler resilience: restart recovery, outage retry policy, pacing, provider cooldowns, alert order.

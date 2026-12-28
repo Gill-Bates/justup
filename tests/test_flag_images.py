@@ -2,6 +2,7 @@
 #
 # tests/test_flag_images.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Country flag loader: fixed host, validation, limits, no caching and fail-soft behavior (no real network)."""

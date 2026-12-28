@@ -2,6 +2,7 @@
 #
 # app/services/pdf_logo.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Vector justUp! wordmark for PDF output, drawn from the web app's logo SVG.

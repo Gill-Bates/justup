@@ -1,6 +1,7 @@
 //
 // tests/layout/notifications.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Browser contract for the notification list rows (DESIGN.md, "Notification List Visual &

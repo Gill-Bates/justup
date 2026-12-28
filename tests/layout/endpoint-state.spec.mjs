@@ -1,6 +1,7 @@
 //
 // tests/layout/endpoint-state.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Endpoint state on the target detail page and the targets table: ICMP apart, TCP and UDP told apart by

@@ -1,6 +1,7 @@
 //
 // tests/layout/edit-target-tabs.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Edit Target in every tab, with every disclosure and check card opened (DESIGN.md DC-SHELL-*, DC-SCROLL-*): the document never scrolls, the footer stays on the last row of the viewport, <main> is the

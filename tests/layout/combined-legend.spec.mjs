@@ -1,6 +1,7 @@
 //
 // tests/layout/combined-legend.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Combined response-time chart: one legend entry per series with its own palette color, no

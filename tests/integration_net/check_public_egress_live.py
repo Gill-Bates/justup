@@ -2,6 +2,7 @@
 #
 # tests/integration_net/check_public_egress_live.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Live check of the public egress lookup against the real internet (never part of the unit suite).

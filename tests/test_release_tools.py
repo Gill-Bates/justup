@@ -2,6 +2,7 @@
 #
 # tests/test_release_tools.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Release helpers: verify-manifest.py, toolchain-parity.py and trivy-report.py."""

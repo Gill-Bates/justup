@@ -2,6 +2,7 @@
 #
 # tests/test_alerts_view_services.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Alerts view: the service badges list every enabled check of the target, UDP included."""

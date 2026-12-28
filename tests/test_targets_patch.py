@@ -2,6 +2,7 @@
 #
 # tests/test_targets_patch.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """PATCH /targets contract: null on NOT NULL fields and empty tcp_ports."""

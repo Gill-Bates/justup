@@ -1,6 +1,7 @@
 //
 // app/static/js/utils/check-groups.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // The one rule that maps the check toggles to the field groups they own (progressive disclosure).

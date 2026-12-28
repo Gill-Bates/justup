@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #
-# tests/test_sqlite_registry_and_tx.py
+# Source file tests/test_sqlite_registry_and_tx.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Contracts of the SQLite connection registry and of transaction() inside foreign transactions.

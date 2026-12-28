@@ -2,6 +2,7 @@
 #
 # tests/test_api_hardening.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Behavior of the app/api hardening: admin gating, logout, proxy trust, shared helpers."""

@@ -2,6 +2,7 @@
 #
 # app/services/notifications/smtp_test_email.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Welcome / setup message sent by Settings > SMTP > "Send Test Email".

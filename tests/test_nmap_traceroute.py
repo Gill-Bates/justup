@@ -2,6 +2,7 @@
 #
 # tests/test_nmap_traceroute.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Traceroute through the Nmap worker: XML parser, command strategy, typed request and socket round trip.

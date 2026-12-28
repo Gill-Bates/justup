@@ -1,6 +1,7 @@
 //
 // app/static/js/notifications-page.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 /** Notifications page: per-user dismissal, read-all action and authorized PDF download. */

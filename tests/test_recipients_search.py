@@ -2,6 +2,7 @@
 #
 # tests/test_recipients_search.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Recipients tab search: field markup, live region, empty state and shared filter core."""

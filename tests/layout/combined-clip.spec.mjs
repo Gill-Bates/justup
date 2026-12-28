@@ -1,6 +1,7 @@
 //
 // tests/layout/combined-clip.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Response-time and availability charts (DESIGN.md, "Charts and data visualization"): series are clipped to the

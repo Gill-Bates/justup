@@ -2,6 +2,7 @@
 #
 # tests/test_geo_asn_local.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Local GeoLite2-ASN lookup and its use for the public egress card; no network, a tiny hand-built mmdb."""

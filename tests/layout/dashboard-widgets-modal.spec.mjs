@@ -1,6 +1,7 @@
 //
 // tests/layout/dashboard-widgets-modal.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // renderWidgetList() rebuilds the list after every Remove/Add; the pressed button must not take keyboard focus

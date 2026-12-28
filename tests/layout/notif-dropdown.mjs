@@ -1,6 +1,7 @@
 //
 // tests/layout/notif-dropdown.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Shared fixtures and geometry audit for the notification dropdown browser tests.

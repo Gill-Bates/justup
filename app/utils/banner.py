@@ -2,6 +2,7 @@
 #
 # app/utils/banner.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Startup banner: the justUp! logo on top of the shared banner renderer (colour only on a TTY)."""

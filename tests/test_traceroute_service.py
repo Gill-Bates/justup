@@ -2,6 +2,7 @@
 #
 # tests/test_traceroute_service.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Shared traceroute service: pinned resolution, controlled failures, sync wrapper, web == PDF hops."""

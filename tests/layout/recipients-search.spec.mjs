@@ -1,6 +1,7 @@
 //
 // tests/layout/recipients-search.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Settings > Recipients search: filters while typing with the shared list-filter core, Clear/Escape,

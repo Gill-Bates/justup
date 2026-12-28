@@ -2,6 +2,7 @@
 #
 # app/services/notifications/smtp_settings.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Single reader of the stored SMTP settings for the UI, the API and the send path.

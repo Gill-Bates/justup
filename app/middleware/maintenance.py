@@ -2,6 +2,7 @@
 #
 # app/middleware/maintenance.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Reject new HTTP write requests while a restore is swapping persistent data."""

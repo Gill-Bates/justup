@@ -2,6 +2,7 @@
 #
 # app/services/route_map_rules.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Legibility rules of the traceroute map, shared by the web map and the PDF report.

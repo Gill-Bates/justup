@@ -2,6 +2,7 @@
 #
 # app/utils/smtp_readiness.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Single definition of when stored SMTP settings are complete enough to send mail."""

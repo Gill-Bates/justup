@@ -1,6 +1,7 @@
 //
 // tests/layout/dashboard-tile-reorder.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // GridStack re-appends every tile after each fit (batchUpdate(false) -> _sortDom). dashboard-grid.js ignores such

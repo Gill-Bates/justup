@@ -1,6 +1,7 @@
 //
 // app/static/js/base-init.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Page-wide behaviour that used to be inline in base.html: the onboarding pulse on the

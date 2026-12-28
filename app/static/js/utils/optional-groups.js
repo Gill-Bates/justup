@@ -1,6 +1,7 @@
 //
 // app/static/js/utils/optional-groups.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // The one mechanic for optional field groups (progressive disclosure, DESIGN.md "Optional field groups").

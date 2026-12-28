@@ -2,6 +2,7 @@
 #
 # tests/test_backup_restore.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Backup integrity (full HMAC-SHA256), archive validation limits and the restore endpoint."""

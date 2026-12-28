@@ -2,6 +2,7 @@
 #
 # app/services/provider_lookup.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Best-effort provider metadata for PDF reports (ASN/ISP from providers, location from the shared resolver)."""

@@ -1,6 +1,7 @@
 //
 // tests/layout/network-diagnostics-layout.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Target detail, Network diagnostics tab on the full page. At desktop sizes (>= 1200x800) the tab fills

@@ -1,6 +1,7 @@
 //
 // tests/layout/dashboard-metric-labels.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Dashboard metrics keep numbers above whole-word labels; status heroes center the icon and number

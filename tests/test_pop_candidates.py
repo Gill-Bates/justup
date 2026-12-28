@@ -2,6 +2,7 @@
 #
 # tests/test_pop_candidates.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Unknown PoP observation and explicit-review safety contracts."""

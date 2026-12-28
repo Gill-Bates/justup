@@ -1,6 +1,7 @@
 //
 // tests/js/recipients-signal-recheck.test.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Settings > Recipients "Re-check Signal": explicit action that bypasses the backend cache once.

@@ -1,6 +1,7 @@
 //
 // tests/layout/edit-target-save.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Navigation contract of the target editor (DESIGN.md, "Target editor navigation"): a complete save of an

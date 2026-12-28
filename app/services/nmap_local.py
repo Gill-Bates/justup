@@ -2,6 +2,7 @@
 #
 # app/services/nmap_local.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Supervises the Nmap worker when justUp runs outside the container image.

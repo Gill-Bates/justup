@@ -2,6 +2,7 @@
 #
 # tests/layout/app_stub.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Layout-check launcher: starts the app with a deterministic, offline traceroute.

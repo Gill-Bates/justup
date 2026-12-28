@@ -2,6 +2,7 @@
 #
 # app/utils/crypto.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Application-level encryption helpers for secrets stored at rest."""

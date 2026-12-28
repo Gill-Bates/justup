@@ -2,6 +2,7 @@
 #
 # app/utils/status_helper.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Build target status payloads from the SQLite status cache."""

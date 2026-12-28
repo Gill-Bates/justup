@@ -2,6 +2,7 @@
 #
 # tests/test_libsignal_native_check.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """tools/verify-libsignal-native.py against synthetic libsignal-client jars."""

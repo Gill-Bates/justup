@@ -2,6 +2,7 @@
 #
 # tests/test_smtp_tls_policy.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """SMTP encryption is the default: one reader of smtp_use_tls for UI, API and the send path.

@@ -2,6 +2,7 @@
 #
 # app/services/route_timeline.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Route timeline model shared by the traceroute web fragment and the PDF report.

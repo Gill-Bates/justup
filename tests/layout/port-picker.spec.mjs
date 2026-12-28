@@ -1,6 +1,7 @@
 //
 // tests/layout/port-picker.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Port picker of the target wizard and the target form: manual and protocol-typed entry, collapsed Nmap discovery,

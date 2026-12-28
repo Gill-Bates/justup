@@ -2,6 +2,7 @@
 #
 # tests/test_security_headers.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Security headers on every response, the CSP report sink, and trusted-proxy behavior end to end."""

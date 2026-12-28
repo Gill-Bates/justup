@@ -2,6 +2,7 @@
 #
 # tests/test_targets_table_buckets.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """The targets table sorts check states into buckets: down, unknown, cert alert, up."""

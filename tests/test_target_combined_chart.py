@@ -2,6 +2,7 @@
 #
 # tests/test_target_combined_chart.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Contracts of the combined response-time / status-code chart on the target detail page."""

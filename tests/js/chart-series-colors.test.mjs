@@ -1,6 +1,7 @@
 //
 // tests/js/chart-series-colors.test.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Contract for the combined chart: stable categorical series colors from the central

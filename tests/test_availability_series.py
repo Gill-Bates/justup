@@ -2,6 +2,7 @@
 #
 # tests/test_availability_series.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """The run form of the PDF availability data against the former one-dict-per-sample implementation.

@@ -2,6 +2,7 @@
 #
 # tests/test_utils_hardening.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """request-id sanitising, crypto cache/guard behavior, settings cache race, plain-text rendering."""

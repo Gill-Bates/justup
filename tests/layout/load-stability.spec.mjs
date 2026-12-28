@@ -1,6 +1,7 @@
 //
 // tests/layout/load-stability.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Load stability of the target detail page (DESIGN.md, "Load stability"): the page must not flicker

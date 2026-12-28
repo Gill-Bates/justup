@@ -2,6 +2,7 @@
 #
 # app/services/notifications/smtp_transport.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Single hardened SMTP transport shared by every email send path.

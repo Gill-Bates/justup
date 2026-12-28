@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #
-# tests/test_shared_duration_and_ports.py
+# Source file tests/test_shared_duration_and_ports.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 from datetime import UTC, datetime

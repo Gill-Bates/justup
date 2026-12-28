@@ -2,6 +2,7 @@
 #
 # tests/test_container_contract.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Container contract: entrypoint drops privileges without a root fallback; Dockerfile wiring."""

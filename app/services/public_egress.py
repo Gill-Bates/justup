@@ -2,6 +2,7 @@
 #
 # app/services/public_egress.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Observed public egress IPv4/IPv6 address of this process (Settings > Network).

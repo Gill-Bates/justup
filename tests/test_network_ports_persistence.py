@@ -2,6 +2,7 @@
 #
 # tests/test_network_ports_persistence.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Multi-protocol target persistence: port identity and server-derived service metadata."""

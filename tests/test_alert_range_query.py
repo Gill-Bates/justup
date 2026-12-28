@@ -2,6 +2,7 @@
 #
 # tests/test_alert_range_query.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Monitoring alert interval queries; notification inbox events use a separate model."""

@@ -2,6 +2,7 @@
 #
 # app/utils/runtime_settings.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Connection-free runtime access to UI-managed settings.

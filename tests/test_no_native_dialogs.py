@@ -2,6 +2,7 @@
 #
 # tests/test_no_native_dialogs.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """The UI never opens the browser's own dialogs: confirmations use confirmAction, errors sit at the field."""

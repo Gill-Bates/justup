@@ -2,6 +2,7 @@
 #
 # tests/test_db_baseline.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Current schema baseline: fresh creation, idempotent init, and safe legacy restamping."""

@@ -1,6 +1,7 @@
 //
 // tests/layout/downtime-widget-link.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Dashboard "Downtime overview (24h)": the whole row is one link to the target page, which opens with

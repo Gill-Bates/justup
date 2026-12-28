@@ -2,6 +2,7 @@
 #
 # tools/nmap-release.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
 #
 
 """Resolve Nmap's official stable release and fetch its signature-verified source archive.

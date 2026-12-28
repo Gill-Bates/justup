@@ -1,6 +1,7 @@
 //
 // tests/layout/settings-tab-press.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // A mouse press on a settings tab must not scroll the strip under the pointer: the click would then end on another

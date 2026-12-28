@@ -1,6 +1,7 @@
 //
 // tests/layout/recipient-channels.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // DESIGN.md "Optional field groups": a switched-off notification channel hides its whole field group

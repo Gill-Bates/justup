@@ -1,6 +1,7 @@
 //
 // tests/layout/audit.js
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // Layout audit that runs inside the page (Playwright page.evaluate). It measures instead of

@@ -1,6 +1,7 @@
 //
 // tests/layout/focus-style.spec.mjs
 // Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+// SPDX-License-Identifier: MPL-2.0
 //
 
 // DESIGN.md Focus Policy DC-FOCUS-1..8 (variants V1-V4) and the control rules DC-INT-*: a quiet but always visible focus
