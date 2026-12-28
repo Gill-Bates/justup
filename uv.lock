@@ -778,6 +778,7 @@ dependencies = [
     { name = "gillbates-public-ip" },
     { name = "gillbates-shutdown-handler" },
     { name = "gillbates-sqlite-toolkit" },
+    { name = "gillbates-tsdb-sqlite" },
     { name = "gillbates-watchdog" },
     { name = "httpx" },
     { name = "jinja2" },
@@ -794,6 +795,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+ci = [
+    { name = "gillbates-ci-toolkit" },
+]
 dev = [
     { name = "httpx2" },
     { name = "pytest" },
@@ -822,6 +826,8 @@ requires-dist = [
     { name = "gillbates-public-ip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fpublic-ip&rev=gillbates-public-ip-v0.14.2" },
     { name = "gillbates-shutdown-handler", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fshutdown-handler&rev=gillbates-shutdown-handler-v0.15.3" },
     { name = "gillbates-sqlite-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fsqlite-toolkit&rev=gillbates-sqlite-toolkit-v0.6.4" },
+    { name = "gillbates-tsdb-sqlite", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.7" },
+    { name = "gillbates-ci-toolkit", marker = "extra == 'ci'", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fci-toolkit&rev=d09670e4070074b091b5705cd261a06a12eae980" },
     { name = "gillbates-watchdog", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = "==2.18.4" },
@@ -844,7 +850,7 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.54.0" },
     { name = "zensical", marker = "extra == 'docs'", specifier = "==0.1.8" },
 ]
-provides-extras = ["dev", "docs"]
+provides-extras = ["ci", "dev", "docs"]
 
 [[package]]
 name = "markdown"

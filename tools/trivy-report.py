@@ -134,7 +134,6 @@ def summary(report: dict, label: str) -> str:
 
 def main(argv: list[str]) -> int:
     args = argv[1:]
-    expect_ref = None
     expectations = {}
     for option in ("--expect-ref", "--expect-type", "--expect-class", "--expect-inventory"):
         if option in args:

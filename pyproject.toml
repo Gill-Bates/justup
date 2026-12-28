@@ -9,18 +9,7 @@ description = "justUp! - Lightweight Uptime Monitor"
 requires-python = ">=3.14"
 license = "MPL-2.0"
 license-files = ["LICENSE"]
-# The gillbates-* packages come from the private python-libraries repository, pinned by release tag; they
-# are the only requirements installed from git (pure Python, so a wheel is built on the fly: Docker and CI
-# install them in a separate step without --only-binary, with a token that never reaches the image).
-# Dependency note: PyPI sslyze 6.3.1 caps cryptography<47 and so blocks the patched
-# cryptography 50.x. Upstream lifted the cap on its release branch (commit e064c2c8,
-# 6.3.1 plus one setup.py line) but has not tagged a release. justUp therefore ships
-# its own, once-built SSLyze wheel, version 6.3.1+justup.1, stored in
-# docker/vendor/wheels/. Docker and CI verify it against docker/vendor/PROVENANCE.json
-# and install only that wheel (nothing is built from source); provenance, patch and the
-# controlled rebuild are in docker/vendor/. A local ("+justup.N") version never exists
-# on PyPI, so the pin cannot be satisfied by anything else. Move back to a PyPI
-# "sslyze>=" requirement once an official release allows cryptography>=50.
+# Private packages ship as compiled wheels; uv.lock records the source commits behind their release tags.
 dependencies = [
     "gillbates-auth-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-auth-toolkit-v0.3.4#subdirectory=packages/auth-toolkit",
     "gillbates-country-flags @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-country-flags-v0.6.3#subdirectory=packages/country-flags",
@@ -30,6 +19,7 @@ dependencies = [
     "gillbates-public-ip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-public-ip-v0.14.2#subdirectory=packages/public-ip",
     "gillbates-shutdown-handler @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-shutdown-handler-v0.15.3#subdirectory=packages/shutdown-handler",
     "gillbates-sqlite-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-sqlite-toolkit-v0.6.4#subdirectory=packages/sqlite-toolkit",
+    "gillbates-tsdb-sqlite @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-tsdb-sqlite-v0.2.7#subdirectory=packages/tsdb-sqlite",
     "gillbates-watchdog @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-watchdog-v0.2.1#subdirectory=packages/watchdog",
     "cryptography>=50.0.2",
     "defusedxml>=0.7.1",
@@ -51,6 +41,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ci = [
+    "gillbates-ci-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@d09670e4070074b091b5705cd261a06a12eae980#subdirectory=packages/ci-toolkit",
+]
 # Development toolchain. Pinned on purpose: none of it ships in an image, so
 # "latest is greatest" does not apply here - a ruff release that changes its
 # own rules must not fail CI on untouched code. Bumping these is a deliberate

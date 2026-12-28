@@ -59,15 +59,6 @@ jobs:
           CI_REQUIRED_TOOLS: git curl
         run: python3 tools/pipeline_common.py
 
-      - name: Set temporary directories
-        run: |
-          set -euo pipefail
-          {
-            echo "TMPDIR=$RUNNER_TEMP"
-            echo "TMP=$RUNNER_TEMP"
-            echo "TEMP=$RUNNER_TEMP"
-          } >> "$GITHUB_ENV"
-
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

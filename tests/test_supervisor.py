@@ -368,6 +368,7 @@ def test_maintenance_wait_does_not_recover_or_hang_and_shutdown_prevents_resumpt
         assert sup.snapshot()["svc"]["crashes_total"] == 1
         assert all(alert.kind != "recovered" for alert in alerts)
         sup.begin_shutdown()
+        assert not sup._pause_timers
         maintenance.end_maintenance()
         await sup.stop(timeout=0.1, cancel_timeout=0.1)
         assert runs == 2

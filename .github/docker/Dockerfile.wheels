@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 # Builds every git-pinned gillbates-* wheel of pyproject.toml once per run and architecture, in the same
 # base image family as the runtime image. Build context is the repository root.
-FROM python:3.14-slim AS build
+ARG PYTHON_BASE=python:3.14-slim
+FROM ${PYTHON_BASE} AS build
+ARG DEPENDENCY_EXTRA
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
@@ -19,7 +21,9 @@ RUN --mount=type=bind,target=/ctx \
         GIT_CONFIG_KEY_0=credential.https://github.com/Gill-Bates/python-libraries.git.helper \
         GIT_CONFIG_VALUE_0='!f() { echo username=x-access-token; echo "password=$(cat /run/secrets/python_libraries_token)"; }; f' \
         GIT_CONFIG_KEY_1=credential.useHttpPath GIT_CONFIG_VALUE_1=true; \
-    python /ctx/tools/pyproject-deps.py | grep ' @ git+' > /tmp/private-requirements.txt; \
+    args=(--locked); \
+    if [[ -n "$DEPENDENCY_EXTRA" ]]; then args+=("$DEPENDENCY_EXTRA"); fi; \
+    python /ctx/tools/pyproject-deps.py "${args[@]}" | grep ' @ git+' > /tmp/private-requirements.txt; \
     expected="$(wc -l < /tmp/private-requirements.txt)"; \
     tr '\n' '\0' < /tmp/private-requirements.txt \
         | xargs -0 -n1 -P"$expected" pip wheel --no-cache-dir --no-deps --wheel-dir /wheels; \

@@ -45,6 +45,7 @@ from .middleware.maintenance import MaintenanceWriteMiddleware, maintenance_unav
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .monitor.scheduler import MonitorScheduler
 from .services import event_bus, pdf_worker
+from .services.geoip import close_all as close_geoip_readers
 from .services.nmap_jobs import shutdown_jobs
 from .services.nmap_local import start_local_worker, stop_local_worker
 from .services.notifications.signal_backend import (
@@ -432,6 +433,7 @@ async def _lifespan(app: FastAPI):
         await _bounded_stop(asyncio.to_thread(pdf_worker.shutdown_pdf_worker), label="pdf_worker_pool")
         # TLS scan pool: cancels queued scans; running ones end by their own connection timeouts
         shutdown_tls_scanner()
+        close_geoip_readers()
 
         # 3. Cleanup Signal backend (terminate any lingering link processes)
         # Must happen BEFORE closing DB connections (backend may query DB)

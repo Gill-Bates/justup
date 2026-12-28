@@ -20,14 +20,6 @@ AUTHOR = "Gill-Bates"
 HELP_URL = "https://github.com/Gill-Bates/justup/blob/main/.github/workflows/docs-build.yml"
 
 
-def report(message: str) -> None:
-    log("info", message)
-
-
-def header() -> None:
-    print_header(Path(__file__), __doc__, AUTHOR, HELP_URL)
-
-
 def pages(node: object):
     if isinstance(node, str):
         yield node
@@ -68,7 +60,7 @@ def output() -> None:
     missing = sorted(name for name in expected if not (site_dir / name).is_file())
     if missing:
         raise ValueError(f"Generated navigation pages/assets missing: {missing}")
-    report(f"Verified {len(nav)} navigation pages and {len(expected)} generated pages/assets")
+    log("info", f"Verified {len(nav)} navigation pages and {len(expected)} generated pages/assets")
 
 
 def normalized(name: str) -> str:
@@ -97,7 +89,7 @@ def scan(frozen: Path, evidence: Path) -> None:
             continue
         match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^\s]+)", line)
         if not match:
-            report(f"Not scanned: unsupported frozen requirement {line}")
+            log("info", f"Not scanned: unsupported frozen requirement {line}")
             raise ValueError("Frozen dependency coverage cannot be established")
         expected.add((normalized(match[1]), match[2]))
     if not expected:
@@ -136,13 +128,15 @@ def scan(frozen: Path, evidence: Path) -> None:
         finding for finding in findings if finding.get("FixedVersion") and finding["VulnerabilityID"] not in accepted
     ]
     unfixed = sum(not finding.get("FixedVersion") for finding in findings)
-    report(
-        f"Docs scan: {len(expected)} exact packages covered; {len(blocking)} blocking, {unfixed} unfixed HIGH/CRITICAL"
+    log(
+        "info",
+        f"Docs scan: {len(expected)} exact packages covered; {len(blocking)} blocking, {unfixed} unfixed HIGH/CRITICAL",
     )
     for finding in blocking[:20]:
-        report(
+        log(
+            "info",
             f"{finding['VulnerabilityID']} {finding['Severity']} {finding['PkgName']}: "
-            f"installed {finding['InstalledVersion']}; fixed {finding['FixedVersion']}"
+            f"installed {finding['InstalledVersion']}; fixed {finding['FixedVersion']}",
         )
     if blocking:
         raise ValueError("Fixable HIGH/CRITICAL docs vulnerabilities; full evidence: docs-security-report artifact")
@@ -150,7 +144,7 @@ def scan(frozen: Path, evidence: Path) -> None:
 
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
-    header()
+    print_header(Path(__file__), __doc__, AUTHOR, HELP_URL)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("output")

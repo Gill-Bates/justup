@@ -15,7 +15,8 @@ versions"). The gate fails when
     gap, not parity), including every direct dependency of ``--pyproject`` when given,
   * a field differs between architectures.
 
-Usage: toolchain-parity.py <dir> [--pyproject pyproject.toml]    (standard library only)
+Usage: toolchain-parity.py <dir> [--pyproject pyproject.toml]
+Requires the compiled gillbates-ci-toolkit wheel from the ci extra.
 """
 
 from __future__ import annotations
@@ -23,7 +24,11 @@ from __future__ import annotations
 import re
 import sys
 import tomllib
+from contextlib import redirect_stdout
 from pathlib import Path
+
+AUTHOR = "Gill-Bates"
+HELP_URL = "https://github.com/Gill-Bates/justup/tree/main/.github/workflows"
 
 REQUIRED_FIELDS = (
     "python",
@@ -65,6 +70,8 @@ def direct_dependencies(pyproject: Path) -> list[str]:
 
 
 def problems(recorded: dict[str, dict[str, str]], required: list[str]) -> list[str]:
+    from gillbates_ci_toolkit import GateError, compare_toolchains
+
     found = []
     if len(recorded) < 2:
         found.append("parity needs at least two architectures, got " + ", ".join(sorted(recorded)))
@@ -77,42 +84,51 @@ def problems(recorded: dict[str, dict[str, str]], required: list[str]) -> list[s
         if name in ARCH_SPECIFIC_FIELDS:
             continue
         seen = {arch: versions.get(name, "<missing>") for arch, versions in recorded.items()}
-        if len(set(seen.values())) > 1:
+        # The toolkit requires non-empty observations, but empty extra fields are valid here.
+        observations = {arch: {name: repr(value)} for arch, value in seen.items()}
+        try:
+            compare_toolchains(observations, architectures=sorted(recorded), fields=[name])
+        except GateError:
             detail = ", ".join(f"{arch}={value}" for arch, value in sorted(seen.items()))
             found.append(f"{name}: {detail}")
     return found
 
 
 def main(argv: list[str]) -> int:
+    from pipeline_common import log, print_header
+
+    print_header(Path(__file__), __doc__ or "", AUTHOR, HELP_URL)
     args = argv[1:]
     pyproject = None
     if len(args) == 3 and args[1] == "--pyproject":
         pyproject = Path(args[2])
     elif len(args) != 1:
-        print(__doc__, file=sys.stderr)
+        log("error", "Usage: toolchain-parity.py <dir> [--pyproject pyproject.toml]")
         return 2
     try:
         recorded = {path.stem: read(path) for path in sorted(Path(args[0]).glob("*.txt"))}
         required = list(REQUIRED_FIELDS) + (direct_dependencies(pyproject) if pyproject else [])
+        found = problems(recorded, required)
+    except ImportError:
+        log("error", "Install the compiled gillbates-ci-toolkit wheel from the ci extra before running parity")
+        return 2
     except (OSError, ValueError, KeyError) as error:
-        print(f"ERROR: {error}", file=sys.stderr)
+        log("error", str(error))
         return 2
     for arch, versions in recorded.items():
-        print(f"--- {arch} ---")
+        log("info", f"--- {arch} ---")
         for name, value in sorted(versions.items()):
-            print(f"  {name}={value}")
-    found = problems(recorded, required)
+            log("info", f"  {name}={value}")
     if found:
-        print("\nFAIL: the architecture manifests are incomplete or differ:", file=sys.stderr)
-        for problem in found:
-            print(f"  {problem}", file=sys.stderr)
-        print(
-            "\nEvery rolling component is resolved once in the meta job and passed to all builds, "
-            "so a difference means a build arg did not reach the Dockerfile or a stale cached layer was reused.",
-            file=sys.stderr,
-        )
+        with redirect_stdout(sys.stderr):
+            log("error", "The architecture manifests are incomplete or differ:")
+            for problem in found:
+                log("error", problem)
+            log("error", "Check build arguments and cached layers against the versions resolved in the meta job")
         return 1
-    print(f"\nOK: {', '.join(sorted(recorded))} carry identical versions of all {len(required)} required components")
+    log(
+        "info", f"OK: {', '.join(sorted(recorded))} carry identical versions of all {len(required)} required components"
+    )
     return 0
 
 

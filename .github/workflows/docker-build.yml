@@ -883,6 +883,34 @@ jobs:
           CI_REQUIRED_TOOLS: git docker
         run: python3 tools/pipeline_common.py
 
+      - name: Set up Python for release gates
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+
+      - name: Set up Docker Buildx for CI tooling
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          cache-binary: false
+
+      - name: Build compiled CI toolkit wheel
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          PYTHON_BASE: ${{ needs.meta.outputs.python_base }}
+        run: |
+          set -euo pipefail
+          : "${RELEASE_TOKEN:?Missing RELEASE_TOKEN secret}"
+          docker buildx build --platform linux/amd64 --target export \
+            --build-arg DEPENDENCY_EXTRA=ci --build-arg "PYTHON_BASE=$PYTHON_BASE" \
+            --secret id=python_libraries_token,env=RELEASE_TOKEN \
+            --output "type=local,dest=$RUNNER_TEMP/ci-wheels" \
+            -f .github/docker/Dockerfile.wheels .
+
+      - name: Install compiled CI toolkit wheel
+        run: |
+          set -euo pipefail
+          python -m pip install --no-deps --no-compile "$RUNNER_TEMP"/ci-wheels/gillbates_ci_toolkit-*.whl
+
       - name: Log in to Docker Hub
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:

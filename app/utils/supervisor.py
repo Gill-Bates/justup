@@ -33,6 +33,7 @@ class ServiceSupervisor(Watchdog):
         policy = policy or SupervisionPolicy()
         self._pause_poll = policy.pause_poll
         self._maintenance_interruptions: set[str] = set()
+        self._pause_timers: dict[str, asyncio.TimerHandle] = {}
         self._shutdown_requested = False
         super().__init__(policy, paused=self._maintenance_paused, **kwargs)
 
@@ -41,6 +42,10 @@ class ServiceSupervisor(Watchdog):
 
     def begin_shutdown(self) -> None:
         self._shutdown_requested = True
+        for timer in self._pause_timers.values():
+            timer.cancel()
+        self._pause_timers.clear()
+        self._maintenance_interruptions.clear()
         super().begin_shutdown()
 
     async def stop(self, timeout: float = 5.0, cancel_timeout: float = 5.0) -> None:
@@ -62,15 +67,19 @@ class ServiceSupervisor(Watchdog):
 
     def _release_maintenance_interruption(self, name: str) -> None:
         loop = asyncio.get_running_loop()
+        previous = self._pause_timers.pop(name, None)
+        if previous is not None:
+            previous.cancel()
 
         def check_pause() -> None:
             state = super(ServiceSupervisor, self).snapshot()[name].state
             if self._shutdown_requested or (not maintenance.is_active() and state is ServiceState.PAUSED):
                 self._maintenance_interruptions.discard(name)
+                self._pause_timers.pop(name, None)
                 return
-            loop.call_later(self._pause_poll, check_pause)
+            self._pause_timers[name] = loop.call_later(self._pause_poll, check_pause)
 
-        loop.call_later(self._pause_poll, check_pause)
+        self._pause_timers[name] = loop.call_later(self._pause_poll, check_pause)
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         return {name: status.as_dict() for name, status in super().snapshot().items()}
