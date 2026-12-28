@@ -188,10 +188,9 @@ def test_session_survives_process_restart_with_same_secret_key(tmp_path, monkeyp
     second_conn, second_client = boot()
     try:
         assert _me(second_client, token) == 200
-        # A different SECRET_KEY invalidates the stored token hashes (documented operator contract).
-        monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode("ascii"))
-        monkeypatch.setattr(crypto, "_primary_key", None)
-        assert _me(second_client, token) == 401
+        (tmp_path / "installation" / "crypto" / crypto.KEY_FILENAME).unlink()
+        with pytest.raises(crypto.MissingEncryptionKeyError):
+            _me(second_client, token)
     finally:
         sqlite_db.close_connection(second_conn)
 
@@ -259,7 +258,7 @@ def test_expired_cookie_session_is_rejected_after_the_configured_days(conn):
     assert probe.get("/cookie-probe").json() == {"ok": False}
 
 
-def test_secret_keys_rotation_only_the_primary_key_validates_sessions(tmp_path, monkeypatch):
+def test_external_keys_cannot_change_the_installation_session_key(tmp_path, monkeypatch):
     old, new = (Fernet.generate_key().decode("ascii") for _ in range(2))
 
     def boot(secret_keys: str | None, secret_key: str | None):
@@ -284,8 +283,8 @@ def test_secret_keys_rotation_only_the_primary_key_validates_sessions(tmp_path, 
         assert _me(client, token) == 200
         boot(f"{old},{new}", old)  # old stays primary: sessions keep working
         assert _me(client, token) == 200
-        boot(f"{new},{old}", old)  # rotation: the old key only decrypts, sessions end
-        assert _me(client, token) == 401
+        boot(f"{new},{old}", old)
+        assert _me(client, token) == 200
         boot(f"{old},{new}", None)  # SECRET_KEYS alone configures the primary as well
         assert _me(client, token) == 200
     finally:

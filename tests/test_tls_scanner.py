@@ -189,10 +189,15 @@ def _server_result(**overrides):
                 ),
             ),
         ),
-        elliptic_curves=_attempt(
+        supported_groups=_attempt(
             ok,
-            SimpleNamespace(supports_ecdh_key_exchange=True, supported_curves=[SimpleNamespace(name="secp256r1")]),
+            SimpleNamespace(
+                supports_elliptic_curve_key_exchange=True,
+                supported_elliptic_curve_groups=[SimpleNamespace(value="secp256r1")],
+                supported_post_quantum_groups=[],
+            ),
         ),
+        encrypted_client_hello=_attempt(ok, SimpleNamespace()),
         tls_extended_master_secret=_attempt(ok, SimpleNamespace(supports_ems_extension=True)),
         heartbleed=_attempt(ok, SimpleNamespace(is_vulnerable_to_heartbleed=False)),
         openssl_ccs_injection=_attempt(ok, SimpleNamespace(is_vulnerable_to_ccs_injection=False)),
@@ -334,7 +339,7 @@ def test_scan_protocol_commands_are_derived_from_one_table():
         ScanCommand.TLS_1_3_CIPHER_SUITES,
     }
     assert protocol_commands <= tls_scanner._SCAN_COMMANDS
-    assert len(tls_scanner._SCAN_COMMANDS) == 18
+    assert len(tls_scanner._SCAN_COMMANDS) == 19
     legacy = {label: is_legacy for label, _command, is_legacy in tls_scanner._PROTOCOLS}
     assert [label for label, flag in legacy.items() if flag] == ["SSL 2.0", "SSL 3.0", "TLS 1.0", "TLS 1.1"]
 
@@ -491,7 +496,7 @@ def test_failed_or_unscheduled_commands_are_unknown_never_secure(status):
         "tls_1_3_early_data",
         "tls_fallback_scsv",
         "http_headers",
-        "elliptic_curves",
+        "supported_groups",
         "tls_extended_master_secret",
     ]
     r = _normalize(_server_result(**{n: _attempt(status) for n in names}))

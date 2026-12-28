@@ -192,7 +192,7 @@ class TestFilenameAndHmac:
     def test_other_instance_key_does_not_verify(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         archive = _good(tmp_path / "a.tar.bz2")
         digest = backup_mod.compute_backup_hmac(archive)
-        monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode("ascii"))
+        monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path / "different-installation"))
         assert not verify_backup_hmac(archive, digest)
 
     def test_rotated_key_still_verifies_old_backup(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -868,9 +868,9 @@ class TestRestoreEndpoint:
 class TestHmacKeys:
     def test_all_keys_are_evaluated_in_one_read(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         archive = _good(tmp_path / "a.tar.bz2")
-        old = os.environ["SECRET_KEY"]
-        monkeypatch.delenv("SECRET_KEY")
-        monkeypatch.setenv("SECRET_KEYS", f"{Fernet.generate_key().decode('ascii')},{old}")
+        monkeypatch.setenv(
+            "JUSTUP_BACKUP_HMAC_SECRET", "0123456789abcdef0123456789abcdef-x7Q,fedcba9876543210fedcba9876543210-y8R"
+        )
         monkeypatch.setattr(crypto, "_primary_key", None)
         opens = []
         real_open = Path.open
@@ -907,15 +907,11 @@ class TestHmacKeys:
         monkeypatch.setenv("JUSTUP_BACKUP_HMAC_SECRET", "fedcba9876543210fedcba9876543210-y8R")
         assert not verify_backup_hmac(archive, digest)  # changing the external secret does not rotate
 
-    def test_primary_key_change_invalidates_issued_tokens(self, monkeypatch: pytest.MonkeyPatch):
-        old = os.environ["SECRET_KEY"]
+    def test_other_installation_does_not_share_token_hashes(self, monkeypatch: pytest.MonkeyPatch, tmp_path):
         token = "session-token"  # noqa: S105 - throwaway test value
         before = hash_token(token)
-        monkeypatch.delenv("SECRET_KEY")
-        monkeypatch.setenv("SECRET_KEYS", f"{Fernet.generate_key().decode('ascii')},{old}")
+        monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path / "other-installation"))
         monkeypatch.setattr(crypto, "_primary_key", None)
-        # Tokens are hashed with the PRIMARY key only: moving the old key to the end of SECRET_KEYS
-        # keeps encrypted data and backups readable but signs every existing session out.
         assert hash_token(token) != before
 
 

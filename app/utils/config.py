@@ -107,7 +107,7 @@ def _db_path_for(data_dir: Path) -> Path:
     return (data_dir / "sqlite" / "justup.db").resolve()
 
 
-def load_config() -> Config:
+def load_config(*, create_directories: bool = True) -> Config:
     """Load configuration from environment variables (optionally via .env).
 
     Raises ``ConfigValidationError`` for a ``JUSTUP_PORT`` outside 1-65535; non-numeric values fall back.
@@ -119,13 +119,14 @@ def load_config() -> Config:
     tsdb_dir = (data_dir / "tsdb").resolve()
 
     # Self-healing: Ensure directories exist
-    try:
-        data_dir.mkdir(parents=True, exist_ok=True)
-        (data_dir / "sqlite").mkdir(parents=True, exist_ok=True)
-        tsdb_dir.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        # e.g. permission error, ignored during config load, will fail later
-        pass
+    if create_directories:
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            (data_dir / "sqlite").mkdir(parents=True, exist_ok=True)
+            tsdb_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # e.g. permission error, ignored during config load, will fail later
+            pass
 
     allowed_levels = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}
     log_level = os.getenv("LOG_LEVEL", DEFAULT_LOG_LEVEL).upper()

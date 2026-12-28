@@ -12,8 +12,11 @@ from __future__ import annotations
 import base64
 import hmac
 import logging
+import os
 import sqlite3
-from contextlib import closing
+import stat
+from contextlib import closing, contextmanager, suppress
+from pathlib import Path
 from threading import Lock
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -36,36 +39,80 @@ class MissingEncryptionKeyError(ValueError):
     """The persistent encryption key is unavailable or differs from its stored identity."""
 
 
-def _get_encryption_keys() -> list[bytes]:
-    cfg = load_config()
-    directory = cfg.data_dir / "crypto"
+@contextmanager
+def _key_directory(data_dir: Path):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory = os.open("/", flags)
     try:
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with closing(connect(directory / "key-state.db")) as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        for part in (*data_dir.absolute().parts[1:], "crypto"):
+            info = os.fstat(directory)
+            root_sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+            if info.st_uid not in (0, os.geteuid()) or (info.st_mode & 0o022 and not root_sticky):
+                raise MissingEncryptionKeyError("Encryption directory has an untrusted parent")
+            with suppress(FileExistsError):
+                os.mkdir(part, mode=0o700, dir_fd=directory)
+            child = os.open(part, flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        info = os.fstat(directory)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise MissingEncryptionKeyError("Encryption directory must be private and service-owned")
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def _get_encryption_keys() -> list[bytes]:
+    try:
+        cfg = load_config(create_directories=False)
+        with _key_directory(cfg.data_dir) as directory:
+            descriptor = os.open(
+                "key-state.db",
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK,
+                0o600,
+                dir_fd=directory,
+            )
             try:
-                conn.execute(
-                    "CREATE TABLE IF NOT EXISTS key_state "
-                    "(id INTEGER PRIMARY KEY CHECK (id = 1), fingerprint TEXT NOT NULL) STRICT"
-                )
-                row = conn.execute("SELECT fingerprint FROM key_state WHERE id = 1").fetchone()
-                path = directory / KEY_FILENAME
-                if row is None:
-                    if cfg.db_path.exists():
-                        raise MissingEncryptionKeyError("Encryption identity is missing for an existing installation")
-                    key = create_key(path)
-                    conn.execute("INSERT INTO key_state VALUES (1, ?)", (key_id(key),))
-                else:
-                    key = read_key(path)
-                    if not hmac.compare_digest(key_id(key), row[0]):
-                        raise MissingEncryptionKeyError("Encryption key does not match the installation identity")
-                conn.commit()
-            except BaseException:
-                conn.rollback()
-                raise
+                info = os.fstat(descriptor)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600
+                    or info.st_nlink != 1
+                ):
+                    raise MissingEncryptionKeyError("Encryption identity file is unsafe")
+            finally:
+                os.close(descriptor)
+            # The pinned private directory owns SQLite's reopen and side-file creation.
+            with closing(connect(f"/proc/self/fd/{directory}/key-state.db", path_policy="off")) as conn:
+                key = _load_key(conn, directory, cfg.db_path)
     except (SqliteToolkitError, OSError, sqlite3.Error) as exc:
         raise MissingEncryptionKeyError("Persistent encryption key is missing, unsafe or inaccessible") from exc
     return [base64.urlsafe_b64encode(key)]
+
+
+def _load_key(conn: sqlite3.Connection, directory: int, db_path: Path) -> bytes:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS key_state "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), fingerprint TEXT NOT NULL) STRICT"
+        )
+        row = conn.execute("SELECT fingerprint FROM key_state WHERE id = 1").fetchone()
+        if row is None:
+            if db_path.exists():
+                raise MissingEncryptionKeyError("Encryption identity is missing for an existing installation")
+            key = create_key(KEY_FILENAME, dir_fd=directory)
+            conn.execute("INSERT INTO key_state VALUES (1, ?)", (key_id(key),))
+        else:
+            key = read_key(KEY_FILENAME, dir_fd=directory)
+            if not hmac.compare_digest(key_id(key), row[0]):
+                raise MissingEncryptionKeyError("Encryption key does not match the installation identity")
+        conn.commit()
+        return key
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def validate_encryption_key() -> None:

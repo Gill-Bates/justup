@@ -259,7 +259,9 @@ jobs:
       # BuildKit checks the justUp image stages and COPY targets without
       # running the build.
       - name: Dockerfile check
-        run: docker build --check -f docker/Dockerfile .
+        run: |
+          docker build --check --target runtime -f docker/Dockerfile .
+          docker build --check --target export -f .github/docker/Dockerfile.wheels .
 
   frontend:
     name: ESLint + Stylelint + node:test

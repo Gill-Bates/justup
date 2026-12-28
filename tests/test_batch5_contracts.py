@@ -429,6 +429,7 @@ def test_validate_runtime_config_rejects_missing_key(tmp_path, caplog):
 
     config_mod.validate_runtime_config()
     (tmp_path / "installation" / "crypto" / "encryption-key").unlink()
+    caplog.clear()
     with caplog.at_level("INFO"), pytest.raises(MissingEncryptionKeyError):
         config_mod.validate_runtime_config()
     assert "Runtime configuration validated" not in caplog.text

@@ -41,16 +41,16 @@ from sslyze import (
     ServerNetworkLocation,
     ServerScanRequest,
 )
-from sslyze.mozilla_tls_profile.tls_config_checker import (
-    SCAN_COMMANDS_NEEDED_BY_MOZILLA_CHECKER,
-    MozillaTlsConfiguration,
+from sslyze.plugins.robot.implementation import RobotScanResultEnum
+from sslyze.scanner.scan_command_attempt import ScanCommandAttemptStatusEnum
+from sslyze.tls_config_checker.tls_config_checker import (
+    SCAN_COMMANDS_NEEDED_BY_TLS_CONFIG_CHECKER,
     ServerNotCompliantWithTlsConfiguration,
     ServerScanResultIncomplete,
+    TlsConfiguration,
     TlsConfigurationEnum,
     check_server_against_tls_configuration,
 )
-from sslyze.plugins.robot.implementation import RobotScanResultEnum
-from sslyze.scanner.scan_command_attempt import ScanCommandAttemptStatusEnum
 
 from .ssrf import redact_url
 from .tls_model import (
@@ -87,7 +87,8 @@ _SCAN_COMMANDS = frozenset(
         ScanCommand.TLS_1_3_EARLY_DATA,
         ScanCommand.TLS_FALLBACK_SCSV,
         ScanCommand.HTTP_HEADERS,
-        ScanCommand.ELLIPTIC_CURVES,
+        ScanCommand.SUPPORTED_GROUPS,
+        ScanCommand.ENCRYPTED_CLIENT_HELLO,
         ScanCommand.TLS_EXTENDED_MASTER_SECRET,
         ScanCommand.HEARTBLEED,
         ScanCommand.OPENSSL_CCS_INJECTION,
@@ -292,7 +293,7 @@ def _mozilla_profile_check(server_result: Any) -> Check:
     scan = getattr(server_result, "scan_result", None)
     if scan is None:
         return Check.unknown("scan result missing")
-    for command in sorted(SCAN_COMMANDS_NEEDED_BY_MOZILLA_CHECKER, key=lambda item: item.value):
+    for command in sorted(SCAN_COMMANDS_NEEDED_BY_TLS_CONFIG_CHECKER, key=lambda item: item.value):
         if _completed_result(getattr(scan, command.value, None)) is None:
             return Check.unknown(f"{command.value} result unavailable")
     certificate_result = _completed_result(getattr(scan, ScanCommand.CERTIFICATE_INFO.value, None))
@@ -302,7 +303,7 @@ def _mozilla_profile_check(server_result: Any) -> Check:
     ):
         return Check.unknown("certificate deployment chain unavailable")
     try:
-        profile = MozillaTlsConfiguration.get(TlsConfigurationEnum.MOZILLA_INTERMEDIATE)
+        profile = TlsConfiguration.get(TlsConfigurationEnum.INTERMEDIATE)
         check_server_against_tls_configuration(server_result, profile)
     except ServerNotCompliantWithTlsConfiguration as exc:
         detail = "; ".join(f"{key}: {value}" for key, value in sorted(exc.issues.items()))
@@ -334,9 +335,12 @@ def _elliptic_curves_summary(attempt: Any) -> str | None:
     res = _completed_result(attempt)
     if res is None:
         return None
-    if not res.supports_ecdh_key_exchange:
+    if not res.supports_elliptic_curve_key_exchange:
         return "ECDH key exchange not supported"
-    return ", ".join(curve.name for curve in (res.supported_curves or ())) or "No supported curves returned"
+    return (
+        ", ".join(group.value for group in (res.supported_elliptic_curve_groups or ()))
+        or "No supported curves returned"
+    )
 
 
 def _http_headers_summary(attempt: Any) -> str | None:
@@ -391,7 +395,7 @@ def normalize_scan_result(server_result: Any, host: str, port: int, ip: str | No
         ),
         tls_1_3_early_data=_optional_bool(getattr(scan, "tls_1_3_early_data", None), "supports_early_data"),
         session_resumption=_session_resumption_summary(getattr(scan, "session_resumption", None)),
-        elliptic_curves=_elliptic_curves_summary(getattr(scan, "elliptic_curves", None)),
+        elliptic_curves=_elliptic_curves_summary(getattr(scan, "supported_groups", None)),
         http_headers=_http_headers_summary(getattr(scan, "http_headers", None)),
         heartbleed=_flag_check(getattr(scan, "heartbleed", None), "is_vulnerable_to_heartbleed", insecure_when=True),
         ccs_injection=_flag_check(

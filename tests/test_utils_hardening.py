@@ -91,6 +91,40 @@ class TestCrypto:
         assert crypto.decrypt_secret(stored) == "private-value"
         assert crypto.get_primary_key() == primary
 
+    def test_symlinked_key_directory_is_rejected_before_writes(self, tmp_path):
+        root = tmp_path / "installation"
+        root.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir(mode=0o700)
+        (root / "crypto").symlink_to(outside, target_is_directory=True)
+        with pytest.raises(crypto.MissingEncryptionKeyError):
+            crypto.validate_encryption_key()
+        assert list(outside.iterdir()) == []
+
+    def test_configuration_read_failure_is_normalized(self, monkeypatch):
+        def fail_config(**_kwargs):
+            raise OSError("configuration unavailable")
+
+        monkeypatch.setattr(crypto, "load_config", fail_config)
+        with pytest.raises(crypto.MissingEncryptionKeyError, match="inaccessible"):
+            crypto.validate_encryption_key()
+
+    def test_failed_identity_commit_reuses_the_published_key(self, monkeypatch, tmp_path):
+        create = crypto.create_key
+
+        def interrupt(*args, **kwargs):
+            create(*args, **kwargs)
+            raise OSError("interrupted before identity commit")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(crypto, "create_key", interrupt)
+            with pytest.raises(crypto.MissingEncryptionKeyError):
+                crypto.validate_encryption_key()
+        path = tmp_path / "installation" / "crypto" / crypto.KEY_FILENAME
+        published = path.read_bytes()
+        crypto.validate_encryption_key()
+        assert path.read_bytes() == published
+
 
 class TestSettingsCache:
     @pytest.fixture
