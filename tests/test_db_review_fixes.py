@@ -162,7 +162,7 @@ def test_delete_target_reports_remaining_data(tmp_path, caplog):
     saved.rename(path / "history.db")
     assert tsdb.delete_target(tmp_path, 8) is False
     assert path.exists()
-    assert "incomplete" in caplog.text
+    assert "TSDB removal of target 8 failed" in caplog.text
     (path / "history.db").rename(saved)
     path.rmdir()
     saved.rename(path)

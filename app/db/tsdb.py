@@ -102,7 +102,7 @@ def is_flag_metric(base: str) -> bool:
 def _db_path(tsdb_dir: Path, target_id: int) -> Path:
     if isinstance(target_id, bool) or not isinstance(target_id, int) or target_id <= 0:
         raise ValueError("target_id must be a positive integer")
-    return tsdb_dir / f"target_{target_id}" / "metrics.db"
+    return tsdb_dir / f"target-{target_id}.db"
 
 
 def _metric_name(metric: str) -> str:
@@ -193,9 +193,12 @@ def purge_tsdb(tsdb_dir: Path) -> bool:
 
 def delete_target(tsdb_dir: Path, target_id: int) -> bool:
     """Remove a target's store after the application has fenced its writers."""
-    directory = _db_path(tsdb_dir, target_id).parent
+    path = _db_path(tsdb_dir, target_id)
+    files = tuple(Path(f"{path}{suffix}") for suffix in ("-wal", "-shm", "-journal", ""))
     try:
-        return not _exists(directory) or _rmtree_report(directory)
+        for file in files:
+            file.unlink(missing_ok=True)
+        return not any(_exists(file) for file in files)
     except OSError as exc:
         _log.warning("TSDB removal of target %s failed: %s", target_id, exc)
         return False
@@ -205,15 +208,12 @@ def snapshot_tsdb(tsdb_dir: Path, dest: Path) -> int:
     """Back up each target with the native verified backup API; failures propagate."""
     dest.mkdir(parents=True, exist_ok=True)
     copied = 0
-    for directory in sorted(tsdb_dir.glob("target_*")):
-        suffix = directory.name.removeprefix("target_")
-        if not suffix.isdecimal() or int(suffix) <= 0:
+    if not _exists(tsdb_dir):
+        return copied
+    for source in sorted(tsdb_dir.iterdir()):
+        if re.fullmatch(r"target-[1-9][0-9]*\.db", source.name) is None:
             continue
-        source = _db_path(tsdb_dir, int(suffix))
-        if not _exists(source):
-            continue
-        destination = dest / directory.name / "metrics.db"
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination = dest / source.name
         with open_store(source, options=_OPTIONS, read_only=True, create=False) as store:
             store.backup(destination)
         # Native backups use DELETE mode; reopening the new copy makes it readable by WAL-only stores.
@@ -903,7 +903,10 @@ def _transitions(
     for index, ((_name, _start, _end, level), points) in enumerate(zip(windows, loaded, strict=True)):
         events: dict[datetime, int | None] = {point.ts: int(point.value) for point in points if point.value in (0, 1)}
         if unknown is not None:
-            events.update({point.ts: None for point in unknown[index] if point.value == 1})
+            for point in unknown[index]:
+                # A historical MIN=DOWN is confirmed evidence; its transition already marks coverage unknown.
+                if point.value == 1 and not (level is not None and events.get(point.ts) == 0):
+                    events[point.ts] = None
         for stamp, up in sorted(events.items()):
             if up is None:
                 if (

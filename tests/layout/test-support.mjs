@@ -36,7 +36,7 @@ export function resolvePythonExecutable(repoRoot) {
 	return process.env.PYTHON || (existsSync(virtualenvPython) ? virtualenvPython : "python3");
 }
 
-export async function startStaticAppServer({ root, renderPage }) {
+export async function startStaticAppServer({ root, renderPage, flagsRoot }) {
 	const staticRoot = path.join(root, "app", "static");
 	const server = http.createServer((request, response) => {
 		const url = new URL(request.url, "http://localhost");
@@ -45,25 +45,27 @@ export async function startStaticAppServer({ root, renderPage }) {
 			response.end(renderPage());
 			return;
 		}
-		if (!url.pathname.startsWith("/static/")) {
+		const prefix = url.pathname.startsWith("/flags/") && flagsRoot ? "/flags/" : "/static/";
+		const assetRoot = prefix === "/flags/" ? flagsRoot : staticRoot;
+		if (!url.pathname.startsWith(prefix)) {
 			response.statusCode = 404;
 			response.end();
 			return;
 		}
 		let file;
 		try {
-			file = path.resolve(staticRoot, decodeURIComponent(url.pathname.slice("/static/".length)));
+			file = path.resolve(assetRoot, decodeURIComponent(url.pathname.slice(prefix.length)));
 		} catch {
 			response.statusCode = 400;
 			response.end();
 			return;
 		}
-		if (!file.startsWith(`${staticRoot}${path.sep}`) || !existsSync(file)) {
+		if (!file.startsWith(`${assetRoot}${path.sep}`) || !existsSync(file)) {
 			response.statusCode = 404;
 			response.end();
 			return;
 		}
-		const contentTypes = { ".css": "text/css", ".js": "text/javascript" };
+		const contentTypes = { ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml" };
 		response.setHeader("Content-Type", contentTypes[path.extname(file)] || "application/octet-stream");
 		response.end(readFileSync(file));
 	});

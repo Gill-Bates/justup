@@ -240,17 +240,20 @@ def _write_target(root: Path, cycles) -> None:
     with open_store(root / "target-1.db", options=StoreOptions(rollup_widths_us=(300_000_000, 3_600_000_000))) as store:
         http, ping = [], []
         for ts, value in cycles:
+            if value is None:
+                continue
             delta = ts - datetime(1970, 1, 1, tzinfo=UTC)
             stamp = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
-            ping.append((stamp, float(2 if value is None else value)))
+            ping.append((stamp, float(value)))
             http_value = 0 if value == 1 and rnd.random() < 0.01 else value
-            http.append((stamp, float(2 if http_value is None else http_value)))
-        store.write_many({store.series("http_up").series_id: http, store.series("ping_up").series_id: ping})
+            http.append((stamp, float(http_value)))
+        store.write(store.series("http_up").series_id, http)
+        store.write(store.series("ping_up").series_id, ping)
 
 
 def _expected_samples(cycles):
     rnd = random.Random(5)  # noqa: S311 - same independent fixture stream
-    return [(at, 0 if value == 1 and rnd.random() < 0.01 else value) for at, value in cycles]
+    return [(at, 0 if value == 1 and rnd.random() < 0.01 else value) for at, value in cycles if value is not None]
 
 
 @pytest.mark.parametrize("flushed", [False, True], ids=["buffer", "native-chunks"])
@@ -309,7 +312,7 @@ def test_native_read_snapshot_keeps_later_appends_out_without_blocking_writers(t
         )
     assert outcome == [True]
     assert series.last_sample is not None and series.last_sample < END - timedelta(seconds=1)
-    assert len(series) == len(cycles)
+    assert len(series) == len(_expected_samples(cycles))
     assert tsdb.query_availability_runs(
         tmp_path, target_id=1, metrics=("http_up", "ping_up"), interval_seconds=step
     ).last_sample == END - timedelta(seconds=1)

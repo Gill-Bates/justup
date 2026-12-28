@@ -27,7 +27,7 @@ def favicon_ico():
 
 @router.get("/health")
 @router.get("/healthz")
-def health(request: Request):
+async def health(request: Request):
     """Liveness probe for container healthchecks.
 
     Both /health and /healthz are supported for broad compatibility with

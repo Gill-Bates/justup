@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import re
+import stat
 from contextlib import suppress
 from pathlib import Path
 
@@ -28,9 +30,13 @@ def compute_storage_stats(db_path: Path, tsdb_dir: Path) -> dict[str, int]:
             sql_size_bytes += Path(f"{db_path}{suffix}").stat().st_size
     tsdb_size_bytes = 0
     total_points = 0
-    if tsdb_dir.exists():
-        for path in sorted(tsdb_dir.glob("target-*.db")):
-            if path.is_symlink() or not path.is_file():
+    try:
+        stores = sorted(tsdb_dir.iterdir())
+    except FileNotFoundError:
+        stores = []
+    for path in stores:
+        if re.fullmatch(r"target-[1-9][0-9]*\.db", path.name) is not None:
+            if not stat.S_ISREG(path.lstat().st_mode):
                 continue
             with open_store(path, read_only=True, create=False) as store:
                 for series in store.list_series():

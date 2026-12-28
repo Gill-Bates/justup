@@ -254,7 +254,7 @@ def test_delete_with_remaining_files_rolls_back_row_and_logs(conn, caplog):
     assert sqlite_db.get_target(conn, tid) is not None  # rolled back: no row without a way to retry
     assert series.exists()  # nothing was removed
     assert (series / "history.db").is_file()
-    assert "TSDB removal incomplete" in caplog.text
+    assert f"TSDB removal of target {tid} failed" in caplog.text
 
     (series / "history.db").rename(saved)
     series.rmdir()

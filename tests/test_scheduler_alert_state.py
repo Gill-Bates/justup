@@ -597,21 +597,29 @@ def test_quality_probe_failure_keeps_scheduler_unhealthy_until_probe_recovers(db
     assert not sched._quality_probe_failed
 
 
-def test_tsdb_write_failure_is_retained_until_that_target_persists(db_path, tmp_path):
+@pytest.mark.parametrize("failure", [OSError("disk unavailable"), False])
+def test_tsdb_write_failure_is_retained_until_that_target_persists(db_path, tmp_path, failure):
     target_id = _target(db_path, enable_ping=True)
     sched = _sched(db_path, tmp_path)
     sched._refresh_targets(utcnow())
     check_result = scheduler.checks.CheckResult(ok=True, latency_ms=1.0)
     with (
         mock.patch.object(scheduler.checks, "ping", mock.AsyncMock(return_value=check_result)),
-        mock.patch.object(scheduler.tsdb_db, "append_points", side_effect=OSError("disk unavailable")),
+        mock.patch.object(
+            scheduler.tsdb_db,
+            "append_points",
+            **({"side_effect": failure} if isinstance(failure, Exception) else {"return_value": failure}),
+        ),
+        mock.patch.object(scheduler.sqlite_db, "set_target_status_snapshot") as publish,
     ):
         asyncio.run(sched._run_target(target_id, utcnow()))
     assert (target_id, "tsdb") in sched._persistence_failures
+    if failure is False:
+        publish.assert_not_called()
 
     with (
         mock.patch.object(scheduler.checks, "ping", mock.AsyncMock(return_value=check_result)),
-        mock.patch.object(scheduler.tsdb_db, "append_points"),
+        mock.patch.object(scheduler.tsdb_db, "append_points", return_value=True),
     ):
         asyncio.run(sched._run_target(target_id, utcnow()))
     assert (target_id, "tsdb") not in sched._persistence_failures

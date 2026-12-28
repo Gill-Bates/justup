@@ -67,7 +67,14 @@ def _setup(db_path: Path, policy: SupervisionPolicy | None = None, **sink_kwargs
 
 
 def _alert(kind: str = "crashed", **kw) -> ServiceAlert:
-    base = {"service": "svc", "label": "Test service", "kind": kind, "at": datetime.now(UTC), "exc_type": "ValueError"}
+    base = {
+        "service": "svc",
+        "label": "Test service",
+        "kind": kind,
+        "state": "running",
+        "at": datetime.now(UTC),
+        "exc_type": "ValueError",
+    }
     return ServiceAlert(**{**base, **kw})
 
 

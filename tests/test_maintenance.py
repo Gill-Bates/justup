@@ -6,22 +6,24 @@
 #
 
 # ruff: noqa: SLF001
-"""Maintenance state, TSDB snapshot under file locks and background workers holding back during restore."""
+"""Maintenance state, native TSDB snapshots and background workers holding back during restore."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from gillbates_tsdb_sqlite import TS_MAX, TsdbStore, open_store
 
 from app.db import sqlite as sqlite_db
 from app.db import tsdb
@@ -274,77 +276,102 @@ class TestMaintenanceState:
 
 class TestTsdbSnapshot:
     def _seed(self, root: Path) -> None:
+        start = utcnow().replace(microsecond=0) - timedelta(minutes=1)
         for tid in (1, 2):
             for i in range(5):
-                tsdb.append_point(root, target_id=tid, metric="ping_ms", value=i, retention_days=30)
+                assert tsdb.append_points(
+                    root,
+                    target_id=tid,
+                    points=(("ping_ms", i), ("jitter_ms", i * 2)),
+                    retention_days=30,
+                    at=start + timedelta(seconds=i),
+                    lock_lost=lambda: False,
+                )
+
+    def _read(self, root: Path, target_id: int = 1) -> dict[str, list[tuple[int, float]]]:
+        with open_store(root / f"target-{target_id}.db", read_only=True, create=False) as store:
+            report = store.verify()
+            assert report.ok, report
+            return {
+                series.name: [(point.ts, point.value) for point in store.read(series.series_id, 0, TS_MAX + 1)]
+                for series in store.list_series()
+            }
 
     def test_snapshot_copies_series_without_lock_files(self, tmp_path: Path):
-        src, dst = tmp_path / "tsdb", tmp_path / "snap"
+        src, dst = tmp_path / "metrics", tmp_path / "snap"
         self._seed(src)
         assert tsdb.snapshot_tsdb(src, dst) == 2
         assert sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file()) == [
-            "target_1/ping_ms.jsonl",
-            "target_2/ping_ms.jsonl",
+            "target-1.db",
+            "target-2.db",
         ]
-        assert (dst / "target_1" / "ping_ms.jsonl").read_bytes() == (src / "target_1" / "ping_ms.jsonl").read_bytes()
+        for target_id in (1, 2):
+            copied = self._read(dst, target_id)
+            assert copied == self._read(src, target_id)
+            assert [value for _stamp, value in copied["ping_ms"]] == list(range(5))
+            assert [value for _stamp, value in copied["jitter_ms"]] == [i * 2 for i in range(5)]
 
     def test_snapshot_is_never_torn_while_writers_append(self, tmp_path: Path):
-        src = tmp_path / "tsdb"
+        src, dst = tmp_path / "metrics", tmp_path / "snap"
         self._seed(src)
-        stop = threading.Event()
+        before = self._read(src)
+        writing, release = threading.Event(), threading.Event()
+        stamp = before["ping_ms"][-1][0] + 1_000_000
 
         def writer():
-            i = 0
-            while not stop.is_set():
-                tsdb.append_point(src, target_id=1, metric="ping_ms", value="x" * 2000 + str(i), retention_days=30)
-                i += 1
+            with open_store(src / "target-1.db", create=False) as store, store.savepoint():
+                ping = store.series("ping_ms", create=False).series_id
+                jitter = store.series("jitter_ms", create=False).series_id
+                store.write(ping, [(stamp, 5)])
+                writing.set()
+                assert release.wait(5), "writer transaction was not released"
+                store.write(jitter, [(stamp, 10)])
 
-        threads = [threading.Thread(target=writer) for _ in range(4)]
-        for t in threads:
-            t.start()
-        try:
-            for n in range(10):
-                dst = tmp_path / f"snap{n}"
-                tsdb.snapshot_tsdb(src, dst)
-                text = (dst / "target_1" / "ping_ms.jsonl").read_text(encoding="utf-8")
-                assert text.endswith("\n")
-                for line in text.splitlines():
-                    json.loads(line)  # every line complete
-        finally:
-            stop.set()
-            for t in threads:
-                t.join(5)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            work = pool.submit(writer)
+            try:
+                assert writing.wait(5), "writer did not reach its partial transaction"
+                assert tsdb.snapshot_tsdb(src, dst) == 2
+                assert self._read(dst) == before
+                assert not work.done()
+            finally:
+                release.set()
+            work.result(timeout=5)
+        after = self._read(src)
+        assert after["ping_ms"] == [*before["ping_ms"], (stamp, 5.0)]
+        assert after["jitter_ms"] == [*before["jitter_ms"], (stamp, 10.0)]
+        assert self._read(dst) == before
 
     def test_writer_is_not_delayed_by_the_copy_and_the_copy_is_a_clean_cut(self, tmp_path: Path, monkeypatch):
-        src, dst = tmp_path / "tsdb", tmp_path / "snap"
+        src, dst = tmp_path / "metrics", tmp_path / "snap"
         self._seed(src)
+        before = self._read(src)
         copying, release = threading.Event(), threading.Event()
-        real_copy = tsdb._copy_exact
+        real_backup = TsdbStore.backup
 
-        def slow_copy(a, b, size):
+        def slow_backup(store, destination, **kwargs):
+            result = real_backup(store, destination, **kwargs)
+            # Hold the completed native copy at its public boundary to probe facade-held writer locks.
             copying.set()
-            release.wait(5)
-            return real_copy(a, b, size)
+            assert release.wait(5), "backup probe was not released"
+            return result
 
-        monkeypatch.setattr(tsdb, "_copy_exact", slow_copy)
-        snap = threading.Thread(target=tsdb.snapshot_tsdb, args=(src, dst))
-        snap.start()
-        assert copying.wait(5)
-        done = threading.Event()
-
-        def append():
-            tsdb.append_point(src, target_id=1, metric="ping_ms", value=99, retention_days=30)
-            done.set()
-
-        w = threading.Thread(target=append)
-        w.start()
-        assert done.wait(5)  # the event-loop writer never waits for a running backup copy
-        release.set()
-        snap.join(5)
-        w.join(5)
-        lines = (dst / "target_1" / "ping_ms.jsonl").read_text().splitlines()
-        assert len(lines) == 5  # the append that happened during the copy is not part of the snapshot
-        assert len((src / "target_1" / "ping_ms.jsonl").read_text().splitlines()) == 6
+        monkeypatch.setattr(TsdbStore, "backup", slow_backup)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            snap = pool.submit(tsdb.snapshot_tsdb, src, dst)
+            try:
+                assert copying.wait(5), "native backup did not complete its copy"
+                writer = pool.submit(tsdb.append_point, src, target_id=1, metric="ping_ms", value=99, retention_days=30)
+                assert writer.result(timeout=5)
+                assert not snap.done()
+            finally:
+                release.set()
+            assert snap.result(timeout=5) == 2
+        assert self._read(dst) == before
+        live = self._read(src)
+        assert len(live["ping_ms"]) == 6
+        assert live["ping_ms"][-1][1] == 99
+        assert live["jitter_ms"] == before["jitter_ms"]
 
 
 class TestBackgroundWorkersHoldBack:

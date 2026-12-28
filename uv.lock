@@ -748,6 +748,11 @@ wheels = [
 ]
 
 [[package]]
+name = "gillbates-watchdog"
+version = "0.2.1"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1#cc8640e73db981ed620057ba0415639d3954c348" }
+
+[[package]]
 name = "justup"
 version = "1.0.4"
 source = { editable = "." }
@@ -764,6 +769,7 @@ dependencies = [
     { name = "gillbates-public-ip" },
     { name = "gillbates-shutdown-handler" },
     { name = "gillbates-sqlite-toolkit" },
+    { name = "gillbates-watchdog" },
     { name = "httpx" },
     { name = "jinja2" },
     { name = "markdown" },
@@ -806,6 +812,7 @@ requires-dist = [
     { name = "gillbates-public-ip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fpublic-ip&rev=gillbates-public-ip-v0.14.2" },
     { name = "gillbates-shutdown-handler", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fshutdown-handler&rev=gillbates-shutdown-handler-v0.15.3" },
     { name = "gillbates-sqlite-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fsqlite-toolkit&rev=gillbates-sqlite-toolkit-v0.6.4" },
+    { name = "gillbates-watchdog", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = "==2.18.4" },
     { name = "jinja2", specifier = ">=3.1.6" },

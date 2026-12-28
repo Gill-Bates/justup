@@ -766,19 +766,35 @@ def test_pdf_download_navigation_is_cookie_authenticated_attachment(conn, monkey
 
 
 def test_storage_stats_counts_bytes_and_points(tmp_path):
+    from gillbates_tsdb_sqlite import TS_MAX, open_store
+
+    from app.db import tsdb
     from app.utils.storage_stats import compute_storage_stats
 
     db_file = tmp_path / "justup.db"
-    db_file.write_bytes(b"x" * 10)
-    tsdb = tmp_path / "tsdb"
-    (tsdb / "1").mkdir(parents=True)
-    (tsdb / "1" / "a.jsonl").write_text('{"v":1}\n{"v":2}\n')
-    (tsdb / "b.jsonl").write_text('{"v":3}\n')
-    (tsdb / "ignored.txt").write_text("nope\n")
-    stats = compute_storage_stats(db_file, tsdb)
+    connection = sqlite_db.connect(db_file)
+    try:
+        sqlite_db.init_schema(connection)
+    finally:
+        sqlite_db.close_connection(connection)
+    metrics_dir = tmp_path / "metrics"
+    now = datetime.now(UTC)
+    assert tsdb.append_points(
+        metrics_dir,
+        target_id=1,
+        points=(("ping_ms", 1.25), ("jitter_ms", 2.5)),
+        retention_days=30,
+        at=now,
+        lock_lost=lambda: False,
+    )
+    with open_store(metrics_dir / "target-1.db", create=False) as store:
+        assert store.flush(before=TS_MAX).points_flushed == 2
+    assert tsdb.append_point(metrics_dir, target_id=2, metric="ping_ms", value=3.75, retention_days=30, at=now)
+    (metrics_dir / "ignored.txt").write_text("nope\n")
+    stats = compute_storage_stats(db_file, metrics_dir)
     assert stats == {
-        "sql_size_bytes": 10,
-        "tsdb_size_bytes": (tsdb / "1" / "a.jsonl").stat().st_size + (tsdb / "b.jsonl").stat().st_size,
+        "sql_size_bytes": db_file.stat().st_size,
+        "tsdb_size_bytes": sum(path.stat().st_size for path in metrics_dir.glob("target-*.db*")),
         "total_points": 3,
         "tsdb_saved_bytes": 0,
     }
@@ -1237,13 +1253,34 @@ def test_smtp_template_defaults_apply_on_both_routes_when_missing_or_empty(conn,
 
 
 def test_storage_stats_counts_wal_and_shm_files(tmp_path):
+    from gillbates_tsdb_sqlite import open_store
+
     from app.utils.storage_stats import compute_storage_stats
 
     db_file = tmp_path / "justup.db"
-    db_file.write_bytes(b"x" * 10)
-    (tmp_path / "justup.db-wal").write_bytes(b"w" * 5)
-    (tmp_path / "justup.db-shm").write_bytes(b"s" * 3)
-    assert compute_storage_stats(db_file, tmp_path / "tsdb")["sql_size_bytes"] == 18
+    connection = sqlite_db.connect(db_file)
+    try:
+        sqlite_db.init_schema(connection)
+        metrics_dir = tmp_path / "metrics"
+        metrics_dir.mkdir()
+        metric_file = metrics_dir / "target-1.db"
+        with open_store(metric_file) as store:
+            sid = store.series("ping_ms").series_id
+            assert store.write(sid, [(1_000_000, 1.5)]).accepted == 1
+            sql_files = [Path(f"{db_file}{suffix}") for suffix in ("", "-wal", "-shm")]
+            metric_files = [Path(f"{metric_file}{suffix}") for suffix in ("", "-wal", "-shm")]
+            assert all(path.is_file() for path in [*sql_files, *metric_files])
+            assert sql_files[1].stat().st_size > 0
+            assert metric_files[1].stat().st_size > 0
+            stats = compute_storage_stats(db_file, metrics_dir)
+            assert stats == {
+                "sql_size_bytes": sum(path.stat().st_size for path in sql_files),
+                "tsdb_size_bytes": sum(path.stat().st_size for path in metric_files),
+                "total_points": 1,
+                "tsdb_saved_bytes": 0,
+            }
+    finally:
+        sqlite_db.close_connection(connection)
 
 
 # --- downtime history: empty state must distinguish "all up" from "no data" ----------------------

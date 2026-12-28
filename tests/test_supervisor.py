@@ -23,7 +23,7 @@ import pytest
 from app.utils import maintenance
 from app.utils.supervisor import ServiceSpec, ServiceState, ServiceSupervisor, SupervisionPolicy
 
-LOGGER = "app.utils.supervisor"
+LOGGER = "gillbates_watchdog.supervisor"
 
 
 class FakeClock:
@@ -47,7 +47,7 @@ def _make(policy: SupervisionPolicy | None = None, *, on_sleep=None):
 
     policy = policy or SupervisionPolicy(jitter=0.0, check_interval=0.01)
     rng = random.Random(1)  # noqa: S311 - deterministic test jitter
-    return ServiceSupervisor(policy, clock=clock, sleep=fake_sleep, rng=rng), clock, delays
+    return ServiceSupervisor(policy, clock=clock, sleep=fake_sleep, uniform=rng.uniform), clock, delays
 
 
 async def _until(predicate, timeout: float = 3.0) -> None:

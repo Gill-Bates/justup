@@ -145,9 +145,10 @@ def test_removed_port_is_not_downtime(tmp_path):
     assert periods(tmp_path, series=downtime_series(row)) == []
 
 
-def test_tcp_aggregate_is_used_for_data_older_than_per_port_series(tmp_path):
+def test_tcp_aggregate_does_not_substitute_for_missing_per_port_history(tmp_path):
     put(tmp_path, "tcp_up", [(1, 1), (2, 0), (3, 1)])
-    [period] = periods(tmp_path, series=[("tcp_up_80", "TCP:80")])
+    assert periods(tmp_path, series=[("tcp_up_80", "TCP:80")]) == []
+    [period] = periods(tmp_path, series=[("tcp_up", "TCP")])
     assert period.failed_services == ["TCP"]
 
 
@@ -258,6 +259,34 @@ def test_rollup_keeps_unknown_visible_and_down_dominant(tmp_path):
             tmp_path, target_id=1, metric=metric, since=at(0), until=at(10), bucket_seconds=600
         )
         assert [point["value"] for point in shown["points"]] == [expected]
+
+
+def test_historical_udp_unknown_does_not_replace_confirmed_down(tmp_path, monkeypatch):
+    now = datetime.now(UTC)
+    start = (now - timedelta(days=40)).replace(hour=0, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(tsdb, "utcnow", lambda: now)
+    for minute, metric in ((1, "udp_up_53"), (2, "udp_unknown_53")):
+        assert tsdb.append_point(
+            tmp_path,
+            target_id=1,
+            metric=metric,
+            value=0 if metric == "udp_up_53" else 1,
+            retention_days=365,
+            at=start + timedelta(minutes=minute),
+        )
+    assert tsdb.housekeep_target(tmp_path, 1, 365).complete
+    shown = tsdb.query_availability_series(
+        tmp_path,
+        target_id=1,
+        since=start,
+        until=start + timedelta(minutes=10),
+        enabled_services={"UDP"},
+        udp_ports=[53],
+    )["UDP:53"]
+    assert shown == [
+        {"ts": start.isoformat(), "up": 0, "observed": True},
+        {"ts": (start + timedelta(microseconds=1)).isoformat(), "up": None},
+    ]
 
 
 def test_udp_only_target_has_an_uptime_metric_and_availability_series(tmp_path):

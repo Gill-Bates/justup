@@ -7,11 +7,12 @@
 // Settings > Network "Public outbound IPs": grid position, independent family states, refresh and copy
 // from the keyboard, long IPv6 values, no horizontal overflow, light and dark.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test as base } from "@playwright/test";
-import { startStaticAppServer } from "./test-support.mjs";
+import { resolvePythonExecutable, startStaticAppServer } from "./test-support.mjs";
 import { collectPageErrors } from "./page-errors.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NETWORK = readFileSync(path.join(ROOT, "app", "templates", "settings", "network.html"), "utf8");
@@ -32,7 +33,8 @@ const VIEWPORTS = [
 const LONG_V6 = "2a02:8071:abcd:1234:5678:9abc:def0:1234";
 const test = base.extend({
 	base: [async ({}, use) => {
-		const server = await startStaticAppServer({ root: ROOT, renderPage: () => PAGE });
+		const flagsRoot = execFileSync(resolvePythonExecutable(ROOT), ["-c", "from gillbates_country_flags import bundled_flags_dir; print(bundled_flags_dir())"], { encoding: "utf8" }).trim();
+		const server = await startStaticAppServer({ root: ROOT, renderPage: () => PAGE, flagsRoot });
 		try {
 			await use(server.baseUrl);
 		} finally {
@@ -279,6 +281,7 @@ for (const viewport of [{ name: "1024x768", width: 1024, height: 768 }, { name: 
 				assert.equal(await page.locator(`${geo4} .egress-geo-text`).innerText(), "AS3320 Deutsche Telekom AG \u00b7 Bonn, Germany");
 				assert.equal(await page.locator(geo4).getAttribute("title"), "AS3320 Deutsche Telekom AG \u00b7 Bonn, Germany");
 				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "/flags/de.svg");
+				await page.waitForFunction(() => document.querySelector('[data-egress-family="ipv4"] .egress-flag img')?.naturalWidth > 0);
 				assert.equal(await page.locator(`${geo4} .egress-flag`).getAttribute("aria-hidden"), "true"); // the country name is in the text
 				let shown = await state();
 				assert.deepEqual([shown.below, shown.aligned, shown.inside, shown.overflow], [true, true, true, false]);
@@ -315,6 +318,7 @@ for (const viewport of [{ name: "1024x768", width: 1024, height: 768 }, { name: 
 				await page.click("[data-egress-refresh]");
 				await page.waitForFunction(() => document.querySelector('[data-egress-family="ipv4"] .egress-geo-text')?.textContent === "France");
 				assert.equal(await page.locator(`${geo4} .egress-flag img`).getAttribute("src"), "/flags/fr.svg");
+				await page.waitForFunction(() => document.querySelector('[data-egress-family="ipv4"] .egress-flag img')?.naturalWidth > 0);
 				if (shot) await page.locator("[data-public-egress]").screenshot({ path: path.join(shot, `egress-geo-country-${viewport.name}-${theme}.png`) });
 				// 4) nothing known: no line, no placeholder, no gap
 				const before = await page.evaluate(() => document.querySelector('[data-egress-family="ipv4"]').getBoundingClientRect().height);

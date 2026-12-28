@@ -1640,7 +1640,7 @@ class MonitorScheduler:
                     lock_lost,
                 )
                 if not written:
-                    if not lock_lost():
+                    if not lock_lost.is_set():
                         self._persistence_failures.add((target_id, "tsdb"))
                     _log.warning("Target %s: metric batch was not persisted, discarding results", target_id)
                     return

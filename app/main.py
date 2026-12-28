@@ -18,6 +18,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from gillbates_country_flags import bundled_flags_dir
 
 from .api import alerts as alerts_api
 from .api import csp_report as csp_report_api
@@ -78,7 +79,7 @@ _BOOTSTRAP_GATE_ALLOWED_EXACT_PATHS = frozenset(
         "/me/complete-required-change",
     }
 )
-_BOOTSTRAP_GATE_ALLOWED_PREFIXES = ("/static/",)
+_BOOTSTRAP_GATE_ALLOWED_PREFIXES = ("/static/", "/flags/")
 
 
 @contextmanager
@@ -520,8 +521,6 @@ def create_app() -> FastAPI:
 
     static_dir = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
-    from gillbates_country_flags import bundled_flags_dir
-
     app.mount("/flags", StaticFiles(directory=str(bundled_flags_dir())), name="country-flags")
 
     @app.get("/robots.txt", response_class=PlainTextResponse)

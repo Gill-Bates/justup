@@ -28,7 +28,8 @@ def _seed(root, samples, *, target_id=1):
             store.series(metric).series_id: [(int(at.timestamp() * 1_000_000), float(value)) for at, value in rows]
             for metric, rows in samples.items()
         }
-        store.write_many(batch)
+        for series_id, rows in batch.items():
+            store.write(series_id, rows)
 
 
 @pytest.mark.parametrize("latest", [False, True])

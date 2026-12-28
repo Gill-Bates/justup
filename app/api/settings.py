@@ -596,10 +596,9 @@ async def unlink_device(
 
 @router.get("/storage")
 async def get_storage_stats(request: Request, _admin=Depends(require_admin)):
-    """Get storage statistics: DB size, TSDB size, data points and the volume saved by compression.
+    """Get database sizes and retained raw-point counts from the native TSDB package.
 
-    Active files are counted line by line; compressed segments are decompressed once and then served
-    from a cache keyed by file identity, so repeated calls stay cheap.
+    Compression savings are unavailable through its public API and are reported as zero.
     """
 
     stats = await run_in_threadpool(compute_storage_stats, request.app.state.db_path, get_tsdb_dir(request))
