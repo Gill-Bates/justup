@@ -734,7 +734,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! python3 tools/trivy-report.py summary "trivy-${ARCH}.json" "$ARCH" \
-              --expect-ref "$TEST_IMAGE" >> "$GITHUB_STEP_SUMMARY"; then
+              --expect-ref "$TEST_IMAGE" --expect-inventory python-pkg,jar >> "$GITHUB_STEP_SUMMARY"; then
             echo "### Trivy (${ARCH}): scanner failure, no valid report for ${TEST_IMAGE}" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
@@ -1296,7 +1296,7 @@ jobs:
           read -ra archs <<< "$ARCHS"
           for arch in "${archs[@]}"; do
             report="trivy-reports/trivy-findings-${arch}/trivy-${arch}.json"
-            python3 tools/trivy-report.py status "$report" > "${RUNNER_TEMP}/trivy-status-${arch}.txt"
+            python3 tools/trivy-report.py status "$report" --expect-inventory python-pkg,jar > "${RUNNER_TEMP}/trivy-status-${arch}.txt"
             echo "${arch}: $(cat "${RUNNER_TEMP}/trivy-status-${arch}.txt")"
           done
 
@@ -1525,10 +1525,14 @@ jobs:
     name: Refresh documentation from main
     needs: create-release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    uses: $/.github/workflows/docs-build.yml
-    with:
-      release-refresh: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     permissions:
-      contents: read
-      pages: write
-      id-token: write
+      actions: write
+    steps:
+      # Dispatch creates a main-ref run; a reusable call would inherit the release tag.
+      - name: Dispatch verified documentation refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh api -X POST "repos/$GH_REPO/actions/workflows/docs-build.yml/dispatches" -f ref=main

@@ -13,6 +13,8 @@ import contextlib
 import logging
 import sys
 
+from gillbates_shutdown_handler import chain_signal_handlers
+
 from .utils.logging_config import LOG
 
 
@@ -50,13 +52,28 @@ def make_server_class():
     import uvicorn
 
     class _Server(uvicorn.Server):
-        def handle_exit(self, sig, frame) -> None:
-            # Uvicorn waits for open responses before the lifespan shutdown runs, so close the
-            # streams now; otherwise they get cancelled after the grace timeout and log an ERROR.
+        @contextlib.contextmanager
+        def capture_signals(self):
+            with super().capture_signals():
+                restore = chain_signal_handlers(self.close_event_streams, force_exit_on_second_signal=False)
+                try:
+                    yield
+                finally:
+                    restore()
+
+        def close_event_streams(self, _sig: int) -> None:
             bus = getattr(getattr(self.config.app, "state", None), "event_bus", None)
             if bus is not None:
                 bus.close_threadsafe()
-            super().handle_exit(sig, frame)
+
+        def handle_exit(self, sig, frame) -> None:
+            # Direct stop calls from an embedding thread do not pass through OS signal handlers.
+            try:
+                self.close_event_streams(sig)
+            except RuntimeError, OSError:
+                logging.getLogger(__name__).exception("Failed to close event streams during shutdown")
+            finally:
+                super().handle_exit(sig, frame)
 
     return _Server
 

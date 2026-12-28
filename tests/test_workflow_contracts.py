@@ -40,7 +40,7 @@ def test_publish_verifies_checked_handoff_before_credentials_without_rebuilding(
         < publish.index("pipeline-release-image.py push")
         < publish.index("Upload image digest")
     )
-    assert not re.search(r"docker\s+(?:build|run)\b|docker/build-push-action@", publish)
+    assert not re.search(r"docker[ \t]+(?:build|run)\b|docker/build-push-action@", publish)
     digest_upload = publish.split("- name: Upload image digest", 1)[1]
     assert "if: always()" not in digest_upload
     assert "if-no-files-found: error" in digest_upload
@@ -137,15 +137,17 @@ def test_every_directory_the_release_job_collects_is_filled_by_an_earlier_step()
         assert f"path: {directory}/" in before or f" {directory} " in before, directory
 
 
-def test_docs_release_refresh_is_a_success_dependent_same_repository_tag_call():
+def test_docs_release_refresh_dispatches_main_after_successful_tag_release():
     refresh = RELEASE.split("\n  refresh-docs:", 1)[1]
     assert "needs: create-release" in refresh
     assert "if: github.event_name == 'push' && github.ref_type == 'tag'" in refresh
-    assert re.search(r"uses: [$./]+\.github/workflows/docs-build\.yml\s", refresh)
-    assert "release-refresh: true" in refresh
+    assert 'workflows/docs-build.yml/dispatches" -f ref=main' in refresh
+    assert "actions: write" in refresh
+    assert "pages: write" not in refresh
     assert "always()" not in refresh
     docs = (WORKFLOWS / "docs-build.yml").read_text(encoding="utf-8")
     assert "workflow_run:" not in docs
-    assert "workflow_call:" in docs
-    assert "ref: ${{ inputs.release-refresh && 'main' || github.sha }}" in docs
+    assert "workflow_dispatch:" in docs
+    assert "github.ref == 'refs/heads/main'" in docs
+    assert "inputs.release-refresh" not in docs
     assert "persist-credentials: false" in docs

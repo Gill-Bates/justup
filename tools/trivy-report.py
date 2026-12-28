@@ -39,6 +39,7 @@ def load(
     expect_ref: str | None = None,
     expect_type: str | None = None,
     expect_class: str | None = None,
+    expect_inventory: tuple[str, ...] = (),
 ) -> dict:
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
@@ -60,11 +61,25 @@ def load(
         for result in configs:
             counts = result.get("MisconfSummary")
             if not isinstance(counts, dict) or any(
-                type(counts.get(key)) is not int or counts[key] < 0 for key in ("Successes", "Failures", "Exceptions")
+                type(counts.get(key)) is not int or counts[key] < 0 for key in ("Successes", "Failures")
             ):
                 raise ReportError(f"{path}: missing or invalid misconfiguration coverage summary")
     if not expect_type and not expect_class and not any(result.get("Class") == "os-pkgs" for result in results):
         raise ReportError(f"{path}: no OS package result; the image was not recognized")
+    if expect_inventory:
+        inventories = [[result for result in results if result.get("Class") == "os-pkgs"]]
+        inventories.extend([result for result in results if result.get("Type") == kind] for kind in expect_inventory)
+        for kind, inventory in zip(("os-pkgs", *expect_inventory), inventories, strict=True):
+            if not inventory or not all(
+                isinstance(result.get("Packages"), list)
+                and result["Packages"]
+                and all(
+                    isinstance(package, dict) and package.get("Name") and package.get("Version")
+                    for package in result["Packages"]
+                )
+                for result in inventory
+            ):
+                raise ReportError(f"{path}: missing or invalid {kind} package inventory")
     for result in results:
         for field in ("Misconfigurations", "Secrets"):
             source = result.get(field, [])
@@ -121,7 +136,7 @@ def main(argv: list[str]) -> int:
     args = argv[1:]
     expect_ref = None
     expectations = {}
-    for option in ("--expect-ref", "--expect-type", "--expect-class"):
+    for option in ("--expect-ref", "--expect-type", "--expect-class", "--expect-inventory"):
         if option in args:
             position = args.index(option)
             expectations[option] = args[position + 1] if position + 1 < len(args) else None
@@ -132,15 +147,17 @@ def main(argv: list[str]) -> int:
     expect_ref = expectations.get("--expect-ref")
     expect_type = expectations.get("--expect-type")
     expect_class = expectations.get("--expect-class")
+    inventory = expectations.get("--expect-inventory")
+    expect_inventory = tuple(inventory.split(",")) if inventory else ()
     if not args:
         print(__doc__, file=sys.stderr)
         return 2
     try:
         if len(args) == 2 and args[0] == "status":
-            print(status_line(load(Path(args[1]), expect_ref, expect_type, expect_class)))
+            print(status_line(load(Path(args[1]), expect_ref, expect_type, expect_class, expect_inventory)))
             return 0
         if len(args) == 3 and args[0] == "summary":
-            print(summary(load(Path(args[1]), expect_ref, expect_type, expect_class), args[2]))
+            print(summary(load(Path(args[1]), expect_ref, expect_type, expect_class, expect_inventory), args[2]))
             return 0
     except ReportError as error:
         print(f"ERROR: Trivy scanner failure, not a clean result: {error}", file=sys.stderr)

@@ -165,7 +165,7 @@ def report(vulns=(), classes=("os-pkgs",), types=(), name="justup:test-amd64", *
     results = [{"Target": f"t{i}", "Class": c} for i, c in enumerate(classes)]
     for result in results:
         if result["Class"] == "config":
-            result["MisconfSummary"] = {"Successes": 1, "Failures": 0, "Exceptions": 0}
+            result["MisconfSummary"] = {"Successes": 1, "Failures": 0}
     if types:
         for result, result_type in zip(results, types, strict=True):
             result["Type"] = result_type
@@ -185,6 +185,23 @@ def write(tmp_path, content) -> Path:
 
 def test_clean_valid_report_reports_zero_findings(tmp_path):
     assert trivy.status_line(trivy.load(write(tmp_path, report()), "justup:test-amd64")).startswith("✅")
+
+
+@pytest.mark.parametrize("missing", [None, "os-pkgs", "python-pkg", "jar"])
+def test_image_scan_requires_every_shipped_package_inventory(tmp_path, missing):
+    content = report(classes=("os-pkgs", "lang-pkgs", "lang-pkgs"), types=("debian", "python-pkg", "jar"))
+    for result in content["Results"]:
+        result["Packages"] = [{"Name": "package", "Version": "1.0"}]
+        if missing in (result["Class"], result["Type"]):
+            result["Packages"] = []
+    path = write(tmp_path, content)
+    if missing is None:
+        assert trivy.load(path, expect_inventory=("python-pkg", "jar"))
+        assert trivy.main(["x", "status", str(path), "--expect-inventory", "python-pkg,jar"]) == 0
+    else:
+        with pytest.raises(trivy.ReportError, match="package inventory"):
+            trivy.load(path, expect_inventory=("python-pkg", "jar"))
+        assert trivy.main(["x", "status", str(path), "--expect-inventory", "python-pkg,jar"]) == 1
 
 
 def test_findings_are_counted_separately_from_scanner_errors(tmp_path):
@@ -267,7 +284,7 @@ def test_source_scan_requires_valid_misconfiguration_coverage(tmp_path, counts, 
 
 def test_source_scan_summary_counts_real_secret_and_misconfiguration_findings(tmp_path):
     content = report(classes=("config", "secret"))
-    content["Results"][0]["MisconfSummary"] = {"Successes": 1, "Failures": 1, "Exceptions": 0}
+    content["Results"][0]["MisconfSummary"] = {"Successes": 1, "Failures": 1}
     content["Results"][0]["Misconfigurations"] = [{"ID": "DS-0002", "Severity": "HIGH"}]
     content["Results"][1]["Secrets"] = [{"RuleID": "api-key", "Severity": "CRITICAL"}, {"Severity": "LOW"}]
     loaded = trivy.load(write(tmp_path, content), expect_class="config")

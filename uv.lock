@@ -628,6 +628,11 @@ version = "0.14.2"
 source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fpublic-ip&rev=gillbates-public-ip-v0.14.2#cc8640e73db981ed620057ba0415639d3954c348" }
 
 [[package]]
+name = "gillbates-shutdown-handler"
+version = "0.15.3"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fshutdown-handler&rev=gillbates-shutdown-handler-v0.15.3#cc8640e73db981ed620057ba0415639d3954c348" }
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -746,6 +751,7 @@ dependencies = [
     { name = "gillbates-github-release-checker" },
     { name = "gillbates-logging" },
     { name = "gillbates-public-ip" },
+    { name = "gillbates-shutdown-handler" },
     { name = "httpx" },
     { name = "jinja2" },
     { name = "markdown" },
@@ -785,6 +791,7 @@ requires-dist = [
     { name = "gillbates-github-release-checker", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fgithub-release-checker&rev=gillbates-github-release-checker-v0.3.5" },
     { name = "gillbates-logging", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Flogging&rev=gillbates-logging-v0.17.5" },
     { name = "gillbates-public-ip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fpublic-ip&rev=gillbates-public-ip-v0.14.2" },
+    { name = "gillbates-shutdown-handler", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fshutdown-handler&rev=gillbates-shutdown-handler-v0.15.3" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = "==2.18.4" },
     { name = "jinja2", specifier = ">=3.1.6" },
