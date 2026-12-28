@@ -27,3 +27,12 @@ def wcag_contrast(a: str, b: str) -> float:
     """WCAG 2.x contrast ratio of two ``#rrggbb`` colors."""
     hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def login_payload(username: str, password: str, **fields) -> dict:
+    import json
+
+    from app.api.users import login_challenge
+
+    proof = json.loads(login_challenge().body)["form_proof"]
+    return {"username": username, "password": password, "form_proof": proof, **fields}

@@ -97,7 +97,7 @@
 				<p class="text-body-secondary small">Uptime Monitor - done right!</p>
 			</div>
 			<div id="error-msg" class="alert alert-danger d-none" role="alert" aria-live="assertive"></div>
-			<form id="login-form" aria-label="Login">
+			<form id="login-form" method="post" action="/login" aria-label="Login">
 				<div class="mb-3">
 					<label for="username" class="form-label">Username</label>
 					<input type="text" class="form-control" id="username" name="username" required
@@ -109,8 +109,8 @@
 						autocomplete="current-password">
 				</div>
 				<div class="ju-hp" aria-hidden="true">
-					<label for="website">Website (leave empty)</label>
-					<input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+					<label for="contact-reference">Contact reference (leave empty)</label>
+					<input type="text" id="contact-reference" name="contact_reference" tabindex="-1" autocomplete="off">
 				</div>
 				<button type="submit" class="btn btn-primary w-100">
 					<span class="material-icons me-1" aria-hidden="true">login</span> Sign In

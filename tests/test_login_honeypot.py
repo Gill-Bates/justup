@@ -24,7 +24,7 @@ from app.utils import crypto
 from app.utils.auth_helpers import resolve_user_optional
 from app.utils.deps import get_conn
 from app.utils.rate_limit import RateLimitExceededError, rate_limit_exceeded_handler, reset_all
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "Correct-horse-1"  # noqa: S105 - test fixture
@@ -56,7 +56,7 @@ def _attempts(conn) -> int:
 
 
 def test_honeypot_hit_rejects_valid_credentials_and_locks_ip(client, conn):
-    resp = client.post("/login", json={"username": "alice", "password": PASSWORD, "website": "http://spam"})
+    resp = client.post("/login", json=_support.login_payload("alice", PASSWORD, contact_reference="http://spam"))
     assert resp.status_code == 401
     assert resp.json()["detail"] == "Invalid credentials"
     assert _attempts(conn) == 1
@@ -65,8 +65,9 @@ def test_honeypot_hit_rejects_valid_credentials_and_locks_ip(client, conn):
 
 
 def test_empty_or_missing_honeypot_leaves_login_unchanged(client, conn):
-    assert client.post("/login", json={"username": "alice", "password": PASSWORD, "website": ""}).status_code == 200
-    assert client.post("/login", json={"username": "alice", "password": PASSWORD}).status_code == 200
+    response = client.post("/login", json=_support.login_payload("alice", PASSWORD, contact_reference=""))
+    assert response.status_code == 200
+    assert client.post("/login", json=_support.login_payload("alice", PASSWORD)).status_code == 200
     assert _attempts(conn) == 0
 
 
@@ -74,37 +75,63 @@ def test_empty_or_missing_honeypot_leaves_login_unchanged(client, conn):
 def test_honeypot_hit_from_private_ip_is_logged_but_never_locks(client, conn, monkeypatch, caplog, ip):
     monkeypatch.setattr(users, "_get_client_ip", lambda _request: ip)
     with caplog.at_level("WARNING", logger=users.__name__):
-        resp = client.post("/login", json={"username": "alice", "password": PASSWORD, "website": "x"})
+        resp = client.post("/login", json=_support.login_payload("alice", PASSWORD, contact_reference="x"))
     assert resp.status_code == 401
     assert _attempts(conn) == 0
     assert any(r.levelname == "WARNING" and "LOGIN_HONEYPOT" in r.getMessage() for r in caplog.records)
-    assert client.post("/login", json={"username": "alice", "password": PASSWORD}).status_code == 200
+    assert client.post("/login", json=_support.login_payload("alice", PASSWORD)).status_code == 200
 
 
 @pytest.mark.parametrize("ip", ["172.32.0.1", "172.15.0.1", "8.8.8.8", "not-an-ip"])
 def test_honeypot_hit_from_public_ip_locks_with_exponential_backoff(client, conn, monkeypatch, caplog, ip):
     monkeypatch.setattr(users, "_get_client_ip", lambda _request: ip)
     with caplog.at_level("WARNING", logger=users.__name__):
-        first = client.post("/login", json={"username": "alice", "password": PASSWORD, "website": "x"})
+        first = client.post("/login", json=_support.login_payload("alice", PASSWORD, contact_reference="x"))
     assert first.status_code == 401
     assert first.headers["Retry-After"] == "2"
     assert any(r.levelname == "WARNING" and "LOGIN_HONEYPOT" in r.getMessage() for r in caplog.records)
     # Simulate the lockout expiring, then a second hit doubles the lockout.
     conn.execute("UPDATE login_attempts SET locked_until = NULL")
     conn.commit()
-    second = client.post("/login", json={"username": "alice", "password": PASSWORD, "website": "x"})
+    second = client.post("/login", json=_support.login_payload("alice", PASSWORD, contact_reference="x"))
     assert second.headers["Retry-After"] == "4"
 
 
 def test_login_template_hides_honeypot_from_humans_and_assistive_tech():
     html = (ROOT / "app/templates/login.html").read_text(encoding="utf-8")
-    assert 'aria-hidden="true">\n\t\t\t\t\t<label for="website"' in html
-    assert 'name="website" tabindex="-1" autocomplete="off"' in html
-    assert "'website'" in (ROOT / "app/static/js/login.js").read_text(encoding="utf-8")
+    assert 'aria-hidden="true">\n\t\t\t\t\t<label for="contact-reference"' in html
+    assert 'name="contact_reference" tabindex="-1" autocomplete="off"' in html
+    assert "'contact-reference'" in (ROOT / "app/static/js/login.js").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("proof", ["", "not-a-signed-proof", "v1.0." + "0" * 64])
+def test_missing_or_forged_proof_rejects_before_credential_lookup(client, monkeypatch, proof):
+    def lookup(*_args):
+        pytest.fail("Rejected form proof must not reach credential lookup")
+
+    monkeypatch.setattr(sqlite_db, "get_user_by_username", lookup)
+    response = client.post("/login", json={"username": "alice", "password": PASSWORD, "form_proof": proof})
+    assert response.status_code == 401
+
+
+def test_expired_proof_rejects_before_credentials(client):
+    from gillbates_auth_toolkit import issue_honeypot_challenge
+
+    proof = issue_honeypot_challenge(crypto.derive_domain_keys(b"justup-login-form-proof")[0], "login", now=1).token
+    response = client.post("/login", json={"username": "alice", "password": PASSWORD, "form_proof": proof})
+    assert response.status_code == 401
+
+
+def test_challenge_is_uncached_and_accepts_immediate_submission(client):
+    response = client.get("/login/challenge")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    response = client.post("/login", json={"username": "alice", "password": PASSWORD, **response.json()})
+    assert response.status_code == 200
 
 
 def _login_ok(client):
-    return client.post("/login", json={"username": "alice", "password": PASSWORD})
+    return client.post("/login", json=_support.login_payload("alice", PASSWORD))
 
 
 def test_new_token_lifetime_follows_session_max_days_setting(client, conn):
@@ -312,9 +339,9 @@ def test_failed_login_records_once_and_doubles_retry_after(client, conn, caplog,
         conn.execute("UPDATE users SET is_active = 0 WHERE username = 'alice'")
         conn.commit()
     body = {
-        "user_not_found": {"username": "nobody", "password": PASSWORD},
-        "user_inactive": {"username": "alice", "password": PASSWORD},
-        "wrong_password": {"username": "alice", "password": "wrong-Password-9"},
+        "user_not_found": _support.login_payload("nobody", PASSWORD),
+        "user_inactive": _support.login_payload("alice", PASSWORD),
+        "wrong_password": _support.login_payload("alice", "wrong-Password-9"),
     }[reason]
     with caplog.at_level("INFO", logger=users.__name__):
         first = client.post("/login", json=body)
@@ -331,7 +358,7 @@ def test_failed_login_records_once_and_doubles_retry_after(client, conn, caplog,
 
 
 def test_failed_login_lockout_is_capped_at_one_hour(client, conn):
-    body = {"username": "nobody", "password": PASSWORD}
+    body = _support.login_payload("nobody", PASSWORD)
     assert client.post("/login", json=body).status_code == 401
     conn.execute("UPDATE login_attempts SET failed_count = 40, locked_until = NULL")
     conn.commit()

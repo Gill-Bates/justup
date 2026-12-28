@@ -28,7 +28,7 @@ from app.db import sqlite as sqlite_db
 from app.models.users import RequiredPasswordChangeRequest, hash_password, hash_token, new_token, verify_password
 from app.utils import bootstrap, bootstrap_credentials, crypto
 from app.utils.backup import BACKUP_DIRECTORIES
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 
 _STUB_HASH = "stub-hash"  # not a credential; never verified
 _OTHER_PASSWORD = "Another-pass-9"  # noqa: S105 - throwaway test value
@@ -255,12 +255,12 @@ def test_login_response_carries_must_change_flag(monkeypatch):
         client.get("/ui/login")
         csrf = client.cookies.get("csrf_token")
         headers = {"Origin": "http://testserver", "X-CSRF-Token": csrf}
-        pending = client.post("/login", json={"username": "pending", "password": "Temp-pass-1"}, headers=headers)
+        pending = client.post("/login", json=_support.login_payload("pending", "Temp-pass-1"), headers=headers)
         assert pending.status_code == 200
         assert pending.json()["must_change_password"] is True
         regular = client.post(
             "/login",
-            json={"username": "regular", "password": "Reg-pass-123"},
+            json=_support.login_payload("regular", "Reg-pass-123"),
             headers={"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("csrf_token")},
         )
         assert regular.status_code == 200

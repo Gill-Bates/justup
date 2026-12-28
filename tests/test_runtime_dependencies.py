@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Runtime dependencies resolve from pyproject.toml; SSLyze stays a verified local wheel."""
+"""Runtime dependencies resolve from pyproject.toml; official SSLyze artifacts stay verified."""
 
 from __future__ import annotations
 
@@ -37,6 +37,11 @@ SSLYZE_BUILD_SCRIPT = ROOT / "docker" / "vendor" / "sslyze" / "build-wheel.sh"
 
 
 def _load_tool(filename: str):
+    if "pipeline_common" not in sys.modules:
+        common_spec = importlib.util.spec_from_file_location("pipeline_common", ROOT / "tools" / "pipeline_common.py")
+        common = importlib.util.module_from_spec(common_spec)
+        sys.modules[common_spec.name] = common
+        common_spec.loader.exec_module(common)
     spec = importlib.util.spec_from_file_location(
         filename.replace("-", "_").removesuffix(".py"), ROOT / "tools" / filename
     )
@@ -144,16 +149,90 @@ def test_vulnerability_ignore_entries_are_documented_and_expire():
         assert i > 0 and lines[i - 1].lstrip().startswith("#"), f"{line}: missing justification comment"
 
 
-# --- vendored SSLyze wheel ----------------------------------------------------------------
+# --- official SSLyze and retained rebuild tooling ------------------------------------------
 
 
-def test_sslyze_pin_matches_wheel_version_in_manifest_and_provenance():
-    wheel = _sslyze_wheel()
-    name, version, _, tags = parse_wheel_filename(wheel.name)
-    assert name == "sslyze" and version.local and version.local.startswith("justup.")
+def test_sslyze_pin_matches_official_wheel_version_in_manifest():
+    tool = _load_tool("verify-sslyze-wheel.py")
+    name, version, _, tags = parse_wheel_filename(tool.FILENAME)
+    assert name == "sslyze" and str(version) == "7.0.1" and not version.local
     assert next(d for d in _direct_dependencies() if d.name == "sslyze").specifier == f"=={version}"
-    assert _provenance()["version"] == str(version)
     assert {str(t) for t in tags} == {"py3-none-any"}, "a platform-specific wheel needs per-arch handling"
+
+
+def _official_wheel_fixture(tmp_path: Path, *, version: str = "7.0.1", crypto: str = "cryptography<52,>=43"):
+    tool = _load_tool("verify-sslyze-wheel.py")
+    wheel = tmp_path / tool.FILENAME
+    prefix = "sslyze-7.0.1.dist-info/"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr(
+            prefix + "METADATA",
+            f"Metadata-Version: 2.4\nName: sslyze\nVersion: {version}\n"
+            f"License-File: LICENSE.txt\nRequires-Dist: {crypto}\n",
+        )
+        archive.writestr(prefix + "WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        archive.writestr(prefix + "RECORD", "")
+    manifest = tmp_path / "pyproject.toml"
+    manifest.write_text('[project]\ndependencies = ["sslyze==7.0.1"]\n', encoding="utf-8")
+    return tool, wheel, manifest
+
+
+def test_official_wheel_checks_manifest_hash_and_metadata(tmp_path, monkeypatch):
+    tool, wheel, manifest = _official_wheel_fixture(tmp_path)
+    monkeypatch.setattr(tool, "SHA256", _sha256(wheel))
+    tool.verify(wheel, manifest)
+    manifest.write_text('[project]\ndependencies = ["sslyze==6.3.1+justup.1"]\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="manifest pin"):
+        tool.verify(wheel, manifest)
+
+
+@pytest.mark.parametrize("failure", ["hash", "missing", "version", "crypto", "symlink"])
+def test_official_wheel_rejects_invalid_artifacts(tmp_path, monkeypatch, failure):
+    tool, wheel, manifest = _official_wheel_fixture(
+        tmp_path,
+        version="6.3.1" if failure == "version" else "7.0.1",
+        crypto="cryptography<47,>=43" if failure == "crypto" else "cryptography<52,>=43",
+    )
+    monkeypatch.setattr(tool, "SHA256", _sha256(wheel))
+    if failure == "hash":
+        wheel.write_bytes(wheel.read_bytes() + b"\0")
+    elif failure == "missing":
+        wheel.unlink()
+    elif failure == "symlink":
+        other = tmp_path / "other.whl"
+        wheel.rename(other)
+        wheel.symlink_to(other)
+    with pytest.raises(ValueError, match=r"SHA-256|regular wheel|metadata|cryptography"):
+        tool.verify(wheel, manifest)
+
+
+def test_official_wheel_fetch_is_pinned_and_fails_closed(tmp_path, monkeypatch):
+    tool, wheel, manifest = _official_wheel_fixture(tmp_path)
+    data = wheel.read_bytes()
+    wheel.unlink()
+    monkeypatch.setattr(tool, "SHA256", hashlib.sha256(data).hexdigest())
+    calls = []
+
+    def download(command, **kwargs):
+        assert kwargs["check"] is False
+        calls.append(command)
+        wheel.write_bytes(data)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(tool.subprocess, "run", download)
+    assert tool.fetch(tmp_path, manifest) == wheel
+    assert len(calls) == 1
+    assert "--only-binary=:all:" in calls[0] and "--no-deps" in calls[0]
+    assert calls[0][-1] == f"{tool.WHEEL_URL}#sha256={tool.SHA256}"
+    with pytest.raises(ValueError, match="existing wheel"):
+        tool.fetch(tmp_path, manifest)
+    wheel.unlink()
+    monkeypatch.setattr(
+        tool.subprocess, "run", lambda *args, **_kwargs: subprocess.CompletedProcess(args[0], 1, "", "fail")
+    )
+    with pytest.raises(ValueError, match="download failed"):
+        tool.fetch(tmp_path, manifest)
+    assert not wheel.exists()
 
 
 def test_wheel_hash_equals_provenance():
@@ -322,11 +401,11 @@ def test_build_wheel_hardening_contract_is_enforced_in_ci_tests():
 # --- installers: Dockerfile and CI ----------------------------------------------------------
 
 
-def test_dockerfile_resolves_manifest_wheels_and_checks_vendored_provenance():
+def test_dockerfile_resolves_manifest_wheels_and_checks_official_sslyze():
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY pyproject.toml /build/pyproject.toml" in text
     assert "COPY tools/pyproject-deps.py /build/tools/pyproject-deps.py" in text
-    assert "COPY docker/vendor/PROVENANCE.json /tmp/PROVENANCE.json" in text
+    assert "docker/vendor" not in _dockerfile_stage(text, "deps-builder")
     assert "docker/requirements.lock" not in text
     stage = _dockerfile_stage(text, "deps-builder")
     export = stage.index("python /build/tools/pyproject-deps.py")
@@ -334,10 +413,16 @@ def test_dockerfile_resolves_manifest_wheels_and_checks_vendored_provenance():
     assert start >= 0, "runtime manifest export must be part of a Docker RUN step"
     end = stage.index("pip check", export) + len("pip check")
     command = stage[start:end].replace("\\\n", " ")
-    for flag in ("--only-binary=:all:", "--find-links /tmp/wheels", "-r /tmp/requirements-runtime.txt"):
+    mount = re.search(r"--mount=type=bind,from=wheels,target=(\S+)", command)
+    assert mount, "dependency artifacts must come from the named wheels context"
+    wheel_path = str(Path(mount.group(1)) / _load_tool("verify-sslyze-wheel.py").FILENAME)
+    for flag in ("--only-binary=:all:", wheel_path, "-r /tmp/requirements-runtime.txt"):
         assert flag in command, f"Dockerfile install step lacks {flag}"
     assert "--require-hashes" not in command, "runtime versions resolve from the manifest at build time"
-    assert "COPY docker/vendor/wheels/ /tmp/wheels/" in text
+    assert _load_tool("verify-sslyze-wheel.py").SHA256 in stage
+    assert "metadata.get_all('Version') != ['7.0.1']" in stage
+    assert "crypto != ['cryptography<52,>=43']" in stage
+    assert "--mount=type=bind,from=wheels,target=/tmp/libs-wheels" in stage
     assert not re.search(r"pip install[^\n]*(--upgrade|setuptools|wheel)", text), (
         "no unpinned build tooling at install time"
     )
@@ -354,7 +439,8 @@ def test_release_build_date_refreshes_floating_runtime_dependencies():
     assert "ARG BUILD_DATE=local" in stage
     assert 'test -n "$BUILD_DATE"' in stage
     release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
-    build_step = release.split("- name: Build image for smoke tests", 1)[1].split("- name: Log out of Docker Hub", 1)[0]
+    build_step = release.split("- name: Build image for smoke tests", 1)[1]
+    build_step = build_step.split("- name: Confirm built image identity", 1)[0]
     assert "BUILD_DATE: ${{ needs.meta.outputs.build_date }}" in build_step
     assert '--build-arg "BUILD_DATE=$BUILD_DATE"' in build_step
 
@@ -395,12 +481,16 @@ def test_libsignal_build_stage_is_isolated_with_a_pinned_rust_image():
 def test_ci_resolves_runtime_manifest_and_checks_all_wheels():
     text = CI_WORKFLOW.read_text(encoding="utf-8")
     assert "docker/requirements.lock" not in text
-    assert "verify_wheel_provenance" in text
+    assert "verify_wheel_provenance" not in text
     assert 'python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"' in text
     assert "grep -v ' @ git+'" in text, "the wheel-only step must exclude the git-pinned shared packages"
     assert "pip install --only-binary=:all:" in text
     assert "pip check" in text
-    assert '--find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-runtime.txt"' in text
+    assert "--find-links docker/vendor/wheels" not in text
+    assert text.count('python tools/verify-sslyze-wheel.py fetch "$WHEELS_DIR"') == 1
+    assert text.count('python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"') == 3
+    assert text.count('"$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"') == 4
+    assert "name: sslyze-wheel" in text and "needs: [workflows, manifest, container, frontend, source-scan]" in text
     assert "pip install --require-hashes" not in text
     assert 'pip download --quiet --dest "$RUNNER_TEMP/wheels-${arch}"' in text
     assert "--no-deps --require-hashes" not in text

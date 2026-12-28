@@ -2,7 +2,7 @@
 # justUp! - Lightweight Uptime Monitor
 #
 # Python dependencies resolve from pyproject.toml at build time, using wheels only.
-# The vendored SSLyze wheel is verified against its provenance; the release passes PYTHON_BASE as a
+# The official SSLyze wheel is hash-verified from the CI artifact; the release passes PYTHON_BASE as a
 # digest so both architectures share one base.
 ARG PYTHON_BASE=python:3.14-slim
 # Java LTS line of the signal-cli runtime; the newest patch of it is taken at build time.
@@ -27,31 +27,46 @@ WORKDIR /build
 # layer on each run; local builds can pass a fresh value to do the same.
 #
 # Wheel-only on purpose: --only-binary=:all: means nothing is compiled and no build
-# backend (setuptools/wheel/isolated build env) is ever downloaded or run, so the
-# stage needs no compiler or -dev packages. sslyze is not taken from PyPI or a source
-# archive but from the vendored, SHA-256-pinned justUp wheel (docker/vendor/wheels/,
-# provenance in docker/vendor/PROVENANCE.json); --find-links points pip at it.
-# A missing wheel, a wrong hash or a wrong platform fails the build.
+# backend (setuptools/wheel/isolated build env) is ever downloaded or run.
+# SSLyze arrives in the CI wheel artifact; verify its official PyPI digest before pip uses it.
 # The gillbates-* wheels are not built here: ci.yml job `wheels` builds them once per run and
 # architecture, the tests install them, and they arrive as the named build context `wheels`.
 # pip is the one shipped in the digest-pinned base image and is not upgraded here.
 COPY pyproject.toml /build/pyproject.toml
 COPY tools/pyproject-deps.py /build/tools/pyproject-deps.py
-COPY docker/vendor/wheels/ /tmp/wheels/
-COPY docker/vendor/PROVENANCE.json /tmp/PROVENANCE.json
 RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
     test -n "$BUILD_DATE" \
  && python /build/tools/pyproject-deps.py > /tmp/requirements-all.txt \
  && grep -v ' @ git+' /tmp/requirements-all.txt > /tmp/requirements-runtime.txt \
  && grep ' @ git+' /tmp/requirements-all.txt > /tmp/requirements-shared.txt \
- && python -c 'import hashlib,json,pathlib; p=json.load(open("/tmp/PROVENANCE.json")); w=pathlib.Path("/tmp/wheels")/pathlib.Path(p["wheel"]).name; assert w.is_file() and w.name=="sslyze-{}-{}.whl".format(p["version"],p["tags"]); assert w.stat().st_size==p["size_bytes"] and hashlib.sha256(w.read_bytes()).hexdigest()==p["sha256"]' \
+ && python - <<'PY' \
  && pip install --no-cache-dir --root-user-action=ignore --only-binary=:all: \
-        --find-links /tmp/wheels -r /tmp/requirements-runtime.txt \
+        /tmp/libs-wheels/sslyze-7.0.1-py3-none-any.whl -r /tmp/requirements-runtime.txt \
  && test "$(find /tmp/libs-wheels -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < /tmp/requirements-shared.txt)" \
  && pip install --no-cache-dir --root-user-action=ignore \
         /tmp/libs-wheels/gillbates_*.whl \
  && pip check \
- && rm -rf /tmp/requirements-all.txt /tmp/requirements-runtime.txt /tmp/requirements-shared.txt /tmp/PROVENANCE.json /tmp/wheels
+ && rm -rf /tmp/requirements-all.txt /tmp/requirements-runtime.txt /tmp/requirements-shared.txt
+import hashlib, pathlib, tomllib, zipfile
+from email.parser import BytesParser
+
+wheel = pathlib.Path('/tmp/libs-wheels/sslyze-7.0.1-py3-none-any.whl')
+dependencies = tomllib.loads(pathlib.Path('/build/pyproject.toml').read_text())['project']['dependencies']
+if [dep for dep in dependencies if dep.lower().startswith('sslyze')] != ['sslyze==7.0.1']:
+    raise SystemExit('SSLyze manifest pin must be sslyze==7.0.1')
+if wheel.is_symlink() or not wheel.is_file():
+    raise SystemExit('Missing official SSLyze wheel in the CI artifact')
+with wheel.open('rb') as stream:
+    if hashlib.file_digest(stream, 'sha256').hexdigest() != 'f1834d4d042c87746adaa350884c1fc4ce76ff1541c9c19f0b475ebef80ed0e4':
+        raise SystemExit('SSLyze wheel SHA-256 mismatch')
+with zipfile.ZipFile(wheel) as archive:
+    metadata = BytesParser().parsebytes(archive.read('sslyze-7.0.1.dist-info/METADATA'))
+    if metadata.get_all('Name') != ['sslyze'] or metadata.get_all('Version') != ['7.0.1']:
+        raise SystemExit('SSLyze wheel metadata mismatch')
+    crypto = [dep for dep in metadata.get_all('Requires-Dist', []) if dep.startswith('cryptography')]
+    if crypto != ['cryptography<52,>=43']:
+        raise SystemExit('SSLyze wheel cryptography range mismatch')
+PY
 # ──────────────────────────────────────────────────────────────
 # Stage 1b: Clean Python deps for runtime copy (strip build-only tools)
 # ──────────────────────────────────────────────────────────────

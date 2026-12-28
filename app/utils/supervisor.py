@@ -32,38 +32,45 @@ class ServiceSupervisor(Watchdog):
     def __init__(self, policy: SupervisionPolicy | None = None, **kwargs: Any) -> None:
         policy = policy or SupervisionPolicy()
         self._pause_poll = policy.pause_poll
-        super().__init__(policy, paused=maintenance.is_active, **kwargs)
+        self._maintenance_interruptions: set[str] = set()
+        self._shutdown_requested = False
+        super().__init__(policy, paused=self._maintenance_paused, **kwargs)
+
+    def _maintenance_paused(self) -> bool:
+        return bool(self._maintenance_interruptions) or maintenance.is_active()
+
+    def begin_shutdown(self) -> None:
+        self._shutdown_requested = True
+        super().begin_shutdown()
+
+    async def stop(self, timeout: float = 5.0, cancel_timeout: float = 5.0) -> None:
+        self.begin_shutdown()
+        await super().stop(timeout=timeout, cancel_timeout=cancel_timeout)
 
     def add(self, spec: ServiceSpec) -> None:
         async def run() -> None:
-            while True:
-                try:
-                    await spec.run()
-                    return
-                except maintenance.MaintenanceActiveError:
-                    await self._wait_for_maintenance()
+            if self._shutdown_requested:
+                return
+            try:
+                await spec.run()
+            except maintenance.MaintenanceActiveError:
+                self._maintenance_interruptions.add(spec.name)
+                self._release_maintenance_interruption(spec.name)
+                raise
 
         super().add(replace(spec, run=run))
 
-    async def _wait_for_maintenance(self) -> None:
-        await asyncio.sleep(self._pause_poll)
-        resumed = asyncio.Event()
+    def _release_maintenance_interruption(self, name: str) -> None:
         loop = asyncio.get_running_loop()
-        timer = None
 
         def check_pause() -> None:
-            nonlocal timer
-            if maintenance.is_active():
-                timer = loop.call_later(self._pause_poll, check_pause)
-            else:
-                resumed.set()
+            state = super(ServiceSupervisor, self).snapshot()[name].state
+            if self._shutdown_requested or (not maintenance.is_active() and state is ServiceState.PAUSED):
+                self._maintenance_interruptions.discard(name)
+                return
+            loop.call_later(self._pause_poll, check_pause)
 
-        check_pause()
-        try:
-            await resumed.wait()
-        finally:
-            if timer is not None:
-                timer.cancel()
+        loop.call_later(self._pause_poll, check_pause)
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         return {name: status.as_dict() for name, status in super().snapshot().items()}

@@ -75,6 +75,7 @@ _BOOTSTRAP_GATE_ALLOWED_EXACT_PATHS = frozenset(
         "/ui/login",
         "/ui/change-password",
         "/login",
+        "/login/challenge",
         "/logout",
         "/me/complete-required-change",
     }

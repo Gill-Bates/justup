@@ -122,13 +122,18 @@
 
 
 			try {
+				const challenge = await fetch('/login/challenge', { cache: 'no-store' });
+				if (!challenge.ok) throw new Error('Sign-in is unavailable right now. Please try again later.');
+				const proof = await challenge.json();
+				if (typeof proof.form_proof !== 'string' || !proof.form_proof) throw new Error('Login failed — unexpected server response');
 				const resp = await fetch('/login', withCsrf({
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
 						username: usernameInput.value,
 						password: passwordInput.value,
-						website: (document.getElementById('website') || {}).value || ''
+						contact_reference: (document.getElementById('contact-reference') || {}).value || '',
+						form_proof: proof.form_proof
 					})
 				}));
 

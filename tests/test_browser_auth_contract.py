@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from app.db import sqlite as sqlite_db
 from app.models.users import hash_token, new_token
 from app.utils import crypto
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 
 # One representative write per browser route class (JS apiFetch, HTMX, form-less JSON, admin action).
 WRITES = [
@@ -138,7 +138,7 @@ def test_login_requires_csrf_but_not_a_session(env):
     app, _ = env
     client = TestClient(app, base_url="http://testserver")
     client.get("/ui/login")
-    body = {"username": "boss", "password": "wrong"}
+    body = _support.login_payload("boss", "wrong")
     assert client.post("/login", json=body, headers={"Origin": "http://testserver"}).status_code == 403
     headers = {"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("csrf_token")}
     assert client.post("/login", json=body, headers=headers).status_code == 401

@@ -90,6 +90,11 @@ jobs:
             --output "type=local,dest=$WHEELS_DIR" \
             -f .github/docker/Dockerfile.wheels \
             .
+      - name: Download verified official SSLyze wheel
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: sslyze-wheel
+          path: ${{ runner.temp }}/wheels
       - name: Upload wheels
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -125,18 +130,10 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       # The tests import app/, so install the current compatible runtime wheels
-      # from pyproject.toml, including the verified local SSLyze wheel.
+      # from pyproject.toml, including the verified official SSLyze wheel.
       #
       # The project itself is not installed; pytest imports app/ from the
       # checkout root, so these gates exercise the checked-out source.
-      - name: Vendored SSLyze wheel preflight
-        run: |
-          set -euo pipefail
-          wheel="$(python -c 'import json; print(json.load(open("docker/vendor/PROVENANCE.json"))["wheel"])')"
-          git ls-files --error-unmatch -- "$wheel"
-          bash -c 'source "$1"; verify_wheel_provenance "$2" "$3" "$4" "$5"' \
-            bash docker/vendor/sslyze/build-wheel.sh "$wheel" pyproject.toml \
-            docker/vendor/PROVENANCE.json python
       - name: Download wheels
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -150,8 +147,9 @@ jobs:
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
+          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"
           pip install --only-binary=:all: \
-            --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-runtime.txt"
+            "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
           pip install "$WHEELS_DIR"/gillbates_*.whl
@@ -173,19 +171,21 @@ jobs:
       # The loop values are wheel platform tags (x86_64, aarch64), not the build-matrix
       # names in docker-build.yml (amd64, arm64); a deliberate second list, see workflows/AGENTS.md.
       - name: Runtime wheels exist for amd64 and arm64
+        env:
+          WHEELS_DIR: ${{ runner.temp }}/wheels
         run: |
           set -euo pipefail
           for arch in x86_64 aarch64; do
             pip download --quiet --dest "$RUNNER_TEMP/wheels-${arch}" \
-              --only-binary=:all: --find-links docker/vendor/wheels \
+              --only-binary=:all: \
               --python-version 3.14 --implementation cp --abi cp314 --abi abi3 --abi none \
               --platform "manylinux_2_28_${arch}" --platform "manylinux_2_17_${arch}" \
               --platform "manylinux2014_${arch}" --platform any \
-              -r "$RUNNER_TEMP/requirements-runtime.txt"
+              "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
             echo "${arch}: $(find "$RUNNER_TEMP/wheels-${arch}" -name '*.whl' | wc -l) wheels"
           done
 
-      # Manifest, vendored wheel and runtime installer contracts are tested here.
+      # Manifest, official wheel and runtime installer contracts are tested here.
       - name: Runtime dependency contract
         run: pytest tests/test_runtime_dependencies.py -q
 
@@ -262,6 +262,23 @@ jobs:
         run: |
           docker build --check --target runtime -f docker/Dockerfile .
           docker build --check --target export -f .github/docker/Dockerfile.wheels .
+
+      # The platform-independent wheel is fetched once; both native wheel artifacts reuse it.
+      - name: Set up Python for the official wheel
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+      - name: Fetch and verify official SSLyze wheel
+        env:
+          WHEELS_DIR: ${{ runner.temp }}/sslyze-wheel
+        run: python tools/verify-sslyze-wheel.py fetch "$WHEELS_DIR"
+      - name: Upload verified official SSLyze wheel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sslyze-wheel
+          path: ${{ runner.temp }}/sslyze-wheel/
+          retention-days: 1
+          if-no-files-found: error
 
   frontend:
     name: ESLint + Stylelint + node:test
@@ -367,8 +384,9 @@ jobs:
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
+          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"
           pip install --only-binary=:all: \
-            --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-runtime.txt"
+            "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
           pip install "$WHEELS_DIR"/gillbates_*.whl
@@ -594,8 +612,9 @@ jobs:
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
+          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"
           pip install --only-binary=:all: \
-            --find-links docker/vendor/wheels -r "$RUNNER_TEMP/requirements-runtime.txt"
+            "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
           pip install "$WHEELS_DIR"/gillbates_*.whl

@@ -605,6 +605,14 @@ wheels = [
 ]
 
 [[package]]
+name = "gillbates-auth-toolkit"
+version = "0.3.4"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fauth-toolkit&rev=gillbates-auth-toolkit-v0.3.4#fb2baa4d37de5d904748e3b41c7ef72099790c0b" }
+dependencies = [
+    { name = "gillbates-sqlite-toolkit" },
+]
+
+[[package]]
 name = "gillbates-country-flags"
 version = "0.6.3"
 source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fcountry-flags&rev=gillbates-country-flags-v0.6.3#6776f782dd4a2b26e70e8c21689f375593ece884" }
@@ -764,6 +772,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "gillbates-geoip" },
     { name = "gillbates-country-flags" },
+    { name = "gillbates-auth-toolkit" },
     { name = "gillbates-github-release-checker" },
     { name = "gillbates-logging" },
     { name = "gillbates-public-ip" },
@@ -807,6 +816,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.162.3" },
     { name = "gillbates-geoip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fgeoip&rev=gillbates-geoip-v0.17.0" },
     { name = "gillbates-country-flags", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fcountry-flags&rev=gillbates-country-flags-v0.6.3" },
+    { name = "gillbates-auth-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fauth-toolkit&rev=gillbates-auth-toolkit-v0.3.4" },
     { name = "gillbates-github-release-checker", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fgithub-release-checker&rev=gillbates-github-release-checker-v0.3.5" },
     { name = "gillbates-logging", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Flogging&rev=gillbates-logging-v0.17.5" },
     { name = "gillbates-public-ip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fpublic-ip&rev=gillbates-public-ip-v0.14.2" },

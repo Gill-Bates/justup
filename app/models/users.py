@@ -131,7 +131,8 @@ class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
     # Honeypot: hidden in the login form; humans never fill it (see api/users.py).
-    website: str = Field(default="", max_length=1024, repr=False)
+    contact_reference: str = Field(default="", max_length=1024, repr=False)
+    form_proof: str = Field(default="", max_length=128, repr=False)
 
     @field_validator("username")
     @classmethod

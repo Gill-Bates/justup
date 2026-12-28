@@ -19,6 +19,7 @@ from typing import NoReturn
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from gillbates_auth_toolkit import HoneypotOutcome, issue_honeypot_challenge, verify_honeypot
 from pydantic import BaseModel, ConfigDict
 
 from ..db import notifications
@@ -41,8 +42,9 @@ from ..models.users import (
 )
 from ..utils.auth_helpers import is_password_change_pending
 from ..utils.client_ip import normalize_ip_bucket, request_is_https, resolve_trusted_client_ip
+from ..utils.crypto import derive_domain_keys
 from ..utils.deps import get_conn
-from ..utils.rate_limit import rate_limit_auth
+from ..utils.rate_limit import rate_limit, rate_limit_auth
 from .auth import get_current_user, require_admin
 from .recipients import _normalize_phone_or_400
 
@@ -159,6 +161,16 @@ def _record_login_failure(conn, client_ip: str) -> tuple[int, int]:
     return failed_count, sqlite_db.login_lock_seconds(failed_count)
 
 
+def _login_proof_key() -> bytes:
+    return derive_domain_keys(b"justup-login-form-proof")[0]
+
+
+@router.get("/login/challenge", dependencies=[Depends(rate_limit("60/minute"))])
+def login_challenge():
+    challenge = issue_honeypot_challenge(_login_proof_key(), "login")
+    return JSONResponse(content={"form_proof": challenge.token}, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit_auth())])
 def login(request: Request, payload: LoginRequest, conn=Depends(get_conn)):
     """Authenticate a user and return a bearer token."""
@@ -174,7 +186,15 @@ def login(request: Request, payload: LoginRequest, conn=Depends(get_conn)):
             headers={"Retry-After": str(seconds_remaining)},
         )
 
-    if payload.website.strip():
+    outcome = verify_honeypot(
+        _login_proof_key(),
+        "login",
+        token=payload.form_proof,
+        honeypot=payload.contact_reference,
+        min_age_seconds=0,
+    )
+    # Password-manager submission can be immediate; the signed proof still expires and is purpose-bound.
+    if outcome is not HoneypotOutcome.OK:
         # Bot filled the hidden field: answer like a bad login and never check the credentials.
         if _is_rfc1918(client_ip):
             # Private networks are never banned (shared NAT/office egress); the hit is still logged.

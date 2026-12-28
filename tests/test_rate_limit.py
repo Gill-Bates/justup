@@ -51,6 +51,7 @@ from app.utils.rate_limit import (
     rate_limit_user,
     reset_all,
 )
+from tests import _support
 
 PROXY = "10.0.0.2"
 PASSWORD = "Correct-horse-1"  # noqa: S105 - test fixture
@@ -507,7 +508,7 @@ def login_client(tmp_path, auth_setting):
 def test_login_rate_limit_answers_429_with_retry_after(login_client):
     client, setting = login_client
     setting["value"] = "3/minute"
-    good = {"username": "alice", "password": PASSWORD}
+    good = _support.login_payload("alice", PASSWORD)
     assert [client.post("/login", json=good).status_code for _ in range(3)] == [200, 200, 200]
     blocked = client.post("/login", json=good)
     assert blocked.status_code == 429
@@ -517,7 +518,7 @@ def test_login_rate_limit_answers_429_with_retry_after(login_client):
 
 def test_login_lockout_keeps_its_own_response_and_retry_after(login_client):
     client, _setting = login_client
-    bad = {"username": "alice", "password": "wrong-password-1"}
+    bad = _support.login_payload("alice", "wrong-password-1")
     assert client.post("/login", json=bad).status_code == 401
     locked = client.post("/login", json={"username": "alice", "password": PASSWORD})
     assert locked.status_code == 429
@@ -624,6 +625,7 @@ def test_user_limit_pairs_with_the_given_authentication_dependency():
 # --- regression table: every route keeps its limit, none is counted twice -------------------------
 
 RATE_LIMITED_ROUTES = {
+    ("GET", "/login/challenge"): ["60/minute"],
     ("POST", "/login"): ["auth"],
     ("POST", "/me/password"): ["auth"],
     ("POST", "/me/complete-required-change"): ["auth"],
@@ -708,7 +710,7 @@ def test_all_rate_limited_routes_keep_their_limit_exactly_once():
         network_scans.router,
     ):
         found |= _route_specs(router)
-    assert len(RATE_LIMITED_ROUTES) == 50
+    assert len(RATE_LIMITED_ROUTES) == 51
     assert found == {k: sorted(v) for k, v in RATE_LIMITED_ROUTES.items()}
 
 

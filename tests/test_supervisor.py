@@ -342,6 +342,39 @@ def test_maintenance_refusal_is_not_counted_as_crash():
     assert asyncio.run(scenario()) == 0
 
 
+def test_maintenance_wait_does_not_recover_or_hang_and_shutdown_prevents_resumption():
+    async def scenario():
+        policy = SupervisionPolicy(
+            jitter=0, check_interval=0.01, pause_poll=0.01, stable_after=0.02, backoff_initial=0, backoff_max=0
+        )
+        sup = ServiceSupervisor(policy)
+        alerts = []
+        sup._notifier = alerts.append
+        runs = 0
+
+        async def service():
+            nonlocal runs
+            runs += 1
+            if runs == 1:
+                raise ValueError("first crash")
+            maintenance.begin_maintenance()
+            raise maintenance.MaintenanceActiveError("pause")
+
+        sup.add(ServiceSpec("svc", service, heartbeat_timeout=0.02))
+        await _until(lambda: sup.snapshot()["svc"]["state"] == "paused")
+        # This window exceeds both stability and heartbeat thresholds while the service is paused.
+        await asyncio.sleep(0.08)
+        assert runs == 2
+        assert sup.snapshot()["svc"]["crashes_total"] == 1
+        assert all(alert.kind != "recovered" for alert in alerts)
+        sup.begin_shutdown()
+        maintenance.end_maintenance()
+        await sup.stop(timeout=0.1, cancel_timeout=0.1)
+        assert runs == 2
+
+    asyncio.run(scenario())
+
+
 def test_missing_heartbeat_cancels_and_restarts_the_service(caplog):
     caplog.set_level(logging.DEBUG, logger=LOGGER)
 

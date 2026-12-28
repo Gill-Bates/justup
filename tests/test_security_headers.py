@@ -210,7 +210,7 @@ def login_env(tmp_path):
 
 
 def _login(client, headers=None, password=PASSWORD):
-    return client.post("/login", json={"username": "alice", "password": password}, headers=headers or {})
+    return client.post("/login", json=_support.login_payload("alice", password), headers=headers or {})
 
 
 def _locked_ips(connection) -> list[str]:
