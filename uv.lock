@@ -7,6 +7,9 @@ resolution-markers = [
     "platform_python_implementation == 'PyPy'",
 ]
 
+[manifest]
+overrides = [{ name = "gillbates-sqlite-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fsqlite-toolkit&rev=gillbates-sqlite-toolkit-v0.6.5" }]
+
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -533,7 +536,7 @@ wheels = [
 
 [[package]]
 name = "fastapi"
-version = "0.170.1"
+version = "0.170.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -544,9 +547,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/35/89/33e23bac180967ee06c8e160149ca753f8850057a3b1a3b49f5bd7962ffc/fastapi-0.170.1.tar.gz", hash = "sha256:b193cbcdd04fb9ceaab462039042ac651277c4bd9d03f9ad60b909f9c56607c9", size = 582134, upload-time = "2026-12-28T18:23:03.978Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/91/a3fd65972b31254ee279dc4c1c42d58444ea38deee46c0a23fc7caf108ef/fastapi-0.170.3.tar.gz", hash = "sha256:cf1487c3dd14e500d41cf15b3ffe0f926f31a167954941ebd3f4406f2a5c22c0", size = 582865, upload-time = "2026-12-29T15:49:28.579Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/ae/d3f3187ab0729655d8a0bff579a3f7fd390689c8e1107b5d685f8e030b15/fastapi-0.170.1-py3-none-any.whl", hash = "sha256:25253ed7e676f31d5d5b3992e106407feae8b679667a54630b7fee7c476b80d0", size = 170460, upload-time = "2026-12-28T18:23:02.631Z" },
+    { url = "https://files.pythonhosted.org/packages/31/7d/52223defcf5d50a218e447a5b37088757c78f2d1baf417762e4efa39e365/fastapi-0.170.3-py3-none-any.whl", hash = "sha256:1bc7bfcd9fdc0eea8817a9e97b1eb4dddbe0fa0fd1518e6635eb38e2412655f9", size = 170545, upload-time = "2026-12-29T15:49:27.02Z" },
 ]
 
 [[package]]
@@ -613,6 +616,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "gillbates-ci-toolkit"
+version = "0.1.1"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fci-toolkit&rev=d09670e4070074b091b5705cd261a06a12eae980#d09670e4070074b091b5705cd261a06a12eae980" }
+
+[[package]]
 name = "gillbates-country-flags"
 version = "0.6.3"
 source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fcountry-flags&rev=gillbates-country-flags-v0.6.3#6776f782dd4a2b26e70e8c21689f375593ece884" }
@@ -649,6 +657,19 @@ source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirector
 name = "gillbates-sqlite-toolkit"
 version = "0.6.5"
 source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fsqlite-toolkit&rev=gillbates-sqlite-toolkit-v0.6.5#cb2bda8076524756b3b4065a58e7d9cff41c5bc5" }
+
+[[package]]
+name = "gillbates-tsdb-sqlite"
+version = "0.2.7"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.7#fb2baa4d37de5d904748e3b41c7ef72099790c0b" }
+dependencies = [
+    { name = "gillbates-sqlite-toolkit" },
+]
+
+[[package]]
+name = "gillbates-watchdog"
+version = "0.2.1"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1#cc8640e73db981ed620057ba0415639d3954c348" }
 
 [[package]]
 name = "h11"
@@ -756,24 +777,6 @@ wheels = [
 ]
 
 [[package]]
-name = "gillbates-watchdog"
-version = "0.2.1"
-source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1#cc8640e73db981ed620057ba0415639d3954c348" }
-
-[[package]]
-name = "gillbates-tsdb-sqlite"
-version = "0.2.7"
-source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.7#fb2baa4d37de5d904748e3b41c7ef72099790c0b" }
-dependencies = [
-    { name = "gillbates-sqlite-toolkit" },
-]
-
-[[package]]
-name = "gillbates-ci-toolkit"
-version = "0.1.1"
-source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fci-toolkit&rev=d09670e4070074b091b5705cd261a06a12eae980#d09670e4070074b091b5705cd261a06a12eae980" }
-
-[[package]]
 name = "justup"
 version = "1.1.0"
 source = { editable = "." }
@@ -783,9 +786,9 @@ dependencies = [
     { name = "dnspython" },
     { name = "email-validator" },
     { name = "fastapi" },
-    { name = "gillbates-geoip" },
-    { name = "gillbates-country-flags" },
     { name = "gillbates-auth-toolkit" },
+    { name = "gillbates-country-flags" },
+    { name = "gillbates-geoip" },
     { name = "gillbates-github-release-checker" },
     { name = "gillbates-logging" },
     { name = "gillbates-public-ip" },
@@ -826,41 +829,41 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=50.0.2" },
-    { name = "defusedxml", specifier = ">=0.7.1" },
-    { name = "dnspython", specifier = ">=2.9.2" },
-    { name = "email-validator", specifier = ">=2.3.0" },
-    { name = "fastapi", specifier = ">=0.162.3" },
-    { name = "gillbates-geoip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fgeoip&rev=gillbates-geoip-v0.17.0" },
-    { name = "gillbates-country-flags", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fcountry-flags&rev=gillbates-country-flags-v0.6.3" },
+    { name = "cryptography", specifier = "==51.0.1" },
+    { name = "defusedxml", specifier = "==0.7.1" },
+    { name = "dnspython", specifier = "==2.9.2" },
+    { name = "email-validator", specifier = "==2.4.0" },
+    { name = "fastapi", specifier = "==0.170.3" },
     { name = "gillbates-auth-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fauth-toolkit&rev=gillbates-auth-toolkit-v0.3.4" },
+    { name = "gillbates-ci-toolkit", marker = "extra == 'ci'", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fci-toolkit&rev=d09670e4070074b091b5705cd261a06a12eae980" },
+    { name = "gillbates-country-flags", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fcountry-flags&rev=gillbates-country-flags-v0.6.3" },
+    { name = "gillbates-geoip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fgeoip&rev=gillbates-geoip-v0.17.0" },
     { name = "gillbates-github-release-checker", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fgithub-release-checker&rev=gillbates-github-release-checker-v0.3.5" },
     { name = "gillbates-logging", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Flogging&rev=gillbates-logging-v0.17.5" },
     { name = "gillbates-public-ip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fpublic-ip&rev=gillbates-public-ip-v0.14.2" },
     { name = "gillbates-shutdown-handler", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fshutdown-handler&rev=gillbates-shutdown-handler-v0.15.3" },
     { name = "gillbates-sqlite-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fsqlite-toolkit&rev=gillbates-sqlite-toolkit-v0.6.5" },
     { name = "gillbates-tsdb-sqlite", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.7" },
-    { name = "gillbates-ci-toolkit", marker = "extra == 'ci'", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fci-toolkit&rev=d09670e4070074b091b5705cd261a06a12eae980" },
     { name = "gillbates-watchdog", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1" },
-    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "httpx", specifier = "==0.29.0" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = "==2.18.4" },
-    { name = "jinja2", specifier = ">=3.1.6" },
-    { name = "markdown", specifier = ">=3.11.3" },
-    { name = "pillow", specifier = ">=13.0.0" },
-    { name = "pydantic", specifier = ">=2.14.3" },
+    { name = "jinja2", specifier = "==3.1.6" },
+    { name = "markdown", specifier = "==3.11.5" },
+    { name = "pillow", specifier = "==13.0.0" },
+    { name = "pydantic", specifier = "==2.14.4" },
     { name = "pymdown-extensions", marker = "extra == 'docs'", specifier = "==14.1" },
     { name = "pytest", marker = "extra == 'dev'", specifier = "==9.2.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = "==1.5.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = "==7.1.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = "==3.9.0" },
-    { name = "python-multipart", specifier = ">=0.0.33" },
-    { name = "qrcode", specifier = ">=8.2" },
-    { name = "reportlab", specifier = ">=5.1.0" },
+    { name = "python-multipart", specifier = "==0.0.37" },
+    { name = "qrcode", specifier = "==8.3.1" },
+    { name = "reportlab", specifier = "==5.2.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.8" },
     { name = "sslyze", specifier = "==7.1.0" },
-    { name = "starlette", specifier = ">=1.10.0" },
-    { name = "uharfbuzz", specifier = ">=0.57.0" },
-    { name = "uvicorn", specifier = ">=0.54.0" },
+    { name = "starlette", specifier = "==1.11.2" },
+    { name = "uharfbuzz", specifier = "==0.57.0" },
+    { name = "uvicorn", specifier = "==0.58.0" },
     { name = "zensical", marker = "extra == 'docs'", specifier = "==0.1.8" },
 ]
 provides-extras = ["ci", "dev", "docs"]

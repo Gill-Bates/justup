@@ -21,23 +21,23 @@ dependencies = [
     "gillbates-sqlite-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-sqlite-toolkit-v0.6.5#subdirectory=packages/sqlite-toolkit",
     "gillbates-tsdb-sqlite @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-tsdb-sqlite-v0.2.7#subdirectory=packages/tsdb-sqlite",
     "gillbates-watchdog @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-watchdog-v0.2.1#subdirectory=packages/watchdog",
-    "cryptography>=50.0.2",
-    "defusedxml>=0.7.1",
-    "dnspython>=2.9.2",
-    "email-validator>=2.3.0",
-    "fastapi>=0.162.3",
-    "httpx>=0.28.1",
-    "jinja2>=3.1.6",
-    "markdown>=3.11.3",
-    "Pillow>=13.0.0",
-    "pydantic>=2.14.3",
-    "python-multipart>=0.0.33",
-    "qrcode>=8.2",
-    "reportlab>=5.1.0",
+    "cryptography==51.0.1",
+    "defusedxml==0.7.1",
+    "dnspython==2.9.2",
+    "email-validator==2.4.0",
+    "fastapi==0.170.3",
+    "httpx==0.29.0",
+    "jinja2==3.1.6",
+    "markdown==3.11.5",
+    "Pillow==13.0.0",
+    "pydantic==2.14.4",
+    "python-multipart==0.0.37",
+    "qrcode==8.3.1",
+    "reportlab==5.2.0",
     "sslyze==7.1.0",
-    "starlette>=1.10.0",
-    "uharfbuzz>=0.57.0",
-    "uvicorn>=0.54.0",
+    "starlette==1.11.2",
+    "uharfbuzz==0.57.0",
+    "uvicorn==0.58.0",
 ]
 
 [project.optional-dependencies]
@@ -206,3 +206,9 @@ extend-immutable-calls = [
 quote-style = "double"
 indent-style = "space"
 line-ending = "lf"
+
+[tool.uv]
+# auth-toolkit 0.3.4 and tsdb-sqlite 0.2.7 still pin sqlite-toolkit v0.6.4; keep one resolved version.
+override-dependencies = [
+    "gillbates-sqlite-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-sqlite-toolkit-v0.6.5#subdirectory=packages/sqlite-toolkit",
+]

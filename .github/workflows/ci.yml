@@ -4,7 +4,8 @@
 #
 # CI runs lightweight checks on branches/PRs and builds native wheels, full pytest and browser
 # matrices only for v* tags, docker-build.yml (workflow_call) or workflow_dispatch (run-full).
-# docs-build.yml owns site deployment.
+# Actions caching stays disabled because this workflow also runs for release tags; docs-build.yml
+# owns site deployment.
 #
 
 name: CI
@@ -66,8 +67,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: pyproject.toml
       - name: Install dev tools (pinned)
         run: |
           set -euo pipefail
@@ -175,8 +174,6 @@ jobs:
           # Matches requires-python in pyproject.toml and the python:3.14-slim
           # stages in docker/Dockerfile.
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: pyproject.toml
 
       # The tests import app/, so install the current compatible runtime wheels
       # from pyproject.toml, including the verified official SSLyze wheel.
@@ -349,7 +346,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
+          package-manager-cache: false
 
       - name: Install tooling
         run: npm ci --ignore-scripts
@@ -411,14 +408,12 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: pyproject.toml
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
+          package-manager-cache: false
 
       - name: Download wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -450,18 +445,6 @@ jobs:
 
       - name: Install frontend tools
         run: npm ci --ignore-scripts
-
-      - name: Resolve Playwright version
-        id: playwright
-        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")" >> "$GITHUB_OUTPUT"
-
-      # Only the browser downloads are cached; `playwright install --with-deps` below still installs the system
-      # packages on every run and skips browsers that are already present.
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
 
       # Last setup step of the job: its success means checkout, Python, Node, dependencies and browsers are ready.
       - name: Install Chromium, WebKit and system dependencies
@@ -639,14 +622,12 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: pyproject.toml
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
+          package-manager-cache: false
 
       - name: Download wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

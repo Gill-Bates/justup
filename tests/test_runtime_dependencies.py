@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name, parse_wheel_filename
+from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parent.parent
 WHEEL_DIR = ROOT / "docker" / "vendor" / "wheels"
@@ -97,12 +98,12 @@ def test_runtime_requirements_are_exported_from_pyproject():
     assert _runtime_requirements() == [str(dep) for dep in _direct_dependencies()]
 
 
-def test_runtime_dependencies_allow_latest_compatible_releases():
+def test_runtime_dependencies_are_exact_pins():
     for dep in _direct_dependencies():
-        if canonicalize_name(dep.name) == "sslyze":
+        if dep.url is not None:
             continue
-        assert not any(spec.operator == "==" for spec in dep.specifier), f"{dep.name} is exactly pinned"
-        assert not any(spec.operator in ("<", "<=") for spec in dep.specifier), f"{dep.name} has an upper version cap"
+        specs = list(dep.specifier)
+        assert len(specs) == 1 and specs[0].operator == "==", f"{dep.name} must be exactly pinned, got {dep}"
 
 
 # The only URL requirements: the shared gillbates-* packages, pinned by release tag in the private
@@ -139,7 +140,9 @@ def test_runtime_lock_is_removed():
 
 def test_cryptography_is_patched_release():
     requirement = next(dep for dep in _direct_dependencies() if canonicalize_name(dep.name) == "cryptography")
-    assert requirement.specifier.contains("50.0.2")
+    specs = list(requirement.specifier)
+    assert len(specs) == 1 and specs[0].operator == "==", f"cryptography must be exactly pinned, got {requirement}"
+    assert Version(specs[0].version) >= Version("50.0.2"), f"cryptography pin must be >=50.0.2, got {requirement}"
 
 
 def test_vulnerability_ignore_entries_are_documented_and_expire():
@@ -274,7 +277,11 @@ def test_wheel_metadata_license_and_cryptography_range():
     assert crypto.contains("50.0.2"), "wheel must accept the patched cryptography"
     assert not crypto.contains("51.0.0"), "upper bound must stay below the untested 51 line"
     manifest = {canonicalize_name(req.name): req for req in _direct_dependencies()}
-    assert manifest["cryptography"].specifier.contains("50.0.2")
+    specs = list(manifest["cryptography"].specifier)
+    assert len(specs) == 1 and specs[0].operator == "=="
+    pinned = Version(specs[0].version)
+    assert pinned >= Version("50.0.2"), f"cryptography pin must be >=50.0.2, got {pinned}"
+    assert Version("43") <= pinned < Version("52"), f"cryptography pin {pinned} falls outside sslyze 7.1.0 range"
 
 
 def test_wheel_contents_match_record_and_carry_no_junk():
