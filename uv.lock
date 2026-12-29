@@ -7,9 +7,6 @@ resolution-markers = [
     "platform_python_implementation == 'PyPy'",
 ]
 
-[manifest]
-overrides = [{ name = "gillbates-sqlite-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fsqlite-toolkit&rev=gillbates-sqlite-toolkit-v0.6.5" }]
-
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -609,8 +606,8 @@ wheels = [
 
 [[package]]
 name = "gillbates-auth-toolkit"
-version = "0.3.4"
-source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fauth-toolkit&rev=gillbates-auth-toolkit-v0.3.4#fb2baa4d37de5d904748e3b41c7ef72099790c0b" }
+version = "0.3.5"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fauth-toolkit&rev=gillbates-auth-toolkit-v0.3.5#7bc82353b00a3444fce45a646c2781503fd63ecc" }
 dependencies = [
     { name = "gillbates-sqlite-toolkit" },
 ]
@@ -660,8 +657,8 @@ source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirector
 
 [[package]]
 name = "gillbates-tsdb-sqlite"
-version = "0.2.7"
-source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.7#fb2baa4d37de5d904748e3b41c7ef72099790c0b" }
+version = "0.2.8"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.8#7bc82353b00a3444fce45a646c2781503fd63ecc" }
 dependencies = [
     { name = "gillbates-sqlite-toolkit" },
 ]
@@ -834,7 +831,7 @@ requires-dist = [
     { name = "dnspython", specifier = "==2.9.2" },
     { name = "email-validator", specifier = "==2.4.0" },
     { name = "fastapi", specifier = "==0.170.3" },
-    { name = "gillbates-auth-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fauth-toolkit&rev=gillbates-auth-toolkit-v0.3.4" },
+    { name = "gillbates-auth-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fauth-toolkit&rev=gillbates-auth-toolkit-v0.3.5" },
     { name = "gillbates-ci-toolkit", marker = "extra == 'ci'", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fci-toolkit&rev=gillbates-ci-toolkit-v0.1.1" },
     { name = "gillbates-country-flags", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fcountry-flags&rev=gillbates-country-flags-v0.6.3" },
     { name = "gillbates-geoip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fgeoip&rev=gillbates-geoip-v0.17.0" },
@@ -843,7 +840,7 @@ requires-dist = [
     { name = "gillbates-public-ip", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fpublic-ip&rev=gillbates-public-ip-v0.14.2" },
     { name = "gillbates-shutdown-handler", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fshutdown-handler&rev=gillbates-shutdown-handler-v0.15.3" },
     { name = "gillbates-sqlite-toolkit", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fsqlite-toolkit&rev=gillbates-sqlite-toolkit-v0.6.5" },
-    { name = "gillbates-tsdb-sqlite", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.7" },
+    { name = "gillbates-tsdb-sqlite", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.8" },
     { name = "gillbates-watchdog", git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1" },
     { name = "httpx", specifier = "==0.29.0" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = "==2.18.4" },

@@ -3,11 +3,10 @@
 <form id="general-settings-form" class="ju-settings-grid" autocomplete="off">
 			<section class="card shadow-sm settings-card">
 				<div class="card-header">
-					<h2 class="h6 mb-0">Display</h2>
+					<h2 class="h6 mb-0" id="utc-settings-heading">Use UTC instead of local Time</h2>
 				</div>
 				<div class="card-body settings-compact">
-					<fieldset class="settings-subgroup" id="utc-sub-options">
-						<legend class="form-label settings-subgroup__legend">UTC timestamps</legend>
+					<fieldset class="settings-subgroup" id="utc-sub-options" aria-labelledby="utc-settings-heading">
 						<div class="settings-field-row settings-subgroup__grid">
 							<div class="form-check form-switch ju-switch">
 								<input type="checkbox" class="form-check-input" role="switch" name="use_utc_dashboard"

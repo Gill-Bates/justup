@@ -534,16 +534,6 @@ textarea.smtp-editor-frame {
 	border: 0;
 }
 
-.settings-subgroup__legend {
-	float: none;
-	width: auto;
-	padding: 0;
-	margin-bottom: 0.5rem;
-	font-size: 1rem;
-	line-height: inherit;
-	color: inherit;
-}
-
 .settings-subgroup__grid {
 	gap: 0.5rem 1.5rem;
 }

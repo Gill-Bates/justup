@@ -20,9 +20,9 @@ saving, tests, backups and deletion have their own buttons.
 
 ## General
 
-### Display
+### Use UTC instead of local Time
 
-Each **UTC timestamps** switch toggles UTC output independently (all off by default):
+Each switch under **Use UTC instead of local Time** toggles UTC output independently (all off by default):
 
 | Switch | Output | Default |
 | --- | --- | --- |
