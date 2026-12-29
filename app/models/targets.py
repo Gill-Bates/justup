@@ -39,11 +39,7 @@ from ..utils.http_status import DEFAULT_HTTP_SUCCESS_CODES, parse_status_code_sp
 from ..utils.tcp_ports import DEFAULT_TCP_PORTS, parse_port_list
 from .network_scan import Protocol
 
-# ─── Constants ────────────────────────────────────────────────────────────────
 # DEFAULT_TCP_PORTS (port 80) lives in utils/tcp_ports.py; set 443 explicitly for HTTPS-only targets.
-
-
-# ─── Helper Functions ─────────────────────────────────────────────────────────
 
 
 def _validate_http_codes(v) -> str | None:

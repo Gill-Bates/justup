@@ -16,7 +16,6 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 
 # Create and update must accept exactly the same numbers.
 E164_PATTERN = r"^\+[1-9]\d{7,14}$"
-_E164_PATTERN = E164_PATTERN
 
 
 class RecipientFields(BaseModel):
@@ -24,7 +23,7 @@ class RecipientFields(BaseModel):
 
     name: str = Field(min_length=1, max_length=100, description="Display name for the recipient")
     phone: str | None = Field(
-        default=None, max_length=32, pattern=_E164_PATTERN, description="Phone number in E.164 format"
+        default=None, max_length=32, pattern=E164_PATTERN, description="Phone number in E.164 format"
     )
     email: EmailStr | None = Field(default=None, description="Email address")
     is_enabled: bool = Field(default=True, description="Whether alerts are sent to this recipient")

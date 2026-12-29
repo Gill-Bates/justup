@@ -422,14 +422,11 @@ class MonitorScheduler:
         # Connectivity tracking with caching
         self._connectivity_ok: bool = True
         self._connectivity_lost_at: datetime | None = None
-        self._connectivity_checked_at: datetime | None = None
         # Quality probe tracking
         self._last_quality_probe_at: datetime | None = None
         self._quality_state: QualityState = QualityState.OK
         # Alert rate-limiting: track last alert time per target (DOWN alerts only)
         self._last_alert_at: dict[int, datetime] = {}
-        # Notification dispatcher (central notification system)
-        self._notification_dispatcher: NotificationDispatcher | None = None
         # Notification spooler: process queue every 10 seconds
         # (immediate=True messages are picked up quickly, but still serialized)
         self._last_spooler_run_at: datetime | None = None
@@ -451,7 +448,6 @@ class MonitorScheduler:
         self._notification_failure_active = False
         self._quality_probe_failed = False
         self._persistence_failures: set[tuple[int, str]] = set()
-        self._failed_iterations = 0
         # Run epoch: a supervisor restart (e.g. after a hang) bumps it, so worker threads that
         # belong to the abandoned run refuse to start work and the new run waits for them.
         self._init_thread_call_state()
@@ -670,17 +666,14 @@ class MonitorScheduler:
                 continue
             except Exception as exc:  # noqa: BLE001 - loop resilience: one bad iteration must not kill the scheduler
                 _log.exception("Scheduler iteration failed; continuing")
-                self._failed_iterations += 1
                 if self.on_iteration_failed is not None:
                     self.on_iteration_failed(type(exc).__name__)
             else:
                 if not iteration_ok:
-                    self._failed_iterations += 1
                     if self.on_iteration_failed is not None:
                         self.on_iteration_failed("SchedulerIterationFailed")
                     await self._idle_sleep()
                     continue
-                self._failed_iterations = 0
                 if self.on_iteration_ok is not None:
                     self.on_iteration_ok()
             await self._idle_sleep()
