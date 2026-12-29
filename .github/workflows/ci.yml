@@ -152,7 +152,7 @@ jobs:
             "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
-          pip install "$WHEELS_DIR"/gillbates_*.whl
+          pip install --no-deps "$WHEELS_DIR"/gillbates_*.whl
           pip check
 
       # Dev tools are a separate, deliberate step: pyproject.toml pins them with
@@ -389,7 +389,7 @@ jobs:
             "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
-          pip install "$WHEELS_DIR"/gillbates_*.whl
+          pip install --no-deps "$WHEELS_DIR"/gillbates_*.whl
           pip check
 
       - name: Install dev tools
@@ -617,7 +617,7 @@ jobs:
             "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
-          pip install "$WHEELS_DIR"/gillbates_*.whl
+          pip install --no-deps "$WHEELS_DIR"/gillbates_*.whl
           pip check
 
       - name: Install frontend tools
