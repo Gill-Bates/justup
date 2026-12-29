@@ -11,7 +11,6 @@ Centralized settings cache with TTL-based invalidation.
 Reduces SQLite reads for frequently accessed settings like:
 - use_utc_dashboard
 - pdf_page_size
-- purge_enabled
 
 Usage:
     from app.utils.settings_cache import get_setting_cached, invalidate_settings_cache
@@ -36,7 +35,7 @@ import time
 from typing import Any
 
 from ..db import sqlite as sqlite_db
-from .constants import DEFAULT_PDF_EXPORT_ENABLED, DEFAULT_PDF_PAGE_SIZE, DEFAULT_PURGE_ENABLED, SettingKeys
+from .constants import DEFAULT_PDF_EXPORT_ENABLED, DEFAULT_PDF_PAGE_SIZE, SettingKeys
 
 CACHE_TTL_SECONDS = 30
 CACHE_MAX_SIZE = 64
@@ -175,11 +174,6 @@ def is_auth_disabled(conn: sqlite3.Connection) -> bool:
 def is_auth_required(conn: sqlite3.Connection) -> bool:
     """Inverse of the stored `auth_disabled` flag; a missing value means authentication is required."""
     return not is_auth_disabled(conn)
-
-
-def is_purge_enabled(conn: sqlite3.Connection) -> bool:
-    """Check if TSDB purge is enabled."""
-    return bool(get_setting_cached(conn, SettingKeys.PURGE_ENABLED, DEFAULT_PURGE_ENABLED))
 
 
 def use_utc_dashboard(conn: sqlite3.Connection) -> bool:

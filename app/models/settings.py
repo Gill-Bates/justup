@@ -36,7 +36,6 @@ class Settings(BaseModel):
     """Full settings payload returned by the settings API."""
 
     signal_enabled: bool = Field(default=False, description="Global on/off switch for Signal alerting")
-    purge_enabled: bool = True
     use_utc_dashboard: bool = False
     geoip_auto_update: bool = Field(default=True, description="Auto-update GeoLite2 database on startup")
     theme: str = Field(default="system", pattern=_THEME_PATTERN, description="UI theme")
@@ -93,7 +92,6 @@ class SettingsUpdate(BaseModel):
 
     signal_enabled: bool | None = None
     signal_api_sender_number: str | None = Field(default=None, description="Signal sender phone number (E.164 format)")
-    purge_enabled: bool | None = None
     use_utc_dashboard: bool | None = None
     geoip_auto_update: bool | None = None
     theme: str | None = Field(default=None, pattern=_THEME_PATTERN)

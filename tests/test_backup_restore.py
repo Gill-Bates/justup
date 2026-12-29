@@ -1675,7 +1675,12 @@ class TestHostileBackupContent:
         _assert_rejected(env, _archive(tmp_path / "fk.tar.bz2", dangling), "foreign_key_check")
 
     def test_malformed_foreign_key_definition_is_a_controlled_rejection(self, env, tmp_path: Path):
-        malformed = _app_db_with("CREATE TABLE malformed_reference(value TEXT REFERENCES groups(description))")
+        malformed = _app_db_with(
+            "PRAGMA writable_schema=ON",
+            "UPDATE sqlite_schema SET sql=replace(sql, 'REFERENCES groups(id)', 'REFERENCES groups(description)') "
+            "WHERE name='targets' AND type='table'",
+            "PRAGMA writable_schema=OFF",
+        )
         _assert_rejected(env, _archive(tmp_path / "fk-mismatch.tar.bz2", malformed), "table layout differs")
 
     @pytest.mark.parametrize("when", ["before", "after", "close-error"])

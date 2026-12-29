@@ -204,24 +204,20 @@ class TestSettingsCacheConvenienceHelpers:
     def test_stored_key_names_are_unchanged(self):
         assert (
             SettingKeys.AUTH_DISABLED,
-            SettingKeys.PURGE_ENABLED,
             SettingKeys.USE_UTC_DASHBOARD,
             SettingKeys.PDF_PAGE_SIZE,
-        ) == ("auth_disabled", "purge_enabled", "use_utc_dashboard", "pdf_page_size")
+        ) == ("auth_disabled", "use_utc_dashboard", "pdf_page_size")
 
     def test_missing_settings_give_the_defaults(self, conn):
         assert settings_cache.is_auth_disabled(conn) is False
-        assert settings_cache.is_purge_enabled(conn) is True
         assert settings_cache.use_utc_dashboard(conn) is False
         assert settings_cache.get_pdf_page_size(conn) == "a4"
 
     def test_stored_values_win_including_explicit_false(self, conn):
         sqlite_db.set_setting(conn, "auth_disabled", True)
-        sqlite_db.set_setting(conn, "purge_enabled", False)
         sqlite_db.set_setting(conn, "use_utc_dashboard", True)
         sqlite_db.set_setting(conn, "pdf_page_size", "LETTER")
         assert settings_cache.is_auth_disabled(conn) is True
-        assert settings_cache.is_purge_enabled(conn) is False  # an explicit False is not replaced by the default
         assert settings_cache.use_utc_dashboard(conn) is True
         assert settings_cache.get_pdf_page_size(conn) == "letter"
 
@@ -232,7 +228,6 @@ class TestSettingsCacheConvenienceHelpers:
     @pytest.mark.parametrize(
         ("key", "helper", "first", "second"),
         [
-            ("purge_enabled", settings_cache.is_purge_enabled, False, True),
             ("use_utc_dashboard", settings_cache.use_utc_dashboard, True, False),
             ("pdf_page_size", settings_cache.get_pdf_page_size, "letter", "a4"),
         ],

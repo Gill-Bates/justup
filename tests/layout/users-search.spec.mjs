@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { recipientScripts, startStaticAppServer } from './test-support.mjs';
+import { contrastRatio } from './fixtures.mjs';
 import { collectPageErrors } from './page-errors.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -83,6 +84,39 @@ async function mockUsers(page, people = PEOPLE) {
 }
 
 const names = (page) => page.locator('#users-list tbody tr:not([hidden]) strong');
+
+for (const theme of ['light', 'dark']) {
+	test(`Users search focus and required icon contrast in ${theme} @users-search-contrast`, async ({ page, baseUrl, runtimeErrors }, testInfo) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await mockUsers(page);
+		await openUsers(page, baseUrl, testInfo);
+		await page.evaluate((value) => document.documentElement.setAttribute('data-bs-theme', value), theme);
+		const search = page.getByRole('searchbox', { name: 'Search users' });
+		await search.fill('Tobias'); await search.focus();
+		await page.waitForFunction(() => document.getElementById('users-search').getAnimations().length === 0);
+		await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+		const colors = await search.evaluate((input) => {
+			const style = getComputedStyle(input);
+			const surface = getComputedStyle(input.closest('.card')).backgroundColor;
+			return { border: style.borderTopColor, background: style.backgroundColor, surface, text: style.color };
+		});
+		expect(Math.min(contrastRatio(colors.border, colors.background), contrastRatio(colors.border, colors.surface))).toBeGreaterThanOrEqual(3);
+		expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+		await search.press('Tab');
+		const clear = page.getByRole('button', { name: 'Clear search', exact: true });
+		await expect(clear).toBeFocused();
+		const icon = await clear.evaluate((button) => {
+			const style = getComputedStyle(button);
+			return { icon: style.color, ring: style.outlineColor, outline: style.outlineStyle,
+				background: getComputedStyle(document.getElementById('users-search')).backgroundColor };
+		});
+		expect(icon.outline).not.toBe('none');
+		expect(contrastRatio(icon.icon, icon.background)).toBeGreaterThanOrEqual(3);
+		expect(contrastRatio(icon.ring, icon.background)).toBeGreaterThanOrEqual(3);
+		await testInfo.attach('users-search-contrast', { body: JSON.stringify({ theme, colors, icon }), contentType: 'application/json' });
+		expect(runtimeErrors).toEqual([]);
+	});
+}
 
 async function openModal(page, button, id) {
 	await page.evaluate((modalId) => {

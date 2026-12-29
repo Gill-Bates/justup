@@ -21,7 +21,6 @@ from .config import DATA_DIR
 from .constants import (
     DEFAULT_GEOIP_AUTO_UPDATE,
     DEFAULT_PDF_PAGE_SIZE,
-    DEFAULT_PURGE_ENABLED,
     GEOIP_ASN_DB_RELPATH,
     GEOIP_DB_RELPATH,
     SettingKeys,
@@ -70,7 +69,6 @@ def _is_inside_geoip_dir(data_dir: Path, path: Path) -> bool:
 def _get_default_settings() -> dict:
     """Built-in defaults seeded when no value is stored."""
     return {
-        SettingKeys.PURGE_ENABLED: DEFAULT_PURGE_ENABLED,
         SettingKeys.PDF_PAGE_SIZE: DEFAULT_PDF_PAGE_SIZE,
         SettingKeys.GEOIP_AUTO_UPDATE: DEFAULT_GEOIP_AUTO_UPDATE,
     }

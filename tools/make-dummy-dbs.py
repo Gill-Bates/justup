@@ -62,7 +62,7 @@ def _fill(conn: sqlite3.Connection, *, legacy: bool) -> None:
             "VALUES (?, 1, 12.5, ?, 'up', ?)",
             (target_id, NOW, NOW),
         )
-    settings = {"purge_enabled": "true", "pdf_page_size": '"a4"'}
+    settings = {"pdf_page_size": '"a4"'}
     if legacy:
         settings["online_geo_enabled"] = "true"
     else:

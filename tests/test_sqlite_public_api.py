@@ -44,7 +44,6 @@ FUNCTIONS: dict[str, str] = {
     "ensure_alert_dispatch_outbox_table": "conn",
     "ensure_notifications_tables": "conn",
     "_create_baseline_schema": "conn",
-    "_ensure_unique_recipient_phone": "conn",
     "assign_flagged_recipients": "conn, target_id",
     "get_schema_version": "conn",
     "_normalise_sql": "expression",

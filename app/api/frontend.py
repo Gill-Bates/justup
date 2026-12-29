@@ -82,7 +82,6 @@ from ..utils.constants import (
     DATE_FORMAT_ISO,
     DEFAULT_GEOIP_AUTO_UPDATE,
     DEFAULT_PDF_PAGE_SIZE,
-    DEFAULT_PURGE_ENABLED,
     DISPLAY_UNGROUPED_EN,
     MONITORING_LIMITS,
     QUALITY_MIN_TARGETS,
@@ -785,17 +784,11 @@ async def fragment_settings_storage(request: Request, conn=Depends(get_conn)):
             return f"{n / 1_000:.0f}k"
         return str(n)
 
-    purge_enabled = await run_in_threadpool(
-        sqlite_db.get_setting, conn, SettingKeys.PURGE_ENABLED, DEFAULT_PURGE_ENABLED
-    )
     return templates.TemplateResponse(
         request,
         "settings/storage.html",
         {
             "current_user": user,
-            "settings": {
-                "purge_enabled": purge_enabled,
-            },
             "storage": {
                 "sql_size": format_bytes(sql_size_bytes),
                 "tsdb_size": format_bytes(tsdb_size_bytes),

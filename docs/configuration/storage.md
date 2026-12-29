@@ -57,7 +57,7 @@ programs opening the target database files.
 Admins can view storage statistics (Settings > Storage) and:
 
 - purge monitoring alerts,
-- purge all measurements (needs **Allow Metric Purge** and the admin password),
+- purge all measurements (requires the admin password),
 - reset the measurements of one target.
 
 Use shorter retention for rarely used targets. For backups, see

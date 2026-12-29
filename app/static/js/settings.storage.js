@@ -667,7 +667,6 @@ export async function loadSettings() {
         if (typeof data.smtp_enabled === 'boolean') updateSmtpUiFromDom();
 
         // General
-        setChecked(DOM.purgeEnabled(), Boolean(data.purge_enabled ?? true));
         setChecked(DOM.useUtcDashboard(), data.use_utc_dashboard === true);
         setChecked(DOM.geoipAutoUpdate(), Boolean(data.geoip_auto_update ?? true));
         setChecked(DOM.pdfExportEnabled(), data.pdf_export_enabled !== false);

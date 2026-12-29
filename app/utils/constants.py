@@ -146,7 +146,6 @@ class SettingKeys(StrEnum):
     SMTP_FROM = "smtp_from"
 
     # Data Management
-    PURGE_ENABLED = "purge_enabled"
     GEOIP_AUTO_UPDATE = "geoip_auto_update"
 
     # UI Preferences
@@ -187,7 +186,6 @@ SESSION_MAX_DAYS_DEFAULT = 1
 VALID_PDF_PAGE_SIZES = frozenset({"a4", "letter"})
 
 # Defaults seeded at bootstrap and used when a stored setting is missing
-DEFAULT_PURGE_ENABLED = True
 DEFAULT_GEOIP_AUTO_UPDATE = True
 # SMTP encryption is on unless an administrator explicitly stored `false` (trusted plaintext relay).
 DEFAULT_SMTP_USE_TLS = True

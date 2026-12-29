@@ -172,7 +172,6 @@ def test_general_settings_have_unique_form_ids_and_keep_all_fields():
         "pdf_page_size",
         "pdf_export_enabled",
         "geoip_auto_update",
-        "purge_enabled",
         "auth_required",
         "rate_limit_auth",
         "session_max_days",
@@ -184,6 +183,10 @@ def test_general_settings_have_unique_form_ids_and_keep_all_fields():
     }
     assert all(f'name="{field}"' in html for field in expected_fields)
     assert "metrics_timeout_minutes" not in html  # the down alert delay is a per-target setting now
+    assert 'name="purge_enabled"' not in html
+    assert "Allow Metric Purge" not in html
+    assert "Permits permanent deletion of all metrics." not in html
+    assert 'id="purge-btn"' in html
     # The ip-api key is a write-only secret field rendered by the shared macro.
     assert 'secret_field("ip_api_key", "ip_api_key"' in html
     # The online geolocation fallback switch lives in the Geolocation card next to the privacy line.

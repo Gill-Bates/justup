@@ -34,8 +34,8 @@ values are [environment variables](environment.md).
   marked failed), finished reports are not offered for download, and nothing is deleted.
   Switching it on again takes effect at once, without a restart. The **PDF Paper Size**
   (`pdf_page_size`) sits in the same card and can be changed while export is off.
-- **Allow Metric Purge** (`purge_enabled`): permits "Delete all Metrics". The
-  action and **Clear Alert History** require the admin password.
+- **Delete all Metrics** and **Clear Alert History** are administrator actions and
+  require the admin password. No separate purge permission is required.
 - **Login Rate Limit** (`rate_limit_auth`, General tab, Access & Sessions card, default `10/minute`): maximum login
   requests per client IP and window. Units: `second`, `minute`, `hour`, `day`.
 - **Session Lifetime** (`session_max_days`, General tab, Access & Sessions card, 1-7, default 1): absolute lifetime

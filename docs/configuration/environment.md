@@ -76,7 +76,6 @@ These are not variables. Admins change them in the UI without a restart:
 
 | Setting | Default |
 | --- | --- |
-| `purge_enabled` | on |
 | `pdf_page_size` | `a4` |
 | `pdf_export_enabled` | on |
 | `session_max_days` | 1 (1-7) |

@@ -1656,7 +1656,6 @@ def test_tsdb_purge_reports_leftover_data(conn, monkeypatch):
     from app.api import settings as settings_api
     from app.db import tsdb
 
-    monkeypatch.setattr(settings_api, "is_purge_enabled", lambda _c: True)
     monkeypatch.setattr(settings_api, "_verify_admin_password", lambda *_a, **_k: None)
     monkeypatch.setattr(tsdb, "purge_tsdb", lambda _d: False)
     client = _client(conn, settings_api.router, user=_mk_user(conn, "root", admin=True))
@@ -1665,6 +1664,59 @@ def test_tsdb_purge_reports_leftover_data(conn, monkeypatch):
     assert "repeated" in resp.json()["detail"]
     monkeypatch.setattr(tsdb, "purge_tsdb", lambda _d: True)
     assert client.post("/settings/tsdb/purge", json={"password": "x"}).json() == {"ok": True}
+
+
+@pytest.mark.parametrize("route", ["tsdb", "alerts"])
+@pytest.mark.parametrize(
+    ("admin", "correct_password", "expected"), [(False, True, 403), (True, False, 401), (True, True, 200)]
+)
+def test_purge_uses_admin_password_not_an_opt_in(conn, tmp_path, route, admin, correct_password, expected):
+    import secrets
+
+    from app.db import tsdb
+    from app.models.users import hash_password
+
+    password = secrets.token_urlsafe(24)
+    uid = sqlite_db.create_user(conn, username="purge-user", password_hash=hash_password(password), is_admin=admin)
+    client = _client(conn, settings.router, user=dict(sqlite_db.get_user(conn, uid)))
+    tid = _target(conn, "purge-probe")
+    database = Path(conn.execute("PRAGMA database_list").fetchone()[2])
+    root = tmp_path / "tsdb"
+    client.app.state.tsdb_dir = root
+    tsdb.append_point(root, target_id=tid, metric="ping_up", value=1, retention_days=30)
+    sqlite_db.create_alert(
+        conn,
+        alert_id="purge-alert",
+        target_id=tid,
+        target_name="purge-probe",
+        failed_service="ping",
+        started_at=datetime.now(UTC),
+        recipients_notified=[],
+    )
+    sqlite_db.set_setting(conn, "purge_enabled", False)
+    response = client.post(f"/settings/{route}/purge", json={"password": password if correct_password else "wrong"})
+    assert response.status_code == expected
+    if route == "tsdb":
+        assert bool(tsdb.query(root, target_id=tid, metric="ping_up")) is (expected != 200)
+        assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 1
+    else:
+        assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == (0 if expected == 200 else 1)
+        assert tsdb.query(root, target_id=tid, metric="ping_up")
+    assert database.is_file()
+    fresh = sqlite_db.connect(database)
+    try:
+        retained = 0 if route == "alerts" and expected == 200 else 1
+        assert fresh.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == retained
+        assert sqlite_db.get_target(fresh, tid)["name"] == "purge-probe"
+    finally:
+        sqlite_db.close_connection(fresh)
+
+
+def test_removed_purge_setting_is_not_exposed_or_accepted(conn):
+    client = _client(conn, settings.router, user=_mk_user(conn, "purge-admin", admin=True))
+    assert "purge_enabled" not in client.get("/settings").json()
+    assert client.patch("/settings", json={"purge_enabled": True}).status_code == 422
+    assert sqlite_db.get_setting(conn, "purge_enabled", None) is None
 
 
 def test_test_status_reports_legacy_pending_test_message_with_attempts_as_failed(conn):

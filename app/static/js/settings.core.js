@@ -48,7 +48,6 @@ export const DOM = {
     settingsForm: () => _cache.settingsForm ??= document.getElementById('settings-form'),
     
     // General settings
-    purgeEnabled: () => _cache.purgeEnabled ??= document.getElementById('purge_enabled'),
     useUtcDashboard: () => _cache.useUtcDashboard ??= document.getElementById('use_utc_dashboard'),
     geoipAutoUpdate: () => _cache.geoipAutoUpdate ??= document.getElementById('geoip_auto_update'),
     pdfExportEnabled: () => _cache.pdfExportEnabled ??= document.getElementById('pdf_export_enabled'),

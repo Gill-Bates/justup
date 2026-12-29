@@ -68,7 +68,6 @@ from ..utils.client_ip import audit_client_ip
 from ..utils.constants import (
     DEFAULT_GEOIP_AUTO_UPDATE,
     DEFAULT_PDF_PAGE_SIZE,
-    DEFAULT_PURGE_ENABLED,
     VALID_PDF_PAGE_SIZES,
     SettingKeys,
 )
@@ -77,7 +76,7 @@ from ..utils.phone import mask_phone
 from ..utils.public_url import get_public_base_url, get_public_hostname, normalize_public_hostname, target_url
 from ..utils.rate_limit import RATE_LIMIT_HEAVY, rate_limit
 from ..utils.runtime_fields import NON_NULL_RUNTIME_KEYS, load_runtime_fields, validate_quality_targets
-from ..utils.settings_cache import invalidate_settings_cache, is_pdf_export_enabled, is_purge_enabled
+from ..utils.settings_cache import invalidate_settings_cache, is_pdf_export_enabled
 from ..utils.smtp_readiness import SmtpReadiness, smtp_readiness
 from ..utils.storage_stats import compute_storage_stats
 from ..utils.time import utcnow
@@ -106,7 +105,6 @@ def _load(conn) -> Settings:
     """Load settings from the database into the Settings model."""
     return Settings(
         signal_enabled=bool(sqlite_db.get_setting(conn, SettingKeys.SIGNAL_CHANNEL_ENABLED, False)),
-        purge_enabled=bool(sqlite_db.get_setting(conn, SettingKeys.PURGE_ENABLED, DEFAULT_PURGE_ENABLED)),
         geoip_auto_update=bool(sqlite_db.get_setting(conn, SettingKeys.GEOIP_AUTO_UPDATE, DEFAULT_GEOIP_AUTO_UPDATE)),
         use_utc_dashboard=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_DASHBOARD, False)),
         last_backup_at=sqlite_db.get_setting(conn, SettingKeys.LAST_BACKUP_AT, None),
@@ -211,9 +209,6 @@ class PurgeRequest(BaseModel):
 @router.post("/tsdb/purge", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
 def purge_tsdb(request: Request, body: PurgeRequest, conn=Depends(get_conn), admin=Depends(require_admin)):
     """Purge all TSDB data (irreversible)."""
-    if not is_purge_enabled(conn):
-        raise HTTPException(status_code=403, detail="TSDB purge is disabled")
-
     _verify_admin_password(conn, admin, body.password)
 
     _log.warning(
@@ -235,9 +230,6 @@ def purge_tsdb(request: Request, body: PurgeRequest, conn=Depends(get_conn), adm
 @router.post("/alerts/purge", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
 def purge_alerts(request: Request, body: PurgeRequest, conn=Depends(get_conn), admin=Depends(require_admin)):
     """Delete all alerts from the database."""
-    if not is_purge_enabled(conn):
-        raise HTTPException(status_code=403, detail="Purge is disabled")
-
     _verify_admin_password(conn, admin, body.password)
 
     _log.warning(
