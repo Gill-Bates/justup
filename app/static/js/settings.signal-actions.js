@@ -382,7 +382,7 @@ function initEnableToggle() {
         syncSignalPanel(enabledEl, panel);
         if (enabledEl.checked) {
             if (badges) badges.style.display = 'flex';
-            refreshStatus();
+            loadSignalStatus();
         } else {
             if (badges) badges.style.display = 'none';
         }

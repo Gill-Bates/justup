@@ -31,14 +31,41 @@
 	// Latest loadLog() request: older responses must not overwrite newer ones
 	let _logGeneration = 0;
 	let _logAbort = null;
+	let _statsGeneration = 0;
+	let _flushable = false;
+	let _flushBusy = false;
+
+	function syncFlushButton() {
+		const button = document.getElementById('spooler-flush-btn');
+		if (button) button.disabled = _flushBusy || !_flushable;
+	}
+
+	function unavailableStats(generation, root) {
+		if (generation !== _statsGeneration || root !== _boundRoot) return;
+		_setText('spooler-health-text', 'Queue status unavailable');
+	}
 
 	// ── Stats Tiles ───────────────────────────────────────────────────────
 
 	async function loadStats() {
+		const generation = ++_statsGeneration;
+		const root = _boundRoot;
+		_flushable = false;
+		syncFlushButton();
+		_setText('spooler-health-text', 'Loading status…');
 		try {
 			const res = await apiFetch(API.stats);
-			if (!res.ok) return;
+			if (generation !== _statsGeneration || root !== _boundRoot) return;
+			if (!res.ok) { unavailableStats(generation, root); return; }
 			const data = await res.json();
+			if (generation !== _statsGeneration || root !== _boundRoot) return;
+			if (!data || !Number.isSafeInteger(data.pending) || data.pending < 0
+				|| !Number.isSafeInteger(data.failed) || data.failed < 0) {
+				unavailableStats(generation, root);
+				return;
+			}
+			_flushable = data.pending > 0 || data.failed > 0;
+			syncFlushButton();
 
 			_setText('spooler-stat-queue', data.pending || 0);
 			_setText('spooler-stat-failed', data.failed || 0);
@@ -47,6 +74,7 @@
 			_renderChannels(data.channels || {});
 			_renderHealth(data);
 		} catch (err) {
+			unavailableStats(generation, root);
 			console.error('Spooler stats error:', err);
 		}
 	}
@@ -218,12 +246,13 @@
 	// ── Flush ─────────────────────────────────────────────────────────────
 
 	async function flushQueue() {
-		if (!(await window.confirmAction({ title: 'Delete queued notifications', message: 'All pending and failed notifications are deleted from the queue. This cannot be undone.', confirmLabel: 'Delete all' }))) return;
-
-		const btn = document.getElementById('spooler-flush-btn');
-		if (btn) btn.disabled = true;
-
+		if (_flushBusy || !_flushable) return;
+		const root = _boundRoot;
+		_flushBusy = true;
+		syncFlushButton();
 		try {
+			if (!(await window.confirmAction({ title: 'Delete queued notifications', message: 'All pending and failed notifications are deleted from the queue. This cannot be undone.', confirmLabel: 'Delete all' }))) return;
+			if (!_flushable || root !== _boundRoot || !root?.isConnected) return;
 			const res = await apiFetch(API.flush, { method: 'DELETE' });
 			if (!res.ok) {
 				const err = await res.json().catch(function () { return {}; });
@@ -232,13 +261,14 @@
 			const data = await res.json();
 			window.justUpToast?.success?.('Flushed ' + (data.deleted || 0) + ' notifications');
 			_currentPage = 0;
-			loadStats();
 			loadLog();
 		} catch (err) {
 			console.error('Flush error:', err);
 			window.justUpToast?.error?.('Flush failed: ' + err.message);
 		} finally {
-			if (btn) btn.disabled = false;
+			await loadStats();
+			_flushBusy = false;
+			syncFlushButton();
 		}
 	}
 

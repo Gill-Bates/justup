@@ -27,6 +27,7 @@ const els = {};
 globalThis.document = {
   getElementById: id => (els[id] ??= makeEl()),
   createElement: () => makeEl(),
+  createTextNode: text => ({ textContent: text }),
   querySelector: () => null,
   querySelectorAll: () => [],
   addEventListener() {},
@@ -143,4 +144,21 @@ test("reinitializing Signal keeps one delegated action and restores mode selecti
     document.addEventListener = addEventListener;
     actions.cleanupSignal();
   }
+});
+
+test("initial enabled Signal panels use cached status instead of forcing a link check", async () => {
+  reset();
+  document.getElementById("signal_enabled").checked = true;
+  const requests = [];
+  respond = url => { requests.push(url); return json(200, { reachable: true, healthy: true, registered_accounts: ["+49***78"] }); };
+  await actions.initSignal();
+  await new Promise(resolve => setImmediate(resolve));
+  await actions.initSignal();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, [core.SIGNAL_API.status, core.SIGNAL_API.status]);
+  assert.equal(requests.some(url => url.includes("refresh=true")), false);
+  const linked = document.getElementById("signal-linked-account-section").children[0].children[0].children;
+  assert.equal(linked[1].textContent, "Device linked");
+  assert.equal(linked[2].textContent, "Account: +49***78");
+  actions.cleanupSignal();
 });

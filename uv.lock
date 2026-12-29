@@ -775,7 +775,7 @@ source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirector
 
 [[package]]
 name = "justup"
-version = "1.0.4"
+version = "1.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

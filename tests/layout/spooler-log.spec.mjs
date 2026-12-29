@@ -8,10 +8,74 @@
 // label/value rows, a wide one the table. The channel is an icon with an accessible name in the table
 // and icon plus visible name in the card.
 import assert from "node:assert/strict";
-import { expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, test as staticTest } from "@playwright/test";
 import { test } from "./fixtures.mjs";
 import { waitForVisualStability } from "./harness.mjs";
 import { collectPageErrors } from "./page-errors.mjs";
+import { startStaticAppServer } from "./test-support.mjs";
+
+for (const width of [320, 1280]) {
+	staticTest(`delivery queue flush follows current statistics at ${width}px @spooler-flush`, async ({ page }) => {
+		const root = fileURLToPath(new URL("../../", import.meta.url));
+		const fragment = readFileSync(new URL("../../app/templates/settings/spooler.html", import.meta.url), "utf8")
+			.replace(/{% for ch,[\s\S]*?{% endfor %}/, "");
+		const app = await startStaticAppServer({ root, renderPage: () => `<!doctype html><html lang="en"><head>
+			<meta name="viewport" content="width=device-width,initial-scale=1"><title>Queue contract</title>
+			<link rel="stylesheet" href="/static/css/bootstrap.min.css"><link rel="stylesheet" href="/static/css/ui.css">
+			</head><body><main>${fragment}</main></body></html>` });
+		const errors = []; page.on("pageerror", (error) => errors.push(error.message));
+		await page.setViewportSize({ width, height: 720 });
+		try {
+			await page.goto(app.baseUrl);
+			await page.evaluate(() => {
+				window.requests = [];
+				window.apiFetch = (url, options = {}) => new Promise((resolve, reject) => window.requests.push({ url, options, resolve, reject }));
+				window.justUpToast = { success() {}, error() {} };
+				window.escapeHtml = (text) => String(text);
+				window.parseUtcTimestamp = (text) => text;
+			});
+			await page.addScriptTag({ url: app.baseUrl + "static/js/bootstrap.bundle.min.js" });
+			await page.addScriptTag({ url: app.baseUrl + "static/js/utils/confirm-dialog.js" });
+			await page.addScriptTag({ url: app.baseUrl + "static/js/utils/status-badge.js" });
+			await page.addScriptTag({ url: app.baseUrl + "static/js/settings.spooler.js" });
+			const button = page.getByRole("button", { name: "Flush queue", exact: true });
+			const settle = async (pending, failed) => page.evaluate(({ pending, failed }) => {
+				const request = window.requests.filter((entry) => entry.url.endsWith("/stats")).at(-1);
+				request.resolve({ ok: true, json: async () => ({ pending, failed, sent: 99, processing: 2, channels: {} }) });
+			}, { pending, failed });
+			await expect(button).toBeDisabled(); await settle(0, 0); await expect(button).toBeDisabled();
+			await page.getByRole("button", { name: "Refresh", exact: true }).click();
+			await settle(1, 0); await expect(button).toBeEnabled();
+			await button.click(); await expect(button).toBeDisabled();
+			const dialog = page.locator("#ju-confirm-modal");
+			await expect(dialog).toBeVisible();
+			assert.equal(await page.evaluate(() => window.requests.some(entry => entry.url.endsWith("/flush"))), false);
+			await dialog.getByRole("button", { name: "Cancel", exact: true }).last().click();
+			await expect(dialog).toBeHidden();
+			await page.waitForFunction(() => window.requests.filter(entry => entry.url.endsWith("/stats")).length === 3);
+			await settle(1, 0); await expect(button).toBeEnabled();
+			await button.click(); await expect(dialog).toBeVisible();
+			await dialog.getByRole("button", { name: "Delete all", exact: true }).click();
+			await page.waitForFunction(() => window.requests.some((entry) => entry.url.endsWith("/flush")));
+			await page.evaluate(() => window.requests.find((entry) => entry.url.endsWith("/flush"))
+				.resolve({ ok: true, json: async () => ({ deleted: 1 }) }));
+			await page.waitForFunction(() => window.requests.filter((entry) => entry.url.endsWith("/stats")).length === 4);
+			await expect(button).toBeDisabled(); await settle(0, 0); await expect(button).toBeDisabled();
+			await page.getByRole("button", { name: "Refresh", exact: true }).click();
+			await settle(0, 1); await expect(button).toBeEnabled();
+			await page.getByRole("button", { name: "Refresh", exact: true }).click();
+			await expect(button).toBeDisabled();
+			await page.evaluate(() => window.requests.filter((entry) => entry.url.endsWith("/stats")).at(-1)
+				.resolve({ ok: false }));
+			await expect(page.locator("#spooler-health-text")).toHaveText("Queue status unavailable");
+			await expect(button).toBeDisabled();
+			assert.equal(await page.evaluate(() => window.requests.filter((entry) => entry.url.endsWith("/flush")).length), 1);
+			assert.deepEqual(errors, []);
+		} finally { await app.close(); }
+	});
+}
 
 const NOW = new Date().toISOString();
 const ENTRIES = [
@@ -211,6 +275,9 @@ test("delivery queue log toolbar actions keep filters, refresh and confirmations
 	const requests = [];
 	page.on("request", (request) => requests.push(request.method() + " " + new URL(request.url()).pathname + new URL(request.url()).search));
 	try {
+		await page.route("**/settings/notification-queue/stats", route => route.fulfill({ json: {
+			pending: 1, failed: 0, sent: 3, processing: 0, channels: {}, cooldowns: [],
+		} }));
 		await openSpooler(page, app, "light", { entries: ENTRIES, total: 3 });
 		const toolbar = page.locator(".spooler-toolbar");
 		const logCalls = () => requests.filter((r) => r.includes("/notification-queue/log"));
@@ -230,7 +297,9 @@ test("delivery queue log toolbar actions keep filters, refresh and confirmations
 		await page.locator("#spoolerClearLogModal [data-bs-dismiss=modal]:has-text('Cancel')").click();
 		await page.locator("#spoolerClearLogModal.show").waitFor({ state: "detached" });
 
-		await toolbar.getByRole("button", { name: "Flush queue", exact: true }).click();
+		const flush = toolbar.getByRole("button", { name: "Flush queue", exact: true });
+		await expect(flush).toBeEnabled();
+		await flush.click();
 		const dialog = page.locator(".modal.show");
 		await dialog.waitFor();
 		assert.equal(requests.some((r) => r.includes("/flush")), false, "Flush queue asks before it deletes");

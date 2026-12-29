@@ -20,7 +20,7 @@ function makeEl(extra = {}) {
     classList: { contains: () => true },
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
     count: (type) => (listeners[type] ?? []).length,
-    fire: (type) => (listeners[type] ?? []).forEach((fn) => fn({ preventDefault() {} })),
+    fire: (type) => Promise.all((listeners[type] ?? []).map((fn) => fn({ preventDefault() {} }))),
     querySelectorAll: () => [],
     ...extra,
   };
@@ -40,11 +40,12 @@ function build() {
     setInterval: (fn) => { intervals.set(nextTimer, fn); return nextTimer++; },
     clearInterval: (id) => intervals.delete(id),
     apiFetch: (url, opts) => new Promise((resolve, reject) => {
-      const req = { url, signal: opts?.signal, resolve, reject };
+      const req = { url, method: opts?.method, signal: opts?.signal, resolve, reject };
       opts?.signal?.addEventListener?.("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
       requests.push(req);
     }),
     confirm: () => true,
+    confirmAction: async () => true,
   });
   ctx.window = ctx;
   vm.runInContext(statusBadgeSrc, ctx);
@@ -53,7 +54,7 @@ function build() {
     dom = {};
     for (const id of ["spooler-stat-queue", "spooler-refresh-btn", "spooler-flush-btn",
       "confirm-spooler-clear-log-btn", "spooler-filter-status", "spooler-filter-channel",
-      "spooler-log-body", "spooler-pagination", "spooler-log-info", "spooler-pane"]) dom[id] = makeEl();
+      "spooler-log-body", "spooler-pagination", "spooler-log-info", "spooler-pane", "spooler-health-text"]) dom[id] = makeEl();
     return dom;
   };
   return { ctx, fragment, intervals, requests, current: () => dom };
@@ -212,4 +213,87 @@ test("a log page beyond the shrunken total reloads the last valid page once", as
   await tick();
   assert.equal(logs().length, count, "no further reload");
   assert.match(dom["spooler-log-body"].innerHTML, /ops@example/);
+});
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const statsReply = (data, ok = true) => ({ ok, json: async () => data });
+const statsRequest = (h) => h.requests.filter((request) => request.url.endsWith("/stats")).at(-1);
+const freshStats = (pending, failed, extra = {}) => ({ pending, failed, processing: 0, sent: 0, channels: {}, ...extra });
+
+test("flush is disabled before known stats and sent/processing logs cannot enable it", async () => {
+  const h = build(); const dom = h.fragment(); vm.runInContext(src, h.ctx);
+  assert.equal(dom["spooler-flush-btn"].disabled, true);
+  statsRequest(h).resolve(statsReply(freshStats(0, 0, { sent: 8, processing: 4, failed_recent: 3 })));
+  await tick();
+  assert.equal(dom["spooler-flush-btn"].disabled, true);
+  await dom["spooler-flush-btn"].fire("click");
+  assert.equal(h.requests.some((request) => request.url.endsWith("/flush")), false);
+});
+
+for (const [pending, failed] of [[1, 0], [0, 1]]) {
+  test(`flush accepts known queue counts ${pending}/${failed} and waits for post-delete stats`, async () => {
+    const h = build(); const dom = h.fragment(); vm.runInContext(src, h.ctx);
+    statsRequest(h).resolve(statsReply(freshStats(pending, failed))); await tick();
+    assert.equal(dom["spooler-flush-btn"].disabled, false);
+    const action = dom["spooler-flush-btn"].fire("click"); await tick();
+    assert.equal(dom["spooler-flush-btn"].disabled, true);
+    await dom["spooler-flush-btn"].fire("click");
+    const deletes = h.requests.filter((request) => request.url.endsWith("/flush"));
+    assert.equal(deletes.length, 1); assert.equal(deletes[0].method, "DELETE");
+    deletes[0].resolve(statsReply({ deleted: 1 })); await tick();
+    assert.equal(dom["spooler-flush-btn"].disabled, true);
+    statsRequest(h).resolve(statsReply(freshStats(0, 0))); await action;
+    assert.equal(dom["spooler-flush-btn"].disabled, true);
+  });
+}
+
+for (const data of [null, {}, { pending: -1, failed: 0 }, { pending: "1", failed: 0 }, { pending: 0, failed: 0.5 }]) {
+  test(`invalid stats disable flush and expose unavailable state: ${JSON.stringify(data)}`, async () => {
+    const h = build(); const dom = h.fragment(); vm.runInContext(src, h.ctx);
+    statsRequest(h).resolve(statsReply(data)); await tick();
+    assert.equal(dom["spooler-flush-btn"].disabled, true);
+    assert.equal(dom["spooler-health-text"].textContent, "Queue status unavailable");
+  });
+}
+
+test("a newer empty/error snapshot wins over an older pending response", async () => {
+  const h = build(); const dom = h.fragment(); vm.runInContext(src, h.ctx);
+  const older = statsRequest(h); dom["spooler-refresh-btn"].fire("click");
+  statsRequest(h).resolve(statsReply(freshStats(0, 0))); await tick();
+  older.resolve(statsReply(freshStats(2, 0))); await tick();
+  assert.equal(dom["spooler-flush-btn"].disabled, true);
+  dom["spooler-refresh-btn"].fire("click"); statsRequest(h).resolve(statsReply({}, false)); await tick();
+  assert.equal(dom["spooler-health-text"].textContent, "Queue status unavailable");
+});
+
+test("stats from a replaced fragment do not enable the current button", async () => {
+  const h = build(); h.fragment(); vm.runInContext(src, h.ctx);
+  const older = statsRequest(h); const current = h.fragment(); h.ctx._initSpoolerTab();
+  older.resolve(statsReply(freshStats(2, 0))); await tick();
+  assert.equal(current["spooler-flush-btn"].disabled, true);
+  statsRequest(h).resolve(statsReply(freshStats(0, 1))); await tick();
+  assert.equal(current["spooler-flush-btn"].disabled, false);
+});
+
+test("a vanished queue during confirmation cannot dispatch a deletion", async () => {
+  const h = build(); const dom = h.fragment(); let confirm;
+  h.ctx.confirmAction = () => new Promise((resolve) => { confirm = resolve; });
+  vm.runInContext(src, h.ctx); statsRequest(h).resolve(statsReply(freshStats(1, 0))); await tick();
+  const action = dom["spooler-flush-btn"].fire("click"); await tick();
+  dom["spooler-refresh-btn"].fire("click"); statsRequest(h).resolve(statsReply(freshStats(0, 0))); await tick();
+  confirm(true); await tick();
+  assert.equal(h.requests.some((request) => request.url.endsWith("/flush")), false);
+  statsRequest(h).resolve(statsReply(freshStats(0, 0))); await action;
+});
+
+test("failed deletion keeps the button disabled until an authoritative recovery", async () => {
+  const h = build(); const dom = h.fragment();
+  h.ctx.JuApiError = { message: () => "Synthetic refusal" };
+  vm.runInContext(src, h.ctx); statsRequest(h).resolve(statsReply(freshStats(1, 0))); await tick();
+  const action = dom["spooler-flush-btn"].fire("click"); await tick();
+  h.requests.find((request) => request.url.endsWith("/flush")).resolve(statsReply({}, false)); await tick();
+  statsRequest(h).reject(new TypeError("offline")); await action;
+  assert.equal(dom["spooler-flush-btn"].disabled, true);
+  dom["spooler-refresh-btn"].fire("click"); statsRequest(h).resolve(statsReply(freshStats(0, 1))); await tick();
+  assert.equal(dom["spooler-flush-btn"].disabled, false);
 });

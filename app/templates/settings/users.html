@@ -7,6 +7,18 @@
 			<span class="material-icons ju-icon-16 me-1" aria-hidden="true">person_add</span>New User
 		</button>
 	</div>
+	<div class="px-3 py-2 border-bottom">
+		<div class="ui-search" role="search" aria-label="Users">
+			<label class="visually-hidden" for="users-search">Search users</label>
+			<span class="material-icons ui-search-icon" aria-hidden="true">search</span>
+			<input type="search" class="form-control ui-search-input" id="users-search" placeholder="Search users"
+				maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="search" enterkeyhint="search">
+			<button type="button" class="ui-search-clear" id="users-search-clear" aria-label="Clear search" hidden>
+				<span class="material-icons" aria-hidden="true">close</span>
+			</button>
+		</div>
+		<p class="visually-hidden" id="users-search-status" role="status" aria-live="polite" aria-atomic="true"></p>
+	</div>
 	<div class="card-body p-0">
 		<div id="users-list" class="ju-table-viewport" role="region" tabindex="0" aria-label="Users">
 			{# Users loaded via JS - initial loading state #}
@@ -15,6 +27,11 @@
 					<span class="visually-hidden">Loading...</span>
 				</div>
 			</div>
+		</div>
+		<div class="ui-empty text-center text-body-secondary m-3" id="users-search-empty" hidden>
+			<span class="material-icons fs-1 mb-2" aria-hidden="true">search_off</span>
+			<p class="mb-3">No users match <span class="targets-search-term" id="users-search-term"></span></p>
+			<button type="button" class="btn btn-outline-secondary btn-sm" id="users-search-reset">Show all users</button>
 		</div>
 	</div>
 </div>

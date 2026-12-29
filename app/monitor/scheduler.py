@@ -19,7 +19,7 @@ import threading
 import uuid
 from collections import deque
 from collections.abc import Callable
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -468,6 +468,20 @@ class MonitorScheduler:
         finally:
             with suppress(Exception):
                 sqlite_db.close_connection(conn)
+
+    @contextmanager
+    def _publication_conn(self, storage_generation: int | None):
+        # A cancelled caller can release its file admission before this worker finishes.
+        # Reset holds the same SQLite write slot while invalidating the storage generation.
+        with self._db_conn() as conn:
+            if storage_generation is None:
+                yield conn
+                conn.commit()
+                return
+            with sqlite_db.transaction(conn, immediate=True):
+                if storage_generation != tsdb_db.storage_generation():
+                    raise tsdb_db.StoreBusyError("Publication belongs to a previous storage generation")
+                yield conn
 
     def _get_dispatcher(self, conn) -> NotificationDispatcher:
         """Get or create NotificationDispatcher.
@@ -1271,6 +1285,7 @@ class MonitorScheduler:
         lock_lost = asyncio.Event()
         storage_generation = tsdb_db.storage_generation()
         heartbeat = asyncio.create_task(self._keep_target_lock(target_id, ttl_seconds, generation, lock_lost))
+        publication = ExitStack()
         try:
 
             def _log_check_failure(
@@ -1654,16 +1669,6 @@ class MonitorScheduler:
             else:
                 self._persistence_failures.discard((target_id, "tsdb"))
 
-            # Cert expiry alert (threshold and recovery handled in _maybe_cert_alert)
-            if cfg["enable_cert_expiration"] and snapshot.get("cert_days_left") is not None and cert_host:
-                await self._maybe_cert_alert(
-                    target_id=target_id,
-                    target_name=str(cfg["name"]),
-                    days_left=int(snapshot["cert_days_left"]),
-                    cert_host=str(cert_host),
-                    generation=generation,
-                )
-
             async def _compute_uptime_percent(hours: int = 24) -> float | None:
                 """Uptime of the window under the same rule as the overall status: all enabled checks up."""
                 metrics = enabled_availability_metrics(cfg)
@@ -1690,6 +1695,26 @@ class MonitorScheduler:
                     uptime_percent = await _compute_uptime_percent(hours=24)
                     uptime_percent_30d = await _compute_uptime_percent(hours=24 * 30)
 
+                # Native reads have closed; retain admission through every publication, not just append.
+                publication.enter_context(tsdb_db.file_user(self._tsdb_dir, storage_generation))
+            except maintenance.MaintenanceActiveError, tsdb_db.StoreBusyError:
+                return
+            except Exception as e:  # noqa: BLE001 - scheduler-loop resilience boundary: retry next cycle
+                self._persistence_failures.add((target_id, "status"))
+                _log.warning("Failed to prepare status cache for target %s: %s", target_id, e)
+                return
+
+            try:
+                if cfg["enable_cert_expiration"] and snapshot.get("cert_days_left") is not None and cert_host:
+                    await self._maybe_cert_alert(
+                        target_id=target_id,
+                        target_name=str(cfg["name"]),
+                        days_left=int(snapshot["cert_days_left"]),
+                        cert_host=str(cert_host),
+                        generation=generation,
+                        storage_generation=storage_generation,
+                    )
+
                 # per-service down-since tracking
                 now_ts = now
 
@@ -1704,7 +1729,7 @@ class MonitorScheduler:
                 # with a result from its old configuration.
                 def persist_status() -> bool:
                     nonlocal uptime_percent, uptime_percent_30d
-                    with maintenance.work_section(generation), self._db_conn() as conn:
+                    with maintenance.work_section(generation), self._publication_conn(storage_generation) as conn:
                         if not self._target_matches_snapshot(conn, target_id, cfg):
                             return False
                         if not calculate_uptime:
@@ -1732,7 +1757,6 @@ class MonitorScheduler:
                             uptime_percent_30d=uptime_percent_30d,
                             overall_status=overall_status,
                         )
-                        conn.commit()
                         return True
 
                 if not await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), persist_status)):
@@ -1774,6 +1798,9 @@ class MonitorScheduler:
                 event_bus.publish("target.status", {"target_id": target_id, "status": str(overall_status)})
             except maintenance.MaintenanceActiveError:
                 return
+            except tsdb_db.StoreBusyError:
+                _log.debug("Target %s: storage reset refused stale publication", target_id)
+                return
             except Exception as e:  # noqa: BLE001 - scheduler-loop resilience boundary: log and continue
                 self._persistence_failures.add((target_id, "status"))
                 _log.warning("Failed to update status cache for target %s: %s", target_id, e)
@@ -1793,9 +1820,11 @@ class MonitorScheduler:
                     overall_ok=overall_ok,
                     overall_status=overall_status,
                     generation=generation,
+                    storage_generation=storage_generation,
                 )
 
         finally:
+            publication.close()
             rt.next_due = _align_to_interval(utcnow(), interval, offset)
             heartbeat.cancel()
             try:
@@ -2224,6 +2253,7 @@ class MonitorScheduler:
         overall_ok: bool,
         overall_status: str,
         generation: int | None = None,
+        storage_generation: int | None = None,
     ) -> None:
         """
         Alert state machine for DOWN/RECOVERY detection.
@@ -2330,7 +2360,7 @@ class MonitorScheduler:
                     try:
                         # The caller's work section already covers this thread; sections must not nest.
                         def store_alert() -> None:
-                            with self._db_conn() as conn:
+                            with self._publication_conn(storage_generation) as conn:
                                 sqlite_db.create_alert(
                                     conn,
                                     alert_id=alert_id,
@@ -2341,7 +2371,6 @@ class MonitorScheduler:
                                     recipients_notified=[],
                                     dispatch_outbox=True,
                                 )
-                                conn.commit()
 
                         await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), store_alert))
                     except maintenance.MaintenanceActiveError:
@@ -2366,9 +2395,8 @@ class MonitorScheduler:
                     open_alert_id = rt.current_alert_id
 
                     def resolve_alert() -> None:
-                        with self._db_conn() as conn:
+                        with self._publication_conn(storage_generation) as conn:
                             sqlite_db.resolve_alert(conn, open_alert_id, now, dispatch_outbox=True)
-                            conn.commit()
 
                     await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), resolve_alert))
                     event_bus.publish("alert.changed", {"target_id": target_id})
@@ -2376,9 +2404,8 @@ class MonitorScheduler:
                     open_alert_id = rt.current_alert_id
 
                     def deactivate_alert() -> None:
-                        with self._db_conn() as conn:
+                        with self._publication_conn(storage_generation) as conn:
                             sqlite_db.deactivate_alert(conn, open_alert_id)
-                            conn.commit()
 
                     await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), deactivate_alert))
 
@@ -2402,6 +2429,7 @@ class MonitorScheduler:
         days_left: int,
         cert_host: str,
         generation: int | None = None,
+        storage_generation: int | None = None,
     ) -> None:
         """Send alert if SSL certificate is expiring soon (once only, resets when cert renewed)."""
         generation = maintenance.current_generation() if generation is None else generation
@@ -2418,9 +2446,8 @@ class MonitorScheduler:
                         cert_alert_id = rt.cert_alert_id
 
                         def resolve_cert_alert() -> None:
-                            with self._db_conn() as conn:
+                            with self._publication_conn(storage_generation) as conn:
                                 sqlite_db.resolve_alert(conn, cert_alert_id, now, dispatch_outbox=True)
-                                conn.commit()
 
                         await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), resolve_cert_alert))
                         event_bus.publish("alert.changed", {"target_id": target_id})
@@ -2449,7 +2476,7 @@ class MonitorScheduler:
                 alert_id = str(uuid.uuid4())
 
                 def store_cert_alert() -> None:
-                    with self._db_conn() as conn:
+                    with self._publication_conn(storage_generation) as conn:
                         sqlite_db.create_alert(
                             conn,
                             alert_id=alert_id,
@@ -2460,7 +2487,6 @@ class MonitorScheduler:
                             recipients_notified=[],
                             dispatch_outbox=True,
                         )
-                        conn.commit()
 
                 await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), store_cert_alert))
                 event_bus.publish("alert.changed", {"target_id": target_id})

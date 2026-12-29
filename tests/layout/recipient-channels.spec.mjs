@@ -10,18 +10,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test as base } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
 import { recipientScripts, startStaticAppServer } from "./test-support.mjs";
 import { collectPageErrors } from "./page-errors.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MODALS = path.join(ROOT, "app", "templates", "settings", "modals.html");
 const SCRIPTS = recipientScripts();
+const TOAST_MARKUP = readFileSync(path.join(ROOT, "app", "templates", "base.html"), "utf8")
+	.match(/^\t\t<div class="[^"]*\btoast-container\b[^"]*"[^>]*>[\s\S]*?^\t\t<\/div>/m)?.[0];
+assert.ok(TOAST_MARKUP, "base.html must contain the shared toast block");
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/static/css/bootstrap.min.css"><link rel="stylesheet" href="/static/css/material-icons.css"><link rel="stylesheet" href="/static/css/gentelella-layout.css"><link rel="stylesheet" href="/static/css/ui.css">
 </head><body><button type="button" id="opener">Open</button>
 ${readFileSync(MODALS, "utf8").replace(/\{#[\s\S]*?#\}/g, "")}
-<div class="toast-container position-fixed top-0 end-0 p-3 ui-toast-container"><div id="global-toast" class="toast align-items-center text-bg-success border-0" role="alert" aria-live="assertive" aria-atomic="true"><div class="d-flex"><div class="toast-body" id="global-toast-body"></div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button></div></div></div>
+${TOAST_MARKUP}
 ${SCRIPTS.map((src) => `<script src="/static/js/${src}"></script>`).join("")}</body></html>`;
 const VIEWPORTS = [
 	{ name: "1280x720", width: 1280, height: 720 },
@@ -348,6 +351,88 @@ test("toast text, icons and close controls keep AA contrast in both themes @moda
 	}
 	assert.deepEqual(failures, [], `toast contrast below 4.5:1: ${JSON.stringify(failures)}`);
 });
+
+for (const viewport of VIEWPORTS.slice(0, 3)) {
+	test(`shared toast stays at the bottom and dismisses at ${viewport.name} in both themes @modal @toast-position`, async ({ page, base }, testInfo) => {
+		const errors = [];
+		page.on("pageerror", (error) => errors.push(String(error)));
+		page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+		page.on("response", (response) => { if (response.status() >= 500) errors.push(`${response.status()} ${response.url()}`); });
+		await page.setViewportSize({ width: viewport.width, height: viewport.height });
+		const measurements = [];
+		// Both themes share one placement/dismissal audit; tone contrast has its own existing audit.
+		for (const theme of ["light", "dark"]) {
+			await page.emulateMedia({ colorScheme: theme });
+			await page.goto(base);
+			await page.evaluate((value) => document.documentElement.setAttribute("data-bs-theme", value), theme);
+			const toast = page.locator("#global-toast");
+			const container = page.locator(".ui-toast-container");
+			await expect(toast).toHaveCount(1);
+			await expect(container).toHaveCount(1);
+			for (const name of ["position-fixed", "bottom-0", "end-0", "p-3"]) {
+				await expect(container).toHaveClass(new RegExp(`\\b${name}\\b`));
+			}
+			await expect(container).not.toHaveClass(/\btop-0\b/);
+			await expect(toast).toHaveAttribute("role", "alert");
+			await expect(toast).toHaveAttribute("aria-live", "assertive");
+			await expect(toast).toHaveAttribute("aria-atomic", "true");
+			await page.evaluate(() => window.justUpToast.show("Settings saved", "success"));
+			await expect(toast).toBeVisible();
+			await expect(toast).toHaveClass(/\bshow\b/);
+			await expect(toast).not.toHaveClass(/\bshowing\b/);
+			await page.evaluate(async () => {
+				await document.fonts.ready;
+				await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			});
+			await expect.poll(() => toast.evaluate((element) => element.getAnimations({ subtree: true })
+				.filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().endTime)).length)).toBe(0);
+			const geometry = await container.evaluate((element) => {
+				const toast = element.querySelector(".toast");
+				const styles = getComputedStyle(element);
+				return {
+					container: element.getBoundingClientRect().toJSON(), toast: toast.getBoundingClientRect().toJSON(),
+					position: styles.position, bottom: styles.bottom, zIndex: styles.zIndex,
+					paddingBottom: parseFloat(styles.paddingBottom), paddingRight: parseFloat(styles.paddingRight),
+					viewport: { width: innerWidth, height: innerHeight },
+				};
+			});
+			measurements.push({ theme, ...geometry });
+			const tolerance = 1; // CSS-pixel rounding at viewport and padding boundaries.
+			assert.equal(geometry.position, "fixed");
+			assert.equal(geometry.bottom, "0px");
+			assert.equal(geometry.zIndex, "1080");
+			assert.ok(Math.abs(geometry.container.bottom - viewport.height) <= tolerance, JSON.stringify(geometry));
+			assert.ok(geometry.container.top > viewport.height / 2, `toast container stretched or top-anchored: ${JSON.stringify(geometry)}`);
+			assert.ok(geometry.toast.top > viewport.height / 2 && geometry.toast.left >= 0 && geometry.toast.right <= viewport.width && geometry.toast.bottom <= viewport.height, JSON.stringify(geometry));
+			assert.ok(geometry.paddingBottom > 0);
+			assert.ok(Math.abs(viewport.height - geometry.toast.bottom - geometry.paddingBottom) <= tolerance, JSON.stringify(geometry));
+			if (viewport.width > 576) {
+				assert.ok(geometry.paddingRight > 0);
+				assert.ok(Math.abs(viewport.width - geometry.toast.right - geometry.paddingRight) <= tolerance, JSON.stringify(geometry));
+			} else {
+				assert.ok(geometry.container.width <= 360 + tolerance, JSON.stringify(geometry));
+				assert.ok(Math.abs((geometry.toast.left + geometry.toast.right) / 2 - viewport.width / 2) <= tolerance, JSON.stringify(geometry));
+			}
+			const close = toast.getByRole("button", { name: "Close", exact: true });
+			await expect(close).toHaveAttribute("type", "button");
+			await expect(close).toHaveAttribute("data-bs-dismiss", "toast");
+			await expect(close).toHaveClass(/\bbtn-close-white\b/);
+			await page.screenshot({ path: testInfo.outputPath(`toast-${theme}.png`) });
+			await close.click();
+			await expect(toast).toBeHidden();
+			await page.evaluate(() => window.justUpToast.show("Settings saved", "success"));
+			await expect(toast).toBeVisible();
+			await expect(toast).not.toHaveClass(/\bshowing\b/);
+			await page.getByRole("button", { name: "Open", exact: true }).focus();
+			await page.keyboard.press("Tab");
+			await expect(close).toBeFocused();
+			await page.keyboard.press("Enter");
+			await expect(toast).toBeHidden();
+		}
+		await testInfo.attach("toast-geometry", { body: JSON.stringify(measurements, null, 2), contentType: "application/json" });
+		assert.deepEqual(errors, [], errors.join("\n"));
+	});
+}
 
 test("Signal switch stays off while the Signal account is not registered @modal @recipient-channels", async ({ page, base }) => {
 	const errors = [];

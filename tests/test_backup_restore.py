@@ -1674,6 +1674,10 @@ class TestHostileBackupContent:
         )
         _assert_rejected(env, _archive(tmp_path / "fk.tar.bz2", dangling), "foreign_key_check")
 
+    def test_malformed_foreign_key_definition_is_a_controlled_rejection(self, env, tmp_path: Path):
+        malformed = _app_db_with("CREATE TABLE malformed_reference(value TEXT REFERENCES groups(description))")
+        _assert_rejected(env, _archive(tmp_path / "fk-mismatch.tar.bz2", malformed), "table layout differs")
+
     @pytest.mark.parametrize("when", ["before", "after", "close-error"])
     def test_invalid_connection_state_during_staging_validation_rejects_the_backup(
         self, env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str

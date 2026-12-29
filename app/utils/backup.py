@@ -416,8 +416,13 @@ def check_app_schema_compatible(db_file: Path) -> None:
         _log.error("Backup database %s has an incompatible schema (%s): %s", db_file.name, exc.kind, exc)
         if exc.kind == sqlite_db.SCHEMA_CORRUPT:
             raise BackupError("Backup corrupt! Cannot be imported. (Database is not a valid SQLite file)") from exc
-        if exc.kind == sqlite_db.SCHEMA_DRIFT and conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
-            raise BackupError("Backup foreign_key_check failed; existing data was not changed.") from exc
+        if exc.kind == sqlite_db.SCHEMA_DRIFT:
+            try:
+                foreign_key_failure = conn.execute("PRAGMA foreign_key_check").fetchone() is not None
+            except sqlite3.Error:
+                foreign_key_failure = False
+            if foreign_key_failure:
+                raise BackupError("Backup foreign_key_check failed; existing data was not changed.") from exc
         stored = "unversioned" if exc.version in (None, 0) else str(exc.version)
         raise BackupError(
             f"Backup incompatible! Its database schema (version {stored}) is not supported by this release "

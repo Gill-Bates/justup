@@ -29,6 +29,55 @@ const ERROR_MESSAGES = {
 };
 
 let _usersCache = [];
+let usersSearchQuery = '';
+
+function applyUserSearch() {
+	const input = document.getElementById('users-search');
+	const container = document.getElementById('users-list');
+	if (!input || !container || !window.JuListFilter) return;
+	usersSearchQuery = input.value;
+	const needle = window.JuListFilter.normalizeQuery(input.value);
+	const rows = container.querySelectorAll('tbody tr[data-search]');
+	const hits = window.JuListFilter.filterRows(rows, needle);
+	const ready = container.dataset.usersState === 'ready';
+	const noMatch = needle !== '' && rows.length > 0 && hits === 0;
+	const clear = document.getElementById('users-search-clear');
+	if (clear) clear.hidden = input.value === '';
+	const empty = document.getElementById('users-search-empty');
+	if (empty) empty.hidden = !ready || !noMatch;
+	const term = document.getElementById('users-search-term');
+	if (term) term.textContent = ready && noMatch ? '"' + input.value.trim() + '"' : '';
+	const table = container.querySelector('table');
+	if (table) table.hidden = noMatch;
+	const status = document.getElementById('users-search-status');
+	if (!status) return;
+	if (container.dataset.usersState === 'loading') status.textContent = 'Loading users…';
+	else if (container.dataset.usersState === 'error') status.textContent = ERROR_MESSAGES.LOAD_USERS_FAILED;
+	else status.textContent = ready && rows.length === 0 ? 'No users configured yet.'
+		: ready && needle !== '' ? window.JuListFilter.statusMessage(hits, 'user') : '';
+}
+
+function clearUserSearch() {
+	const input = document.getElementById('users-search');
+	if (!input) return;
+	input.value = '';
+	applyUserSearch();
+	input.focus();
+}
+
+// The query stays in memory across HTMX pane replacements, never in URL, storage or logs.
+document.addEventListener('input', (event) => {
+	if (event.target.id === 'users-search') applyUserSearch();
+});
+document.addEventListener('keydown', (event) => {
+	if (event.target.id === 'users-search' && event.key === 'Escape' && !event.isComposing && event.target.value !== '') {
+		event.preventDefault();
+		clearUserSearch();
+	}
+});
+document.addEventListener('click', (event) => {
+	if (event.target.closest('#users-search-clear, #users-search-reset')) clearUserSearch();
+});
 
 // ─── Notification channels of the user's recipient (create and edit dialogs) ─────────────────
 // Field ids are `<prefix>-signal-enabled|phone|email-enabled|email|recipient-enabled|all-targets`.
@@ -246,13 +295,17 @@ async function loadUsers() {
 		return;
 	}
 
+	container.dataset.usersState = 'loading';
+	applyUserSearch();
 	try {
 		const response = await window.apiFetch('/users');
 		if (!response.ok) throw new Error('HTTP ' + response.status);
 
 		const users = await response.json();
-		if (generation !== usersGeneration) return;
-		_usersCache = Array.isArray(users) ? users : [];
+		if (generation !== usersGeneration || document.getElementById('users-list') !== container) return;
+		if (!Array.isArray(users)) throw new Error('Unexpected users response');
+		_usersCache = users;
+		container.dataset.usersState = 'ready';
 
 		if (_usersCache.length === 0) {
 			container.innerHTML = `
@@ -261,6 +314,7 @@ async function loadUsers() {
 					<p class="mb-0">No users configured yet.</p>
 				</div>
 			`;
+			applyUserSearch();
 			return;
 		}
 
@@ -314,7 +368,7 @@ async function loadUsers() {
 
 
 			html += `
-				<tr data-user-id="${user.id}">
+				<tr data-user-id="${user.id}" data-search="${escapeAttr([user.username, user.recipient?.email, user.is_admin ? 'Admin' : 'User'].filter(Boolean).join(' '))}">
 					<td data-label="Username" class="user-cell ju-cell-text">
 						<span class="d-flex align-items-center gap-2">
 							<span class="material-icons" style="font-size: 20px;" aria-hidden="true">person</span>
@@ -361,18 +415,26 @@ async function loadUsers() {
 
 		html += '</tbody></table>';
 		container.innerHTML = html;
+		applyUserSearch();
 
 		// Format timestamps with the shared rule (honours the UTC display setting)
 		window.JuLocalTime?.init(container);
 
 	} catch (error) {
-		if (generation !== usersGeneration) return;
+		if (generation !== usersGeneration || document.getElementById('users-list') !== container) return;
 		console.error('Load users error:', error);
+		container.dataset.usersState = 'error';
 		container.innerHTML = '<div class="text-center text-danger py-4">' + ERROR_MESSAGES.LOAD_USERS_FAILED + '</div>';
+		applyUserSearch();
 	}
 }
 
 function initUsersHandlers() {
+	const input = document.getElementById('users-search');
+	if (input && !input.dataset.searchInitialized) {
+		input.dataset.searchInitialized = 'true';
+		input.value = usersSearchQuery;
+	}
 	const container = document.getElementById('users-list');
 	if (!container || container.dataset.handlersInitialized) return;
 	container.dataset.handlersInitialized = 'true';

@@ -42,6 +42,11 @@ and committing the database row deletion. A drain timeout leaves the files and r
 intact for retry. If file removal fails, the row is kept and the request fails with
 `500`; some files may already have been removed. Fix the storage error before retrying.
 
+Resetting measurements uses the same admission fence. A measurement cycle that began
+before the reset cannot recreate metrics, cached status or alerts afterwards; a fresh
+cycle is required. This fence coordinates this application process, not external
+programs opening the target database files.
+
 !!! warning "Known limitation (1.0)"
     If the database commit fails after file removal, the target remains with an
     empty history. The request returns `500` and logs `delete failed at commit`;

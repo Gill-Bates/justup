@@ -93,6 +93,10 @@ native-module checkers; keep each tested wheel's source commit, filename and SHA
 The browser checks for local flags use Chromium and WebKit; WebKit is not evidence for real iOS
 Safari. PDF flag rendering still uses the separate PNG loader.
 
+The Auth Toolkit's mail-code and passkey modules require their optional extras. justUp! uses the
+base honeypot API; missing extras are not a failed base import, but the full optional-module
+import check must remain reported as incomplete rather than suppressed.
+
 Complete release acceptance requires native amd64 and arm64 CI image checks, identical tested
 and shipped artifact hashes, and scanner reports for the actual built image. A local source test
 or Docker build-check does not establish those results. Cleanup simplification coverage belongs

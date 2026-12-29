@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -1068,6 +1070,222 @@ def test_deleted_store_rejects_stale_scheduler_write_and_accepts_new_cycle(db_pa
     current = scheduler.tsdb_db.storage_generation()
     assert sched._write_metric_points(None, 1, 30, utcnow(), [("ping_up", 1)], asyncio.Event(), current)
     assert [p.value for p in scheduler.tsdb_db.query(root, target_id=1, metric="ping_up")] == [1]
+
+
+def test_reset_after_metric_append_discards_status_and_alert_publication(db_path, tmp_path):
+    from app.api import targets
+
+    target_id = _target(db_path, enable_http_check=True, enable_cert_expiration=True)
+    sched = _sched(db_path, tmp_path)
+    sched._refresh_targets(utcnow())
+    rt = sched._rt[target_id]
+    down_since = utcnow() - timedelta(minutes=10)
+    rt.down_since_by_service["http"] = down_since
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(tsdb_dir=sched._tsdb_dir)),
+        headers={},
+        client=None,
+    )
+    append_points = scheduler.tsdb_db.append_points
+
+    def append_then_reset(*args, **kwargs):
+        assert append_points(*args, **kwargs)
+        conn = sqlite_db.connect(db_path)
+        try:
+            revision = sqlite_db.get_target(conn, target_id)["updated_at"]
+            response = targets.reset_metrics(target_id, request, conn=conn, user={"username": "operator"})
+            assert response.status_code == 204
+            assert sqlite_db.get_target(conn, target_id)["updated_at"] == revision
+            assert sqlite_db.get_target_status(conn, target_id) is None
+        finally:
+            sqlite_db.close_connection(conn)
+        return True
+
+    http_down = scheduler.checks.CheckResult(ok=False, detail="connection refused")
+    cert_expiring = scheduler.checks.CheckResult(ok=True, value={"remaining_days": 3})
+    dispatcher = _dispatcher_recording(sched)
+    with (
+        mock.patch.object(scheduler.checks, "http_head", mock.AsyncMock(return_value=http_down)),
+        mock.patch.object(scheduler.checks, "cert_expiration", mock.AsyncMock(return_value=cert_expiring)),
+        mock.patch.object(scheduler.tsdb_db, "append_points", append_then_reset),
+        mock.patch.object(scheduler.event_bus, "publish") as publish,
+    ):
+        asyncio.run(sched._run_target(target_id, utcnow()))
+
+    conn = sqlite_db.connect(db_path)
+    try:
+        assert sqlite_db.get_target_status(conn, target_id) is None
+    finally:
+        sqlite_db.close_connection(conn)
+    assert not (sched._tsdb_dir / f"target-{target_id}.db").exists()
+    assert _alert_rows(db_path) == []
+    assert _outbox(db_path) == []
+    assert rt.current_alert_id is None
+    assert not rt.cert_alert_sent and rt.cert_alert_id is None
+    assert rt.down_since_by_service["http"] == down_since
+    assert rt.last_uptime_calc_at is None
+    assert rt.consecutive_failures == rt.consecutive_successes == 0
+    publish.assert_called_once_with("target.changed", {"target_id": target_id})
+    dispatcher.dispatch_alert.assert_not_called()
+
+    with (
+        mock.patch.object(scheduler.checks, "http_head", mock.AsyncMock(return_value=http_down)),
+        mock.patch.object(scheduler.checks, "cert_expiration", mock.AsyncMock(return_value=cert_expiring)),
+    ):
+        asyncio.run(sched._run_target(target_id, utcnow()))
+    conn = sqlite_db.connect(db_path)
+    try:
+        status = sqlite_db.get_target_status(conn, target_id)
+        assert status["overall_status"] == TargetStatus.DOWN
+        assert status["cert_days_left"] == 3
+    finally:
+        sqlite_db.close_connection(conn)
+    assert len(_alert_rows(db_path)) == 2
+    assert len(_outbox(db_path)) == 2
+    assert rt.cert_alert_sent and rt.current_alert_id is not None
+    dispatcher.dispatch_alert.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["certificate", "status", "availability"])
+def test_reset_cannot_interleave_with_cycle_publication(db_path, tmp_path, phase):
+    from fastapi import HTTPException
+
+    from app.api import targets
+
+    target_id = _target(db_path, enable_http_check=True, enable_cert_expiration=True)
+    sched = _sched(db_path, tmp_path)
+    sched._refresh_targets(utcnow())
+    sched._rt[target_id].down_since_by_service["http"] = utcnow() - timedelta(minutes=10)
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(tsdb_dir=sched._tsdb_dir)), headers={}, client=None
+    )
+    drain_tsdb = scheduler.tsdb_db.drain_tsdb
+    attempted = []
+
+    def reset_during_publication():
+        conn = sqlite_db.connect(db_path)
+        try:
+            with (
+                mock.patch.object(scheduler.tsdb_db, "drain_tsdb", lambda root: drain_tsdb(root, timeout=0)),
+                pytest.raises(HTTPException) as refused,
+            ):
+                targets.reset_metrics(target_id, request, conn=conn, user={"username": "operator"})
+            assert refused.value.status_code == 503
+            attempted.append(phase)
+        finally:
+            sqlite_db.close_connection(conn)
+
+    if phase == "status":
+        original = sqlite_db.set_target_status_snapshot
+
+        def publish(*args, **kwargs):
+            reset_during_publication()
+            return original(*args, **kwargs)
+
+        patched = mock.patch.object(sqlite_db, "set_target_status_snapshot", publish)
+    else:
+        method = "_maybe_cert_alert" if phase == "certificate" else "_maybe_alert"
+        original = getattr(sched, method)
+
+        async def publish(*args, **kwargs):
+            await asyncio.to_thread(reset_during_publication)
+            return await original(*args, **kwargs)
+
+        patched = mock.patch.object(sched, method, publish)
+
+    with (
+        patched,
+        mock.patch.object(
+            scheduler.checks, "http_head", mock.AsyncMock(return_value=scheduler.checks.CheckResult(ok=False))
+        ),
+        mock.patch.object(
+            scheduler.checks,
+            "cert_expiration",
+            mock.AsyncMock(return_value=scheduler.checks.CheckResult(ok=True, value={"remaining_days": 3})),
+        ),
+    ):
+        asyncio.run(sched._run_target(target_id, utcnow()))
+
+    assert attempted == [phase]
+    assert len(_alert_rows(db_path)) == len(_outbox(db_path)) == 2
+    conn = sqlite_db.connect(db_path)
+    try:
+        assert sqlite_db.get_target_status(conn, target_id)["overall_status"] == TargetStatus.DOWN
+        assert targets.reset_metrics(target_id, request, conn=conn, user={"username": "operator"}).status_code == 204
+        assert sqlite_db.get_target_status(conn, target_id) is None
+    finally:
+        sqlite_db.close_connection(conn)
+    assert _alert_rows(db_path) == _outbox(db_path) == []
+    assert not (sched._tsdb_dir / f"target-{target_id}.db").exists()
+
+
+def test_cancelled_cycle_worker_cannot_publish_after_reset(db_path, tmp_path):
+    from app.api import targets
+
+    target_id = _target(db_path, enable_http_check=True)
+    sched = _sched(db_path, tmp_path)
+    sched._refresh_targets(utcnow())
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(tsdb_dir=sched._tsdb_dir)), headers={}, client=None
+    )
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    publication_conn = sched._publication_conn
+
+    @contextmanager
+    def delayed_publication(generation):
+        started.set()
+        try:
+            assert release.wait(5), "Publication worker was not released"
+            with publication_conn(generation) as conn:
+                yield conn
+        finally:
+            finished.set()
+
+    def reset():
+        conn = sqlite_db.connect(db_path)
+        try:
+            response = targets.reset_metrics(target_id, request, conn=conn, user={"username": "operator"})
+            assert response.status_code == 204
+        finally:
+            sqlite_db.close_connection(conn)
+
+    async def scenario():
+        task = asyncio.create_task(sched._run_target(target_id, utcnow()))
+        try:
+            async with asyncio.timeout(5):
+                assert await asyncio.to_thread(started.wait, 5), "Publication worker did not start"
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                await asyncio.to_thread(reset)
+                release.set()
+                assert await asyncio.to_thread(finished.wait, 5), "Publication worker did not finish"
+        finally:
+            release.set()
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    with (
+        mock.patch.object(sched, "_publication_conn", delayed_publication),
+        mock.patch.object(
+            scheduler.checks, "http_head", mock.AsyncMock(return_value=scheduler.checks.CheckResult(ok=True))
+        ),
+        mock.patch.object(
+            sqlite_db, "set_target_status_snapshot", wraps=sqlite_db.set_target_status_snapshot
+        ) as status,
+        mock.patch.object(scheduler.event_bus, "publish") as publish,
+    ):
+        asyncio.run(scenario())
+    status.assert_not_called()
+    publish.assert_called_once_with("target.changed", {"target_id": target_id})
+    conn = sqlite_db.connect(db_path)
+    try:
+        assert sqlite_db.get_target_status(conn, target_id) is None
+    finally:
+        sqlite_db.close_connection(conn)
+    assert _alert_rows(db_path) == _outbox(db_path) == []
+    assert not (sched._tsdb_dir / f"target-{target_id}.db").exists()
 
 
 # ── D5: the outbox is the only alert delivery path ─────────────────────────────
