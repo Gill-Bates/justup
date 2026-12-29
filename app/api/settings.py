@@ -184,15 +184,6 @@ def update_settings(payload: SettingsUpdate, conn=Depends(get_conn), _admin=Depe
             and value is None
         ):
             raise HTTPException(status_code=422, detail=f"{k} must not be null")
-        if k in {
-            SettingKeys.THEME,
-            SettingKeys.PDF_PAGE_SIZE,
-            SettingKeys.PDF_EXPORT_ENABLED,
-            SettingKeys.SIGNAL_CHANNEL_ENABLED,
-            SettingKeys.USE_UTC_DASHBOARD,
-            SettingKeys.GEOIP_AUTO_UPDATE,
-        } and value is None:
-            raise HTTPException(status_code=422, detail=f"{k} must not be null")
         if k in NON_NULL_RUNTIME_KEYS and value is None:
             raise HTTPException(status_code=422, detail=f"{k} must not be null")
         if k == SettingKeys.QUALITY_TARGETS and value is not None:

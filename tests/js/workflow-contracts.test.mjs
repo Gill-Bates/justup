@@ -198,7 +198,7 @@ test("every layout spec tag is selected by a CI grep or tests/layout/run.mjs", (
     + readFileSync(new URL("run.mjs", layoutDir), "utf8");
   const tags = new Set();
   for (const file of readdirSync(layoutDir).filter((name) => name.endsWith(".spec.mjs"))) {
-    for (const match of readFileSync(new URL(file, layoutDir), "utf8").matchAll(/(?:test|describe)\(\s*[`"'][^\n]*?(@[a-z][a-z0-9-]+)[`"']/g)) tags.add(`${file} ${match[1]}`);
+    for (const match of readFileSync(new URL(file, layoutDir), "utf8").matchAll(/(?:test|staticTest|describe)\(\s*[`"'][^\n]*?(@[a-z][a-z0-9-]+)[`"']/g)) tags.add(`${file} ${match[1]}`);
   }
   assert.ok(tags.size > 20, "the tag scan found the specs");
   const unselected = [...tags].filter((entry) => !selectors.includes(entry.split(" ")[1]));
