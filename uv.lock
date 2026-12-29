@@ -761,6 +761,19 @@ version = "0.2.1"
 source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fwatchdog&rev=gillbates-watchdog-v0.2.1#cc8640e73db981ed620057ba0415639d3954c348" }
 
 [[package]]
+name = "gillbates-tsdb-sqlite"
+version = "0.2.7"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Ftsdb-sqlite&rev=gillbates-tsdb-sqlite-v0.2.7#fb2baa4d37de5d904748e3b41c7ef72099790c0b" }
+dependencies = [
+    { name = "gillbates-sqlite-toolkit" },
+]
+
+[[package]]
+name = "gillbates-ci-toolkit"
+version = "0.1.1"
+source = { git = "https://github.com/Gill-Bates/python-libraries.git?subdirectory=packages%2Fci-toolkit&rev=d09670e4070074b091b5705cd261a06a12eae980#d09670e4070074b091b5705cd261a06a12eae980" }
+
+[[package]]
 name = "justup"
 version = "1.0.4"
 source = { editable = "." }

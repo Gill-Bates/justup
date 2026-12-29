@@ -34,6 +34,7 @@ WORKDIR /build
 # pip is the one shipped in the digest-pinned base image and is not upgraded here.
 COPY pyproject.toml /build/pyproject.toml
 COPY tools/pyproject-deps.py /build/tools/pyproject-deps.py
+COPY tools/pipeline_common.py /build/tools/pipeline_common.py
 RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
     test -n "$BUILD_DATE" \
  && python /build/tools/pyproject-deps.py > /tmp/requirements-all.txt \
@@ -44,7 +45,7 @@ RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
         /tmp/libs-wheels/sslyze-7.0.1-py3-none-any.whl -r /tmp/requirements-runtime.txt \
  && test "$(find /tmp/libs-wheels -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < /tmp/requirements-shared.txt)" \
  && pip install --no-cache-dir --root-user-action=ignore \
-        /tmp/libs-wheels/gillbates_*.whl \
+         --no-deps --no-compile /tmp/libs-wheels/gillbates_*.whl \
  && pip check \
  && rm -rf /tmp/requirements-all.txt /tmp/requirements-runtime.txt /tmp/requirements-shared.txt
 import hashlib, pathlib, tomllib, zipfile

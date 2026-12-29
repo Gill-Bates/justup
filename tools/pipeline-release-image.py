@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+#
+# tools/pipeline-release-image.py
+# Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
+#
+
 """Transfer a checked local image to publication without rebuilding or executing it.
 
 Commands: export, verify, push. Inputs come from IMAGE_ARCH, TEST_IMAGE,
