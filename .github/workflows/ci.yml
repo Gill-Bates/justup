@@ -2,8 +2,9 @@
 # .github/workflows/ci.yml
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 #
-# CI validates branch heads and PR merge results; docker-build.yml reuses its exact-tag wheels.
-# docs-build.yml owns site deployment; legacy development wheel builds remain until artifact migration.
+# CI runs lightweight checks on branches/PRs and builds native wheels, full pytest and browser
+# matrices only for v* tags, docker-build.yml (workflow_call) or workflow_dispatch (run-full).
+# docs-build.yml owns site deployment.
 #
 
 name: CI
@@ -13,10 +14,17 @@ on:
   push:
     branches:
       - "**"
+    tags:
+      - "v*"
   pull_request:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      run-full:
+        description: Build native wheels and run full pytest and browser suites
+        type: boolean
+        default: false
   # The release workflow calls this as its gate, independent of push and PR filters.
   workflow_call:
     secrets:
@@ -38,6 +46,46 @@ defaults:
     shell: bash
 
 jobs:
+  # Lightweight checks for branch/PR runs without building private native wheels.
+  dev-checks:
+    name: Ruff + dependency-free tests
+    needs: [workflows, manifest, container, frontend, source-scan]
+    if: ${{ !(github.event_name == 'workflow_call' || (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.run-full)) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bootstrap pipeline runner
+        env:
+          CI_REQUIRED_TOOLS: git
+        run: python3 tools/pipeline_common.py
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install dev tools (pinned)
+        run: |
+          set -euo pipefail
+          python tools/pyproject-deps.py dev > "$RUNNER_TEMP/requirements-dev.txt"
+          pip install --only-binary=:all: -r "$RUNNER_TEMP/requirements-dev.txt"
+      - name: Ruff
+        run: ruff check --output-format=github .
+      - name: Ruff format
+        run: ruff format --check .
+      - name: Dependency-free workflow and release-tool tests
+        run: pytest -q --noconftest tests/test_workflow_contracts.py tests/test_release_tools.py
+      - name: Report development coverage gap
+        if: always()
+        run: |
+          set -euo pipefail
+          printf '%s\n' '::warning::Development run validates static checks, linting and dependency-free tests only. Native gillbates wheels, full pytest and browser matrices run on v* tags, workflow_call or workflow_dispatch (run-full=true).'
+          printf '%s\n' 'Development coverage gap: native gillbates-* wheels, the full pytest suite and Chromium/WebKit browser matrices did NOT run on this branch push. Run them via a v* tag, docker-build.yml (workflow_call) or manual workflow_dispatch with run-full=true.' >> "$GITHUB_STEP_SUMMARY"
+
   # The gillbates-* wheels are built here once per run and architecture, in the base image family
   # of the runtime image. The test jobs install them and docker-build.yml builds its images from
   # them, so the wheels that pass the tests are the wheels that ship. Native runners: a CI runner
@@ -45,6 +93,7 @@ jobs:
   wheels:
     name: Wheels (${{ matrix.arch }})
     needs: [workflows, manifest, container, frontend, source-scan]
+    if: ${{ github.event_name == 'workflow_call' || (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.run-full) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -538,7 +587,7 @@ jobs:
   browser:
     name: Chromium + WebKit UI regressions
     needs: browser-shards
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'workflow_call' || (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.run-full)) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
 

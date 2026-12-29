@@ -231,10 +231,20 @@ test("the browser gate keeps the required check name and fails unless every shar
   const gate = ciWorkflow.jobs.browser;
   assert.equal(gate.name, "Chromium + WebKit UI regressions");
   assert.equal(gate.needs, "browser-shards");
-  assert.equal(gate.if, "${{ always() }}", "the gate must report even when a shard failed or was cancelled");
+  assert.match(gate.if, /^\$\{\{\s*always\(\)\s*&&\s*\(.*\)\s*\}\}$/, "the gate must report on full runs even when a shard failed or was cancelled");
   assert.equal(gate["continue-on-error"], undefined);
   const run = gate.steps.map((step) => step.run ?? "").join("\n");
   assert.match(run, /\[ "\$SHARDS_RESULT" = "success" \]/);
+});
+
+test("development runs skip native wheel builds and report the coverage gap", () => {
+  const wheels = ciWorkflow.jobs.wheels;
+  assert.match(wheels.if, /github\.event_name == 'workflow_call'/);
+  assert.match(wheels.if, /github\.ref_type == 'tag'/);
+  assert.match(wheels.if, /inputs\.run-full/);
+  const dev = ciWorkflow.jobs["dev-checks"];
+  assert.ok(dev, "lightweight dev-checks job is present");
+  assert.ok(dev.steps.some((step) => step.name === "Report development coverage gap"));
 });
 
 test("CI pins one explicit Node.js major in every setup-node step", () => {
