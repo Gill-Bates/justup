@@ -147,6 +147,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def conn(data_dir: Path):
+    crypto.validate_encryption_key()
     connection = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
     sqlite_db.init_schema(connection)
     yield connection
@@ -271,9 +272,9 @@ def test_sender_without_registered_account_raises() -> None:
         _backend([]).get_valid_sender(None)
 
 
-def test_backend_ignores_sender_env(monkeypatch) -> None:
+def test_backend_ignores_sender_env(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("SIGNAL_SENDER_NUMBER", "+491701111111")
-    backend = SignalCliBackend(cli_path="/bin/true", data_dir="/tmp/x")  # noqa: S108 - never used
+    backend = SignalCliBackend(cli_path="/bin/true", data_dir=str(tmp_path / "signal"))
     assert backend._sender is None  # noqa: SLF001 - verifies env is not consulted
 
 

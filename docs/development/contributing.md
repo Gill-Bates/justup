@@ -53,9 +53,11 @@ Every data table follows one contract in `ui.css` ("Responsive data tables"); a 
 ## Versioning and release
 
 - The version lives only in `pyproject.toml`.
-- Direct runtime dependencies are in `pyproject.toml`. Docker and CI resolve the
-  newest compatible wheels at install time. The vendored SSLyze wheel stays pinned
-  to its local version and is checked against `docker/vendor/PROVENANCE.json`.
+- Direct runtime dependencies are in `pyproject.toml`. Private package builds use the
+  source commits recorded in `uv.lock`; `tools/pyproject-deps.py --locked` exports them.
+  The `ci` extra contains the CI toolkit and is built separately from runtime wheels.
+  SSLyze is pinned to the official `7.0.1` wheel, whose metadata and SHA-256 are checked
+  before installation. Public runtime dependencies still resolve at install time.
 - Release: set the version, update `CHANGELOG.md`, push the tag `vX.Y.Z`.
 - Version format: three numeric parts `X.Y.Z`, optionally with a prerelease suffix
   (`X.Y.Z-rc.1`). `docker-build.yml` and `ci.yml` both check `pyproject.toml` with
@@ -66,3 +68,32 @@ Every data table follows one contract in `ui.css` ("Responsive data tables"); a 
   the ` - date` part to be found.
 
 justUp! is released under the Mozilla Public License 2.0; contributions are accepted under it.
+
+## Resource cleanup contracts
+
+| Owner | Cleanup boundary | Focused checks |
+| --- | --- | --- |
+| Uvicorn signal adapter | Close SSE streams once; preserve framework signal escalation and restore handlers | `tests/test_main_entrypoint.py`, `tests/test_live_events.py` |
+| Application lifespan | Stop service restart admission before awaiting tasks; close GeoIP readers and SQLite connections after background users stop | `tests/test_bootstrap_admin.py`, `tests/test_geoip_asn_update.py` |
+| Service supervisor | Cancel maintenance timers at shutdown; maintenance waiting is not recovery or heartbeat uptime | `tests/test_supervisor.py`, `tests/test_service_alerts.py` |
+| TSDB adapter | Drain active operations before deleting a target store; a timed-out drain leaves the store intact for retry | `tests/test_group_target_atomicity.py`, `tests/test_tsdb_query.py` |
+| Backup response | Snapshot native SQLite stores; remove temporary archives on errors, stream completion or an unstarted response | `tests/test_backup_restore.py` |
+| Internal encryption | Keep the service-owned key directory and identity persistent; reject missing, changed or unsafe keys before secret use | `tests/test_utils_hardening.py`, `tests/test_smtp_scheduler_send.py` |
+
+Keep test output, compiler caches, screenshots and disposable environments in a task-specific
+temporary directory. Remove only that directory after verification; never delete another
+session's artifacts or stop its test processes. A failed cleanup is a verification gap, not a
+successful resource-release result.
+
+### Integration verification
+
+Run the focused tests for each changed owner through `tools/run-limited.sh`. Test the compiled
+private wheels, not only catalog source imports. Use the producer's wheel, installed-tree and
+native-module checkers; keep each tested wheel's source commit, filename and SHA-256 together.
+The browser checks for local flags use Chromium and WebKit; WebKit is not evidence for real iOS
+Safari. PDF flag rendering still uses the separate PNG loader.
+
+Complete release acceptance requires native amd64 and arm64 CI image checks, identical tested
+and shipped artifact hashes, and scanner reports for the actual built image. A local source test
+or Docker build-check does not establish those results. Cleanup simplification coverage belongs
+to its scoped report; it is separate from functional integration tests.

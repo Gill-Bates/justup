@@ -7,11 +7,13 @@
 
 """Native store durability, atomic cycles, verified snapshots and fail-closed corruption."""
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 import pytest
-from gillbates_tsdb_sqlite import DatabaseCorruptError, StoreOptions, open_store
+from gillbates_tsdb_sqlite import DatabaseCorruptError, StoreBusyError, StoreOptions, open_store
 
 from app.db import tsdb
 
@@ -232,4 +234,161 @@ def test_deleted_target_housekeeping_is_a_noop_and_does_not_recreate_store(tmp_p
     assert tsdb.delete_target(tmp_path, 1)
     result = tsdb.housekeep_target(tmp_path, 1, 30)
     assert result.complete and result.rollups == {} and result.points_flushed == 0
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("operation", ["query", "windows", "display", "list", "write", "housekeep", "snapshot"])
+def test_removal_refuses_to_unlink_while_a_native_file_user_is_running(tmp_path, monkeypatch, operation):
+    assert _batch(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    native_open = tsdb.open_store
+    native_drain = tsdb.drain_tsdb
+
+    def opened(*args, **kwargs):
+        store = native_open(*args, **kwargs)
+        entered.set()
+        if not release.wait(5):
+            store.close()
+            raise TimeoutError("file user was not released")
+        return store
+
+    calls = {
+        "query": lambda: tsdb.query(tmp_path, target_id=1, metric="http_up"),
+        "windows": lambda: tsdb.count_binary_points(tmp_path, target_id=1, metric="http_up"),
+        "display": lambda: tsdb.query_display_series(
+            tmp_path, target_id=1, metric="http_up", since=NOW, until=NOW, bucket_seconds=300
+        ),
+        "list": lambda: tsdb.list_metrics(tmp_path, 1),
+        "write": lambda: _batch(tmp_path, at=NOW + timedelta(minutes=1)),
+        "housekeep": lambda: tsdb.housekeep_target(tmp_path, 1),
+        "snapshot": lambda: tsdb.snapshot_tsdb(tmp_path, tmp_path / "snapshot"),
+    }
+    monkeypatch.setattr(tsdb, "open_store", opened)
+    monkeypatch.setattr(tsdb, "drain_tsdb", lambda root: native_drain(root, timeout=0))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(calls[operation])
+        try:
+            assert entered.wait(5), "native file user did not open its store"
+            assert not tsdb.delete_target(tmp_path, 1)
+            assert (tmp_path / "target-1.db").is_file()
+        finally:
+            release.set()
+        future.result(timeout=5)
+    assert tsdb.delete_target(tmp_path, 1)
+    assert tsdb.query(tmp_path, target_id=1, metric="http_up") == []
+
+
+def test_removal_waits_for_close_and_refuses_new_users_until_finished(tmp_path, monkeypatch):
+    assert _batch(tmp_path)
+    entered, release, waiting = threading.Event(), threading.Event(), threading.Event()
+
+    class ObservedCondition(threading.Condition):
+        def wait(self, timeout=None):
+            waiting.set()
+            return super().wait(timeout)
+
+    monkeypatch.setattr(tsdb, "_FILE_USERS", ObservedCondition())
+
+    def reader():
+        with tsdb.file_user(tmp_path), open_store(tmp_path / "target-1.db", read_only=True) as store:
+            entered.set()
+            assert release.wait(5), "reader was not released"
+            return store.verify().ok
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        read = pool.submit(reader)
+        removal = None
+        try:
+            assert entered.wait(5), "reader did not enter"
+            removal = pool.submit(tsdb.delete_target, tmp_path, 1)
+            assert waiting.wait(5), "removal did not start draining"
+            assert not removal.done()
+            assert (tmp_path / "target-1.db").is_file()
+            assert not _batch(tmp_path)
+            with pytest.raises(StoreBusyError):
+                tsdb.query(tmp_path, target_id=1, metric="http_up")
+        finally:
+            release.set()
+        assert read.result(timeout=5)
+        assert removal is not None and removal.result(timeout=5)
+    assert tsdb.query(tmp_path, target_id=1, metric="http_up") == []
+
+
+def test_owned_drain_refuses_reopening_and_releases_after_failure(tmp_path):
+    assert _batch(tmp_path)
+    with pytest.raises(OSError, match="metadata commit failed"), tsdb.drain_tsdb(tmp_path) as drained:
+        assert drained
+        assert not _batch(tmp_path)
+        with pytest.raises(StoreBusyError):
+            tsdb.query(tmp_path, target_id=1, metric="http_up")
+        assert tsdb.housekeep_target(tmp_path, 1).skipped
+        with pytest.raises(StoreBusyError):
+            tsdb.snapshot_tsdb(tmp_path, tmp_path / "snapshot")
+        assert not tsdb.delete_target(tmp_path, 1)
+        assert not tsdb.purge_tsdb(tmp_path)
+        assert tsdb.delete_target(tmp_path, 1, drained=True)
+        raise OSError("metadata commit failed")
+    assert _batch(tmp_path)
+    assert [p.value for p in tsdb.query(tmp_path, target_id=1, metric="http_up")] == [1]
+
+
+def test_removal_rejects_stale_check_and_accepts_fresh_next_check(tmp_path):
+    assert _batch(tmp_path)
+    generation = tsdb.storage_generation()
+    assert tsdb.delete_target(tmp_path, 1)
+    assert not tsdb.append_points(
+        tmp_path,
+        target_id=1,
+        points=[("http_up", 1)],
+        retention_days=30,
+        at=NOW,
+        lock_lost=lambda: False,
+        expected_generation=generation,
+    )
+    assert list(tmp_path.iterdir()) == []
+    assert tsdb.append_points(
+        tmp_path,
+        target_id=1,
+        points=[("http_up", 1)],
+        retention_days=30,
+        at=NOW,
+        lock_lost=lambda: False,
+        expected_generation=tsdb.storage_generation(),
+    )
+    assert [p.value for p in tsdb.query(tmp_path, target_id=1, metric="http_up")] == [1]
+
+
+def test_claiming_a_drain_cannot_bypass_the_file_user_fence(tmp_path):
+    assert _batch(tmp_path)
+    with pytest.raises(RuntimeError, match="owned, fully drained"):
+        tsdb.delete_target(tmp_path, 1, drained=True)
+    assert [p.value for p in tsdb.query(tmp_path, target_id=1, metric="http_up")] == [1]
+
+
+def test_purge_refuses_live_users_and_releases_its_fence_after_timeout(tmp_path, monkeypatch):
+    assert _batch(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    native_open = tsdb.open_store
+    native_drain = tsdb.drain_tsdb
+
+    def opened(*args, **kwargs):
+        store = native_open(*args, **kwargs)
+        entered.set()
+        if not release.wait(5):
+            store.close()
+            raise TimeoutError("reader was not released")
+        return store
+
+    monkeypatch.setattr(tsdb, "open_store", opened)
+    monkeypatch.setattr(tsdb, "drain_tsdb", lambda root: native_drain(root, timeout=0))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reader = pool.submit(tsdb.query, tmp_path, target_id=1, metric="http_up")
+        try:
+            assert entered.wait(5), "reader did not open the store"
+            assert not tsdb.purge_tsdb(tmp_path)
+            assert (tmp_path / "target-1.db").is_file()
+        finally:
+            release.set()
+        assert [p.value for p in reader.result(timeout=5)] == [1]
+    assert tsdb.purge_tsdb(tmp_path)
     assert list(tmp_path.iterdir()) == []

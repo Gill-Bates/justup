@@ -17,9 +17,11 @@ import re
 import shutil
 import sqlite3
 import statistics
+import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -67,6 +69,80 @@ _MICROSECOND = timedelta(microseconds=1)
 _DAY_US = 86_400_000_000
 _OPTIONS = StoreOptions(chunk_window_us=3_600_000_000, rollup_widths_us=(300_000_000, 3_600_000_000))
 _Window = tuple[str, datetime | None, datetime | None, int | None]
+_FILE_USERS = threading.Condition()
+_INFLIGHT: dict[Path, int] = {}
+_DRAINING: dict[Path, int] = {}
+_GENERATION = 0
+
+
+def storage_generation() -> int:
+    """Return the process-local revision used to reject checks started before a removal."""
+    with _FILE_USERS:
+        return _GENERATION
+
+
+@contextmanager
+def file_user(tsdb_dir: Path, expected_generation: int | None = None) -> Iterator[None]:
+    """Register a native file user's full open-to-close lifetime, rejecting drains and stale work."""
+    root = tsdb_dir.resolve()
+    with _FILE_USERS:
+        if root in _DRAINING:
+            raise StoreBusyError("TSDB files are being removed")
+        if expected_generation is not None and expected_generation != _GENERATION:
+            raise StoreBusyError("TSDB work belongs to a previous storage generation")
+        _INFLIGHT[root] = _INFLIGHT.get(root, 0) + 1
+    try:
+        yield
+    finally:
+        with _FILE_USERS:
+            remaining = _INFLIGHT[root] - 1
+            if remaining:
+                _INFLIGHT[root] = remaining
+            else:
+                del _INFLIGHT[root]
+                _FILE_USERS.notify_all()
+
+
+@contextmanager
+def drain_tsdb(tsdb_dir: Path, *, timeout: float = 30.0) -> Iterator[bool]:
+    """Refuse new file users and drain existing ones; keep the fence through the caller's commit.
+
+    The fence is process-local and directory-wide. Do not enter it from a file-user scope.
+    A timeout or competing drain yields False without removing files or retaining a fence.
+    """
+    if not math.isfinite(timeout) or timeout < 0:
+        raise ValueError("TSDB drain timeout must be finite and nonnegative")
+    root = tsdb_dir.resolve()
+    deadline = time.monotonic() + timeout
+    with _FILE_USERS:
+        acquired = root not in _DRAINING
+        if acquired:
+            _DRAINING[root] = threading.get_ident()
+    if not acquired:
+        yield False
+        return
+    try:
+        with _FILE_USERS:
+            while _INFLIGHT.get(root, 0):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                _FILE_USERS.wait(remaining)
+            drained = not _INFLIGHT.get(root, 0)
+        yield drained
+    finally:
+        with _FILE_USERS:
+            del _DRAINING[root]
+            _FILE_USERS.notify_all()
+
+
+def _invalidate_storage(tsdb_dir: Path) -> None:
+    global _GENERATION
+    root = tsdb_dir.resolve()
+    with _FILE_USERS:
+        if _DRAINING.get(root) != threading.get_ident() or _INFLIGHT.get(root, 0):
+            raise RuntimeError("Removing TSDB files requires an owned, fully drained fence")
+        _GENERATION += 1
 
 
 @dataclass(frozen=True)
@@ -180,20 +256,28 @@ def _rmtree_report(path: Path) -> bool:
 
 
 def purge_tsdb(tsdb_dir: Path) -> bool:
-    """Remove the store directory only after its callers have stopped using it."""
+    """Drain native file users before removing and recreating the store directory."""
     try:
-        if _exists(tsdb_dir) and not _rmtree_report(tsdb_dir):
-            return False
-        init_tsdb(tsdb_dir)
+        with drain_tsdb(tsdb_dir) as drained:
+            if not drained:
+                return False
+            _invalidate_storage(tsdb_dir)
+            if _exists(tsdb_dir) and not _rmtree_report(tsdb_dir):
+                return False
+            init_tsdb(tsdb_dir)
     except OSError as exc:
         _log.warning("TSDB directory recreation failed: %s", exc)
         return False
     return True
 
 
-def delete_target(tsdb_dir: Path, target_id: int) -> bool:
-    """Remove a target's store after the application has fenced its writers."""
+def delete_target(tsdb_dir: Path, target_id: int, *, drained: bool = False) -> bool:
+    """Remove a target's store; drained=True requires the caller to hold drain_tsdb."""
+    if not drained:
+        with drain_tsdb(tsdb_dir) as ready:
+            return ready and delete_target(tsdb_dir, target_id, drained=True)
     path = _db_path(tsdb_dir, target_id)
+    _invalidate_storage(tsdb_dir)
     files = tuple(Path(f"{path}{suffix}") for suffix in ("-wal", "-shm", "-journal", ""))
     try:
         for file in files:
@@ -206,6 +290,11 @@ def delete_target(tsdb_dir: Path, target_id: int) -> bool:
 
 def snapshot_tsdb(tsdb_dir: Path, dest: Path) -> int:
     """Back up each target with the native verified backup API; failures propagate."""
+    with file_user(tsdb_dir):
+        return _snapshot_tsdb(tsdb_dir, dest)
+
+
+def _snapshot_tsdb(tsdb_dir: Path, dest: Path) -> int:
     dest.mkdir(parents=True, exist_ok=True)
     copied = 0
     if not _exists(tsdb_dir):
@@ -254,6 +343,7 @@ def append_points(
     retention_days: int,
     at: datetime,
     lock_lost: Callable[[], bool],
+    expected_generation: int | None = None,
 ) -> bool:
     """Commit series creation and a whole check together, or return False without partial points."""
     path = _db_path(tsdb_dir, target_id)
@@ -273,19 +363,20 @@ def append_points(
             if not math.isfinite(number) or abs(number) > VALUE_ABS_MAX:
                 raise InvalidPointError("Metric values must be finite and within the native range")
             entries.append((name, number))
-        if not entries:
-            return not lock_lost()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open_store(path, options=_OPTIONS) as store, store.savepoint():
-            if lock_lost():
-                raise _CheckLockLostError
-            batch: dict[int, list[tuple[int, float]]] = {}
-            for name, number in entries:
-                sid = store.series(name).series_id
-                batch.setdefault(sid, []).append((stamp, number))
-            store.write_many(batch)
-            if lock_lost():
-                raise _CheckLockLostError
+        with file_user(tsdb_dir, expected_generation):
+            if not entries:
+                return not lock_lost()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open_store(path, options=_OPTIONS) as store, store.savepoint():
+                if lock_lost():
+                    raise _CheckLockLostError
+                batch: dict[int, list[tuple[int, float]]] = {}
+                for name, number in entries:
+                    sid = store.series(name).series_id
+                    batch.setdefault(sid, []).append((stamp, number))
+                store.write_many(batch)
+                if lock_lost():
+                    raise _CheckLockLostError
     except _CheckLockLostError:
         return False
     except (TsdbError, SqliteToolkitError, sqlite3.Error, OSError, OverflowError, ValueError) as exc:
@@ -334,11 +425,12 @@ def _load_windows(tsdb_dir: Path, target_id: int, windows: Sequence[_Window]) ->
     for metric, start, end, _level in windows:
         _metric_name(metric)
         _bounds(start, end)
-    if not _exists(path):
-        return [[] for _window in windows]
-    # A read-only savepoint joins all series in one WAL snapshot, without taking the write slot.
-    with open_store(path, options=_OPTIONS, read_only=True, create=False) as store, store.savepoint():
-        return [_read_points(store, metric, start, end, level=level) for metric, start, end, level in windows]
+    with file_user(tsdb_dir):
+        if not _exists(path):
+            return [[] for _window in windows]
+        # A read-only savepoint joins all series in one WAL snapshot, without taking the write slot.
+        with open_store(path, options=_OPTIONS, read_only=True, create=False) as store, store.savepoint():
+            return [_read_points(store, metric, start, end, level=level) for metric, start, end, level in windows]
 
 
 def query(
@@ -355,10 +447,13 @@ def query(
     path = _db_path(tsdb_dir, target_id)
     _metric_name(metric)
     _bounds(since, until)
-    if limit <= 0 or not _exists(path):
+    if limit <= 0:
         return []
-    with open_store(path, options=_OPTIONS, read_only=True, create=False) as store:
-        points = _read_points(store, metric, since, until, limit=None if latest else limit)
+    with file_user(tsdb_dir):
+        if not _exists(path):
+            return []
+        with open_store(path, options=_OPTIONS, read_only=True, create=False) as store:
+            points = _read_points(store, metric, since, until, limit=None if latest else limit)
     return points[-limit:] if latest else points
 
 
@@ -467,10 +562,11 @@ def query_availability_runs(
 
 def list_metrics(tsdb_dir: Path, target_id: int) -> list[str]:
     path = _db_path(tsdb_dir, target_id)
-    if not _exists(path):
-        return []
-    with open_store(path, options=_OPTIONS, read_only=True, create=False) as store:
-        return sorted(info.name for info in store.list_series())
+    with file_user(tsdb_dir):
+        if not _exists(path):
+            return []
+        with open_store(path, options=_OPTIONS, read_only=True, create=False) as store:
+            return sorted(info.name for info in store.list_series())
 
 
 def _aggregate_bucket(base: str, values: list[float]) -> float:
@@ -519,6 +615,29 @@ def housekeep_target(
     max_steps: int = 64,
 ) -> HousekeepingResult:
     """Flush, downsample then retain; budgets are cooperative between native calls, not a hard deadline."""
+    try:
+        with file_user(tsdb_dir):
+            return _housekeep_target(
+                tsdb_dir,
+                target_id,
+                retention_days,
+                budget_seconds=budget_seconds,
+                should_stop=should_stop,
+                max_steps=max_steps,
+            )
+    except StoreBusyError:
+        return HousekeepingResult(complete=False, skipped=True)
+
+
+def _housekeep_target(
+    tsdb_dir: Path,
+    target_id: int,
+    retention_days: int,
+    *,
+    budget_seconds: float,
+    should_stop: Callable[[], bool] | None,
+    max_steps: int,
+) -> HousekeepingResult:
     path = _db_path(tsdb_dir, target_id)
     result = HousekeepingResult()
     try:
@@ -629,6 +748,21 @@ def query_display_series(
     bucket_seconds: int,
 ) -> dict[str, Any]:
     """Epoch-aligned native p50 raw buckets and AVG gauge rollups, with explicit raw-status coverage."""
+    with file_user(tsdb_dir):
+        return _query_display_series(
+            tsdb_dir, target_id=target_id, metric=metric, since=since, until=until, bucket_seconds=bucket_seconds
+        )
+
+
+def _query_display_series(
+    tsdb_dir: Path,
+    *,
+    target_id: int,
+    metric: str,
+    since: datetime,
+    until: datetime,
+    bucket_seconds: int,
+) -> dict[str, Any]:
     since, until = ensure_utc(since), ensure_utc(until)
     _bounds(since, until)
     _metric_name(metric)

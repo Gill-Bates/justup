@@ -597,10 +597,14 @@ def delete(target_id: int, request: Request, conn=Depends(get_conn), user=Depend
     # TSDB files cannot join the SQLite transaction: delete them last, inside it, so leftovers
     # roll the target delete back and the request can simply be repeated.
     try:
-        with sqlite_db.transaction(conn):
-            sqlite_db.delete_target(conn, target_id)
-            if not tsdb_db.delete_target(get_tsdb_dir(request), target_id):
-                raise HTTPException(status_code=500, detail=_TSDB_LEFTOVER_DETAIL)
+        tsdb_dir = get_tsdb_dir(request)
+        with tsdb_db.drain_tsdb(tsdb_dir) as drained:
+            if not drained:
+                raise HTTPException(status_code=503, detail="Metric storage is busy. Repeat the request.")
+            with sqlite_db.transaction(conn):
+                sqlite_db.delete_target(conn, target_id)
+                if not tsdb_db.delete_target(tsdb_dir, target_id, drained=True):
+                    raise HTTPException(status_code=500, detail=_TSDB_LEFTOVER_DETAIL)
     except sqlite3.Error:
         # Files may already be gone while the row stays; repeating the request converges.
         _log.exception("Target %d delete failed at commit; metric data may already be removed", target_id)
@@ -658,11 +662,14 @@ def reset_metrics(target_id: int, request: Request, conn=Depends(get_conn), user
     # TSDB files cannot join the SQLite transaction: delete them last, inside it, so a failure
     # rolls the SQLite deletes back and the reset can simply be retried.
     tsdb_dir = get_tsdb_dir(request)
-    with sqlite_db.transaction(conn):
-        deleted_alerts = sqlite_db.delete_alerts_by_target(conn, target_id)
-        sqlite_db.delete_target_status(conn, target_id)
-        if not tsdb_db.delete_target(tsdb_dir, target_id):
-            raise HTTPException(status_code=500, detail=_TSDB_LEFTOVER_DETAIL)
+    with tsdb_db.drain_tsdb(tsdb_dir) as drained:
+        if not drained:
+            raise HTTPException(status_code=503, detail="Metric storage is busy. Repeat the request.")
+        with sqlite_db.transaction(conn):
+            deleted_alerts = sqlite_db.delete_alerts_by_target(conn, target_id)
+            sqlite_db.delete_target_status(conn, target_id)
+            if not tsdb_db.delete_target(tsdb_dir, target_id, drained=True):
+                raise HTTPException(status_code=500, detail=_TSDB_LEFTOVER_DETAIL)
     if deleted_alerts > 0:
         _log.info("Deleted %d alerts for target %d", deleted_alerts, target_id)
 

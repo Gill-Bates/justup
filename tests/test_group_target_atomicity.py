@@ -281,3 +281,44 @@ def test_delete_with_raising_file_removal_keeps_row_and_converges(conn, monkeypa
     monkeypatch.setattr(tsdb, "delete_target", real_delete)
     assert client.delete(f"/targets/{tid}").status_code == 204
     assert sqlite_db.get_target(conn, tid) is None
+
+
+@pytest.mark.parametrize("operation", ["delete", "reset"])
+def test_target_removal_refuses_competing_drain_without_mutating_data(conn, operation):
+    tid = sqlite_db.create_target(conn, _values("t"))
+    client = _client(lambda: conn, targets.router)
+    series = _series(client.app.state.tsdb_dir, tid)
+    with tsdb.drain_tsdb(client.app.state.tsdb_dir) as drained:
+        assert drained
+        response = client.delete(f"/targets/{tid}") if operation == "delete" else client.post(f"/targets/{tid}/reset")
+        assert response.status_code == 503
+        assert sqlite_db.get_target(conn, tid) is not None
+        assert series.is_file()
+    response = client.delete(f"/targets/{tid}") if operation == "delete" else client.post(f"/targets/{tid}/reset")
+    assert response.status_code == 204
+    assert (sqlite_db.get_target(conn, tid) is None) == (operation == "delete")
+    assert not series.exists()
+
+
+@pytest.mark.parametrize("operation", ["delete", "reset"])
+def test_target_metadata_commit_stays_fenced_after_files_are_removed(conn, operation):
+    tid = sqlite_db.create_target(conn, _values("t"))
+    root = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+
+    class FencedCommit:
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def commit(self):
+            assert not (root / f"target-{tid}.db").exists()
+            assert not tsdb.append_point(root, target_id=tid, metric="ping_ms", value=2, retention_days=30)
+            conn.commit()
+
+    client = _client(FencedCommit, targets.router)
+    _series(root, tid)
+    response = client.delete(f"/targets/{tid}") if operation == "delete" else client.post(f"/targets/{tid}/reset")
+    assert response.status_code == 204
+    assert not (root / f"target-{tid}.db").exists()
+    if operation == "reset":
+        assert tsdb.append_point(root, target_id=tid, metric="ping_ms", value=3, retention_days=30)
+        assert [p.value for p in tsdb.query(root, target_id=tid, metric="ping_ms")] == [3]

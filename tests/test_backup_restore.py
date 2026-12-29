@@ -672,8 +672,7 @@ class TestRestoreEndpoint:
         assert restored.status_code == 200, restored.text
         assert not marker.exists()
 
-    def test_roundtrip_keeps_plain_and_compressed_series_identical(self, env):
-        """A backup holds the legacy JSONL and the gzip segments; restore brings both back unchanged."""
+    def test_roundtrip_keeps_native_series_identical(self, env):
         from app.db import tsdb
 
         client, token, data_dir = env
@@ -683,17 +682,6 @@ class TestRestoreEndpoint:
             for i in range(days * 24):
                 at = now - timedelta(hours=days * 24 - i)
                 tsdb.append_point(tsdb_dir, target_id=1, metric=metric, value=float(i), retention_days=365, at=at)
-        compacted = []
-
-        def stop_after_first_series() -> bool:
-            return len(compacted) >= 1
-
-        real = tsdb._compact_series  # noqa: SLF001
-        tsdb._compact_series = lambda active, hot: compacted.append(active.name) or real(active, hot)  # noqa: SLF001
-        try:
-            tsdb.compact_target(tsdb_dir, 1, throttle=False, should_stop=stop_after_first_series)
-        finally:
-            tsdb._compact_series = real  # noqa: SLF001
 
         def snapshot():
             return {
@@ -702,15 +690,13 @@ class TestRestoreEndpoint:
             }
 
         before = snapshot()
-        files_before = sorted(p.name for p in (tsdb_dir / "target_1").iterdir() if not p.name.endswith(".lock"))
-        assert any(n.endswith(".jsonl.gz") for n in files_before)  # compressed series ...
-        assert "ping_ms.jsonl" in files_before and "http_ms.jsonl" in files_before  # ... next to plain ones
+        assert (tsdb_dir / "target-1.db").is_file()
         headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
         resp = client.post("/settings/backup", headers=headers)
         assert resp.status_code == 200, resp.text
         with tarfile.open(fileobj=io.BytesIO(resp.content), mode="r:bz2") as tar:
-            archived = sorted(Path(n).name for n in tar.getnames() if Path(n).parent.name == "target_1")
-        assert archived == files_before
+            archived = sorted(Path(n).name for n in tar.getnames() if n.startswith("data/tsdb/target-"))
+        assert archived == ["target-1.db"]
         tsdb.delete_target(tsdb_dir, 1)
         assert snapshot() == {"ping_ms": [], "http_ms": []}
         name = resp.headers["content-disposition"].split("filename=")[1]
@@ -1304,7 +1290,7 @@ class TestCoordinatedMaintenance:
         def writer():
             n = 0
             while not stop.is_set():
-                tsdb.append_point(tsdb_dir, target_id=1, metric="ping_ms", value="y" * 3000 + str(n), retention_days=30)
+                tsdb.append_point(tsdb_dir, target_id=1, metric="ping_ms", value=float(n), retention_days=30)
                 n += 1
 
         t = threading.Thread(target=writer)
@@ -1320,12 +1306,16 @@ class TestCoordinatedMaintenance:
             archive.write_bytes(resp.content)
             with tarfile.open(archive) as tar:
                 names = tar.getnames()
-                member = tar.extractfile("data/tsdb/target_1/ping_ms.jsonl")
-                lines = member.read().decode().splitlines()
-            assert not any(n.endswith(".lock") for n in names)
-            assert len(lines) >= 5
-            for line in lines:
-                json.loads(line)
+                member = tar.extractfile("data/tsdb/target-1.db")
+                snapshot_dir = Path(out) / "snapshot"
+                snapshot_dir.mkdir()
+                extracted = snapshot_dir / "target-1.db"
+                extracted.write_bytes(member.read())
+                extracted.chmod(0o600)
+            assert not any(n.endswith((".lock", "-wal", "-shm", "-journal")) for n in names)
+            points = tsdb.query(snapshot_dir, target_id=1, metric="ping_ms", limit=10**6)
+            assert len(points) >= 5
+            assert all(isinstance(point.value, float) for point in points)
 
     def test_backup_is_refused_with_retry_after_during_maintenance(self, env):
         assert maintenance.begin_maintenance(timeout=1)
