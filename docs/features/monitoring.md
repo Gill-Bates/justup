@@ -28,6 +28,9 @@ The wizard starts with a 60-second interval, two retries, a 5-minute down alert
 delay, 365 days of retention and automatic alert closing. You can change these
 before saving. Reviewing the summary does not probe the target.
 
+The interval accepts 5–86,400 seconds, retries 0–10, down alert delay 1–10
+minutes and retention 1–3650 days.
+
 For **TCP/UDP service**, enter at least one port under **Ports to monitor**. Use
 `22, 443` for TCP and `udp:53` or `53/udp` for UDP. Remove unwanted port chips before
 saving. [Port discovery](network-monitoring.md#automatic-discovery) is optional.
@@ -59,8 +62,9 @@ Reassign or delete a group's targets before deleting the group.
     See [UDP results](network-monitoring.md#uncertain-udp-results).
 
 === "Certificate"
-    Records the remaining days of the TLS certificate. Use **TLS / Certificate**
-    in the editor to set a different certificate host or port when needed.
+    Records the remaining days of the TLS certificate. Enable the HTTP check
+    with an HTTPS URL first. Use **TLS / Certificate** in the editor to set a
+    different certificate host or port when needed.
 
 Keep **Ignore TLS certificate errors** off unless you deliberately want to accept
 an invalid certificate. Enabling it disables certificate validation for the HTTP

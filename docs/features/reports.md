@@ -14,7 +14,7 @@ You can leave the target page while the report is prepared. Other tabs and reloa
 show the notification without starting another automatic download. Reports expire
 one hour after the request; if the row says **Report expired**, request a new report.
 
-Administrators control **Enable PDF Export** and **PDF Paper Size** (A4 or Letter)
+Administrators control **Enable PDF Export** and **PDF Paper Size** (A4 or US Letter)
 under **Settings > General > PDF**. When export is disabled, the button is hidden
 and existing reports cannot be downloaded. See [Settings](../configuration/settings.md).
 

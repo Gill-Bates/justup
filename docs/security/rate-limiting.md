@@ -1,126 +1,83 @@
 # Rate Limiting
 
-justUp! limits request rates per client with a built-in sliding-window limiter. It needs no
-external service. Exceeding a limit answers HTTP `429` with a `Retry-After` header.
+justUp! limits repeated sign-ins and expensive actions. When a limit is reached,
+the action is rejected with HTTP `429` and a `Retry-After` delay. Wait before
+retrying rather than refreshing or clicking repeatedly.
 
 ## How it works
 
-- Every rate-limited route has its own counter. Two routes with the same limit
-  count separately.
-- The limit is checked before authentication and input validation, so unauthenticated or invalid
-  requests also count. A rejected request starts no work (backup, PDF, mail, Signal).
-- Rejected requests are not counted, so a client that backs off is admitted again as soon as
-  enough earlier requests have left the window.
+Limits use a rolling time window. An action becomes available again when enough
+earlier requests leave that window. Different actions have separate budgets;
+an error from one action does not mean every feature is blocked.
 
 ## Client identity
 
-Limits apply per client IP. `X-Forwarded-For`,
-`X-Real-IP`, or `Forwarded` are honoured only when the direct sender is in
-`TRUSTED_PROXIES`; see [Reverse proxy](../configuration/reverse-proxy.md). Forged
-headers from other peers create no new buckets.
+Most limits apply to the client IP address. Users sharing an outbound address can
+share a budget. IPv6 addresses in the same `/64` share one budget too.
 
-- IPv6 clients share one counter per `/64`; IPv4-mapped IPv6 addresses use their IPv4 bucket.
-- Requests without a usable client address share one bucket.
+Behind a proxy, configure [Trusted proxies](../configuration/reverse-proxy.md#trusted-proxies)
+so every browser is not counted as the proxy's IP. Client-supplied forwarding
+headers are ignored unless sent by a trusted proxy.
 
 ## Limits
 
-| Route | Method | Limit | Key |
-|---|---|---|---|
-| `/login` | POST | Login limit (below) | IP |
-| `/me/password` | POST | Login limit | IP |
-| `/me/complete-required-change` | POST | Login limit | IP |
-| `/ui/fragments/target-info-cards/{target_id}` | GET | `60/minute` | IP |
-| `/ui/fragments/status-summary` | GET | `30/minute` | IP |
-| `/ui/fragments/targets-table` | GET | `30/minute` | IP |
-| `/ui/fragments/target-status/{target_id}` | GET | `60/minute` | IP |
-| `/ui/fragments/uptime/{target_id}` | GET | `300/minute` | IP |
-| `/ui/fragments/traceroute/{target_id}` | GET | `10/minute` | IP |
-| `/ui/fragments/signal-qr` | GET | `6/minute` | IP |
-| `/reports/targets/{target_id}/pdf` | GET | `5/minute` | IP |
-| `/reports/targets/{target_id}/pdf/request` | POST | `5/minute` | IP |
-| `/settings/db-health` | GET | `10/minute` | IP |
-| `/settings/tsdb/purge` | POST | `10/minute` | IP |
-| `/settings/alerts/purge` | POST | `10/minute` | IP |
-| `/settings/auth/toggle` | POST | `5/minute` | IP |
-| `/settings/signal/test` | POST | `5/minute` | IP |
-| `/signal/status` | GET | `30/minute` | IP |
-| `/settings/signal/status` | GET | `30/minute` (also with `refresh=true`) | IP |
-| `/settings/signal/unregister` | POST | `3/minute` | IP |
-| `/settings/signal/unlink` | POST | `5/minute` | IP |
-| `/settings/network/public-egress` | GET | `12/minute` (also with `refresh=true`) | IP |
-| `/settings/backup` | POST | `10/minute` | IP |
-| `/settings/restore` | POST | `10/minute` | IP |
-| `/settings/smtp/test-mail` | POST | `5/minute` | IP |
-| `/signal/send` | POST | `5/minute` | user |
-| `/signal/qr` | GET | `3/hour` | user |
-| `/signal/link/confirm` | POST | `5/hour` | user |
-| `/signal/link/cancel` | POST | `10/hour` | user |
-| `/signal/register` | POST | `3/hour` | user |
-| `/signal/verify` | POST | `10/hour` | user |
-| `/targets/{target_id}/test-alert` | POST | `5/minute` | IP |
-| `/targets/{target_id}/alert-users` | PUT | `30/minute` | IP |
-| `/recipients/verify-signal` | POST | `10/minute` | IP |
-| `/recipients/{recipient_id}/recheck-signal` | POST | `5/minute` | IP |
-| `/recipients/{recipient_id}/test` | POST | `10/minute` | IP |
-| `/recipients/{recipient_id}/test/{queue_id}` | GET | `60/minute` | IP |
-| `/me/dashboard-layout` | GET, PUT, DELETE | `60/minute` each | IP |
-| `/me/dashboard-layout/monitors`, `/me/dashboard-layout/uptime` | GET | `60/minute` each | IP |
-| `/api/admin/pop/refresh` | POST | `10/minute` | IP |
-| `/network-scans/status` | GET | `60/minute` | IP |
-| `/network-scans` | POST | `10/minute` and `3/minute` | IP and user |
-| `/network-scans/{scan_id}` | GET | `60/minute` | IP |
-| `/network-scans/{scan_id}` | DELETE | `10/minute` | IP |
-| `/network-scans/services/{target_id}/preview` | POST | `5/minute` and `2/minute` | IP and user |
-| `/network-scans/services/{target_id}/confirm` | POST | `10/minute` and `5/minute` | IP and user |
-| `/csp-report` | POST | `30/minute` | IP |
+| Action | Budget | Shared by |
+| --- | --- | --- |
+| Sign in or change a password | Configurable Login Rate Limit | Client IP |
+| Generate a PDF report | 5 per minute | Client IP |
+| Create a backup, restore, or purge data | 10 per minute for each action | Client IP |
+| Send a test email or target test alert | 5 per minute for each action | Client IP |
+| Refresh Public outbound IPs | 12 per minute | Client IP |
+| Start a network scan | 10 per minute per IP and 3 per minute per administrator | IP and account |
+
+These limits apply to the action, even if it later fails validation. They are not
+a quota on scheduled monitoring checks or automatic notification delivery.
 
 ## Login limit and lockout
 
-The limit for `/login`, `/me/password`, and `/me/complete-required-change` is the setting
-`rate_limit_auth` (Settings > General, default `10/minute`). It is read on every request, so
-a change applies without a restart. An invalid stored value falls back to `10/minute`. Each
-of the three routes keeps one counter: changing the limit keeps the request history, so
-lowering it never hands out a fresh budget, and raising it takes effect immediately.
-Changing the time unit (for example `10/minute` to `100/hour`) judges the kept history by the
-new window.
+Administrators change **Login Rate Limit** under **Settings > General > Access &
+Sessions**. The default is `10/minute`. Enter a positive count of up to six digits,
+followed by `/second`, `/minute`, `/hour` or `/day`, for example `10/minute`.
+The change takes effect without restarting and does not clear recent request history.
 
-The sign-in lockout per IP (exponential backoff after failed logins; see
-[Authentication](authentication.md)) is separate. It keeps its own `429` and its own
-`Retry-After`.
+The same setting controls sign-in and password-change requests, each with its own
+budget. Failed-password lockout is separate and is described in
+[Sign-in protection](authentication.md#sign-in-protection).
 
 ## Signal budgets
 
-The six Signal routes are limited per authenticated user, not per token: all tokens of one
-user share one budget, so minting new tokens gains nothing, and another user stays independent.
-The user budget is only charged after authentication succeeded. Before authentication every
-Signal request also passes a shared per-IP guard (`60/minute`), so an unauthenticated flood is
-limited by IP and cannot use up any user's budget. Clients behind the same IP as a flooder
-share that guard.
+Signal registration and linking have tighter per-account budgets:
+
+| Action | Budget per account |
+| --- | --- |
+| Request a linking QR code | 3 per hour |
+| Confirm linking | 5 per hour |
+| Cancel linking | 10 per hour |
+| Register a number | 3 per hour |
+| Submit a verification code | 10 per hour |
+
+Signing in again does not create a new budget. Check the number and linking steps
+before retrying; see [Notifications](../features/notifications.md).
 
 ## HTTP 429
 
-```http
-HTTP/1.1 429 Too Many Requests
-Retry-After: 30
-X-RateLimit-Limit: 5
-Content-Type: application/json
+The login page shows a countdown. Wait for it to finish, then retry once.
+For other actions, wait for the delay named by `Retry-After`; its value is in
+seconds. Avoid repeatedly opening new tabs or retrying failed actions.
 
-{"detail": "Too many requests. Please try again later."}
-```
+If ordinary use keeps reaching limits, check proxy trust first and look for
+automated clients or several users sharing an address. Increase the login limit
+only when it fits your access policy.
 
-`Retry-After` is a whole number of seconds, at least `1`. Clients should wait that long.
-The login page counts down from it; the web interface keeps the current content when a partial update is rejected.
+## Persistent rate-limit errors {#memory-bound-and-failure-behaviour}
 
-## Memory bound and failure behaviour
+A `429` can also indicate that the request limiter cannot safely admit work.
+If the delay persists without repeated requests, ask the administrator to inspect
+the container logs. Do not disable authentication or restart repeatedly to
+circumvent protection.
 
-- Each limit tracks at most 10,000 clients at a time. When all are active, new clients are rejected
-  with `429` (`Retry-After` up to 60 s) until entries expire. Known clients keep their counters.
-- If the limiter itself fails, it rejects the request with `429`. The cause is written to the log
-  (at most once per minute) and never sent to the client.
+## Restarting the instance {#limits-of-the-single-process-model}
 
-## Limits of the single-process model
-
-Counters live in the memory of the app process and reset on restart. justUp! supports one app
-process per data directory, so these counters are authoritative; there is no shared counter
-store. Running several app processes against one data directory is not supported and would
-multiply every limit.
+Run one justUp! instance per data directory. Request-rate counters reset when the
+application restarts; failed-sign-in lockout is stored separately. Neither is a
+replacement for HTTPS, restricted network access and unique account passwords.

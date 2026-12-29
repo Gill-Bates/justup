@@ -52,6 +52,7 @@ from ...db import notifications as inbox
 from ...db import sqlite as sqlite_db
 from ...db.sqlite.recipients import DELETED_RECIPIENT_ID
 from ...utils import maintenance
+from ...utils.public_url import target_path
 from ...utils.time import assume_utc
 from ...utils.time import utcnow as _utcnow
 from .delivery_policy import (
@@ -724,9 +725,12 @@ class NotificationSpooler:
                 f"""
                 SELECT nq.id, nq.notification_type, nq.channel_type, nq.recipient_name,
                        nq.recipient_address, nq.status, nq.retry_count, nq.last_error,
-                       nq.created_at, nq.updated_at, nq.target_id, t.name as target_name
+                       nq.created_at, nq.updated_at, nq.target_id, t.name as target_name,
+                       a.id AS alert_id, a.started_at, a.ended_at
                 FROM notification_queue nq
                 LEFT JOIN targets t ON t.id = nq.target_id
+                LEFT JOIN alerts a ON a.target_id = t.id AND nq.notification_type = 'alert'
+                    AND a.id = CASE WHEN json_valid(nq.payload) THEN json_extract(nq.payload, '$.alert_id') END
                 {where}
                 ORDER BY nq.updated_at DESC
                 LIMIT ? OFFSET ?
@@ -748,11 +752,25 @@ class NotificationSpooler:
                     "updated_at": r[9],
                     "target_id": r[10],
                     "target_name": r[11],
+                    "event_url": self._event_link(r[10], r[12], r[13], r[14]),
                 }
                 for r in rows
             ]
 
         return {"entries": entries, "total": total}
+
+    @staticmethod
+    def _event_link(
+        target_id: int | None, alert_id: str | None, start: datetime | str | None, end: datetime | str | None
+    ) -> str | None:
+        if target_id is None or alert_id is None or start is None:
+            return None
+        try:
+            begin = assume_utc(start) if isinstance(start, datetime) else _parse_ts(start)
+            finish = assume_utc(end) if isinstance(end, datetime) else _parse_ts(end) if end else None
+            return target_path(target_id, start=begin, end=finish)
+        except ValueError, OverflowError:
+            return None
 
     def flush_queue(self) -> int:
         """

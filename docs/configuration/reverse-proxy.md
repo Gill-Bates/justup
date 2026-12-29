@@ -55,9 +55,10 @@ policy reports. See [Content Security Policy](../security/best-practices.md#cont
 
 ## Request body limit
 
-A restore upload can be much larger than an ordinary page request. Set the
-proxy's upload limit and timeout to accommodate your supported backup, including
-upload framing. Keep a smaller limit for ordinary requests. A `413` response
+A restore upload can be much larger than an ordinary page request. justUp!
+accepts a compressed backup of up to 10 GiB. Allow the archive size plus upload
+framing at the proxy, and set a timeout long enough to upload and restore it.
+Keep a smaller limit for ordinary requests. A `413` response
 usually means an upload size limit was reached; a gateway timeout may mean the
 proxy stopped waiting. See [Backup & restore](../features/backup.md) for application
 limits and restore requirements.

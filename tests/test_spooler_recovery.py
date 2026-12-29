@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -241,3 +242,68 @@ def test_claim_guard_closes_legacy_test_message_created_after_startup(spooler):
     claimed = sp.get_pending_items()
     assert [i.id for i in claimed] == [ids["alert"]]
     assert _row(db_path, ids["test"])[0] == QueueStatus.FAILED.value
+
+
+@pytest.mark.parametrize("case", ["matching", "open", "missing", "mismatch", "deleted", "malformed", "test"])
+def test_log_event_link_comes_only_from_a_matching_existing_alert(spooler, case):
+    sp, path = spooler
+    conn = sqlite_db.connect(path)
+    start = datetime(2026, 11, 6, 10, tzinfo=UTC)
+    end = start + timedelta(hours=1)
+    try:
+        tid = sqlite_db.create_target(
+            conn, {"name": "Safe target", "host": "example.invalid", "interval_seconds": 60, "retention_days": 30}
+        )
+        other = sqlite_db.create_target(
+            conn, {"name": "Other target", "host": "other.invalid", "interval_seconds": 60, "retention_days": 30}
+        )
+        sqlite_db.create_alert(
+            conn,
+            alert_id="event-1",
+            target_id=other if case == "mismatch" else tid,
+            target_name="Safe target",
+            failed_service="PING",
+            started_at=start,
+            recipients_notified=[],
+        )
+        if case != "open":
+            sqlite_db.resolve_alert(conn, "event-1", end)
+        rid = sqlite_db.create_recipient(conn, name="Synthetic receiver", email="receiver@example.invalid")
+    finally:
+        sqlite_db.close_connection(conn)
+    qid = sp.enqueue(
+        "test" if case == "test" else "alert",
+        "email",
+        rid,
+        "Synthetic receiver",
+        "receiver@example.invalid",
+        {"alert_id": "absent" if case == "missing" else "event-1", "text_body": "private message"},
+        target_id=tid,
+    )
+    if case in {"deleted", "malformed"}:
+        conn = sqlite_db.connect(path)
+        try:
+            if case == "deleted":
+                conn.execute("DELETE FROM targets WHERE id=?", (tid,))
+            else:
+                conn.execute("UPDATE notification_queue SET payload=? WHERE id=?", ("{invalid", qid))
+            conn.commit()
+        finally:
+            sqlite_db.close_connection(conn)
+    result = sp.get_log()
+    assert result["total"] == 1
+    entry = result["entries"][0]
+    assert entry["id"] == qid
+    assert "payload" not in entry and "private message" not in str(entry)
+    if case in {"matching", "open"}:
+        link = urlsplit(entry["event_url"])
+        assert link.scheme == link.netloc == ""
+        assert link.path == f"/ui/targets/{tid}"
+        query = parse_qs(link.query)
+        assert datetime.fromisoformat(query["from"][0]) == start - timedelta(minutes=30)
+        if case == "matching":
+            assert datetime.fromisoformat(query["to"][0]) == end + timedelta(minutes=30)
+        else:
+            assert datetime.fromisoformat(query["to"][0]) > start
+    else:
+        assert entry["event_url"] is None

@@ -29,8 +29,9 @@ save automatically and apply without a restart.
 | Minimum Score (0–100) | Minimum score required to run checks; the two-thirds reachability rule still applies. |
 | RTT Threshold (ms) | Round-trip time at which the latency contribution to the score reaches zero. |
 
-Use **Reset to defaults** to restore the built-in probe targets. Defaults and valid
-setting ranges are listed in [Settings](../configuration/settings.md#reference).
+Use **Reset to defaults** to restore the built-in probe targets. See
+[Connection Quality settings](../configuration/settings.md#connection-quality)
+for the default thresholds.
 
 ## If checks stay paused
 

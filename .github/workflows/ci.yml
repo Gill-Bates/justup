@@ -494,7 +494,7 @@ jobs:
           JUSTUP_LAYOUT_BROWSERS: chromium,webkit
           JUSTUP_LAYOUT_OUTPUT: ${{ runner.temp }}/layout-artifacts
           LAYOUT_SHARD: ${{ matrix.shard }}
-        run: npx playwright test --config tests/layout/playwright.config.mjs --shard="$LAYOUT_SHARD/2" --grep '@combined-zoom-reset|@combined-single|@public-hostname-ui|@target-endpoints|@portpicker|@endpoint-state|@combined-legend|@recipients-search|@recipient-channels|@user-channels|@recipient-signal-recheck|@traceroute-map|@reset-confirm|@availability-clip|@targets-live-update|@smtp-link-field|@spooler-log|@combined-note|@edit-target-save|@network-diagnostics-layout|@public-egress|@service-detection|@downtime-widget-link|@field-group-error'
+        run: npx playwright test --config tests/layout/playwright.config.mjs --shard="$LAYOUT_SHARD/2" --grep '@combined-zoom-reset|@combined-single|@public-hostname-ui|@target-endpoints|@portpicker|@endpoint-state|@combined-legend|@recipients-search|@recipient-channels|@user-channels|@recipient-signal-recheck|@traceroute-map|@reset-confirm|@availability-clip|@targets-live-update|@smtp-link-field|@spooler-log|@combined-note|@edit-target-save|@network-diagnostics-layout|@public-egress|@service-detection|@downtime-widget-link|@field-group-error|@toast-position|@signal-status|@users-search|@users-search-contrast'
 
       # These specs guard tab presses, edit-target tabs, load stability, card corners and overlays, chart clipping, the downtime card and dashboard metric labels.
       - name: Run tab, load stability, card, chart clip, downtime and dashboard metric browser checks (Chromium + WebKit)

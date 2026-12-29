@@ -44,7 +44,7 @@ targets to `unknown` instead of alerting. See [Quality gate](../features/quality
 
 ## 5. Create a report
 
-On the target's **Dashboard**, select **Time range** and use the PDF export
-control. Wait for measurements before generating a useful report. If export is
+On the target's **Dashboard**, select **Time range** and select **Export PDF report**.
+Wait for measurements before generating a useful report. If export is
 unavailable, ask the administrator to check **Enable PDF Export** under
 **Settings > General**. See [Reports](../features/reports.md).

@@ -184,9 +184,14 @@
 
 			const timeStr = _formatTime(e.updated_at);
 			const recipientDisplay = escapeHtml(e.recipient_name || e.recipient_address);
+			const targetPath = '/ui/targets/' + encodeURIComponent(e.target_id);
+			const eventUrl = typeof e.event_url === 'string' && e.event_url.startsWith(targetPath + '?from=')
+				? e.event_url : null;
+			const unavailable = e.notification_type === 'alert' && !eventUrl
+				? '<span class="d-block text-body-secondary">Event unavailable</span>' : '';
 			const targetDisplay = e.target_name
-				? '<a href="/ui/targets/' + encodeURIComponent(e.target_id) + '" class="text-decoration-none">' + escapeHtml(e.target_name) + '</a>'
-				: '<span class="text-body-secondary">–</span>';
+				? '<a href="' + escapeHtml(eventUrl || targetPath) + '" class="text-decoration-none">' + escapeHtml(e.target_name) + '</a>' + unavailable
+				: '<span class="text-body-secondary">' + (e.target_id ? 'Target unavailable' : '–') + '</span>';
 
 			return '<tr>'
 				+ '<td data-label="Time" class="small text-nowrap">' + timeStr + '</td>'

@@ -94,24 +94,14 @@ def _utc_stamp(moment: datetime) -> str:
     return assume_utc(moment).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def target_url(
-    base_url: str,
-    target_id: int | None,
+def target_path(
+    target_id: int,
     *,
     start: datetime | None = None,
     end: datetime | None = None,
 ) -> str:
-    """Link to a target's detail page, the dashboard without a target, or ``"#"`` without a base URL.
-
-    With ``start`` the detail page opens on the event's time range: ``start`` to ``end`` (or
-    now while the event is open), widened by a margin on both sides. The range is capped to
-    the longest span the page accepts.
-    """
-    if not base_url:
-        return "#"
-    if target_id is None:
-        return f"{base_url}/"
-    url = f"{base_url}/ui/targets/{int(target_id)}"
+    """Relative detail link with bounded UTC context around an event when its start is known."""
+    url = f"/ui/targets/{int(target_id)}"
     if start is None:
         return url
     now = datetime.now(UTC)
@@ -120,3 +110,18 @@ def target_url(
     finish = max(finish + EVENT_RANGE_MARGIN, begin + EVENT_RANGE_MARGIN)
     begin = max(begin, finish - MAX_EVENT_RANGE)
     return f"{url}?{urlencode({'from': _utc_stamp(begin), 'to': _utc_stamp(finish)})}"
+
+
+def target_url(
+    base_url: str,
+    target_id: int | None,
+    *,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> str:
+    """Public target/event link, dashboard without a target, or ``#`` without a configured base URL."""
+    if not base_url:
+        return "#"
+    if target_id is None:
+        return f"{base_url}/"
+    return base_url + target_path(target_id, start=start, end=end)

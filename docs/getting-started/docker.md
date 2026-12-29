@@ -60,7 +60,7 @@ Keep the supplied `NET_RAW` capability for ping and traceroute. If these checks
 fail while HTTP works, check the container's network permissions and outbound
 filtering. Remote routers may also ignore probes.
 
-## UDP scans and the Nmap worker
+## UDP checks and port discovery {#udp-scans-and-the-nmap-worker}
 
 Nmap is included for UDP checks and port discovery. Only administrators can start
 port scans. Scan only hosts you are authorized to test; see

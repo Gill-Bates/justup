@@ -1,45 +1,65 @@
 # Authentication
 
-justUp! uses one [session token](../api/authentication.md#session-token). The browser UI uses it as the `HttpOnly`
-cookie (`token`, `__Host-token` over HTTPS) and keeps it out of `localStorage`; JSON API clients send it as a bearer token. There are no API keys.
-See [API authentication](../api/authentication.md).
+Sign in with your justUp! username and password. Keep **Require Authentication**
+enabled under **Settings > General > Access & Sessions**; switching it off gives
+visitors administrator access.
+
+Passwords must contain 8–256 characters when created or changed. Use a unique
+password stored in a password manager. See [Users & roles](../features/users.md)
+for administrator-managed accounts.
 
 ## Session
 
-- `POST /login` returns `access_token` and `expires_at` and sets the cookie.
-- The cookie is `SameSite=Lax`, path `/`. Over HTTPS it is named `__Host-token` and `Secure`; over plain HTTP it is named `token` without the prefix, so HTTP installations keep working. HTTPS is detected as for the other cookies (`X-Forwarded-Proto` only from `TRUSTED_PROXIES`).
-- Lifetime: `session_max_days` (1-7, default 1), counted from sign-in; no separate inactivity expiry.
-- Expired, revoked, or inactive sessions are rejected. While a password change is
-  pending, API calls answer HTTP 428.
-- Cookie authentication works on all routes the browser uses, if no `Authorization` header is sent. A present but invalid `Authorization` header is never replaced by the cookie (`401`).
+The browser keeps the session in a protected cookie. Use HTTPS and correctly
+configure [trusted proxies](../configuration/reverse-proxy.md#trusted-proxies)
+so the cookie is marked secure.
+
+Administrators set **Session Lifetime** under **Settings > General**. It defaults
+to one day and accepts one to seven days. The lifetime starts at sign-in and
+does not extend beyond that period as you use the interface. Changing the setting
+applies to new sign-ins, not sessions already issued.
+
+Select **Logout** when you finish on a shared computer. A password change
+invalidates the account's existing sessions; sign in again afterward. A disabled
+account cannot continue using the interface.
 
 ## CSRF
 
-Unsafe requests to `/ui/*`, `/login`, `/logout`, `/me/theme`, `/me/complete-required-change`,
-and `/me/dashboard-layout`, and every unsafe request authenticated by the session cookie, need the `csrf_token` cookie value in the
-`X-CSRF-Token` header. Cookie-authenticated requests need a matching `Origin` header as well. Load `/ui/login` first to
-receive the cookie. Bearer API requests are not affected.
+The interface includes protection against requests forged by another website.
+Keep cookies and JavaScript enabled. If sign-in reports that the session expired,
+reload the login page before retrying. If it keeps happening, use one consistent
+HTTPS hostname and check that the proxy preserves the original host and scheme.
+Do not remove the protection to resolve a proxy error.
 
 ## Sign-in protection
 
-- A signed, expiring login proof and an empty hidden honeypot field are required;
-  see [Request a token](../api/authentication.md#request-a-token). An invalid proof or filled field answers
-  `401 Invalid credentials` without checking the password. A public client IP is
-  then added to the same exponential lockout as a failed sign-in; private (RFC 1918)
-  IPs are logged but never locked. It has no configuration and does not block all automation.
-- Failed sign-ins lock out the client IP address with a doubling delay (2 seconds, 4, 8, ...), up to one
-  hour. The username is not locked. A successful sign-in resets the count.
-- Sign-in takes constant time for unknown users.
+Failed sign-ins temporarily block the client IP address, with a delay that doubles
+from two seconds up to one hour. This is separate from the configurable
+[Login Rate Limit](rate-limiting.md#login-limit-and-lockout). A successful sign-in
+clears the failure count.
+
+When a countdown appears, wait for it to finish before retrying. Check the username
+and password rather than submitting repeatedly. People behind the same proxy or
+public address can share a limit; configure trusted proxies correctly to avoid
+treating every user as the proxy itself.
+
+If a proxy adds its own basic-auth credentials, follow
+[Authentication at the proxy](../configuration/reverse-proxy.md#authentication-at-the-proxy)
+to avoid repeated sign-in redirects.
 
 ## First admin account
 
-On first start, justUp! prints a random one-time password to the container output.
-It is not written to the log handlers, the database, or any API response. Until the
-password is changed, browser pages redirect to `/ui/change-password` and API calls
-answer HTTP 428 (`Password change required`).
+On first start, justUp! creates the `admin` account and prints its temporary
+password to container output:
 
-To show the password again on later starts, justUp! keeps it in
-`<data dir>/.bootstrap-admin-credentials` (mode `0600`, outside the backed-up
-directories) and deletes the file when the password changes. Earlier output stays
-in the container log until it is rotated. If the file cannot be written, the password
-is shown once; reset a lost one with [`justup-cli`](../features/users.md#reset-a-password).
+```bash
+docker logs justup
+```
+
+Sign in, complete the required password change, then sign in with the new
+password. Until it changes, the initial password may appear again on later starts;
+earlier output remains in the container log until rotation.
+
+If you lose the password, use [Reset a password](../features/users.md#reset-a-password).
+The CLI command with `admin` resets **all administrator accounts**. Protect access
+to Docker and the data directory because it allows account recovery.

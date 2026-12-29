@@ -188,6 +188,40 @@ test("status label 'Sent' is used in the template and 'Accepted by server' is go
   assert.doesNotMatch(tpl + src, /Accepted by server/);
 });
 
+for (const [eventUrl, expected] of [
+  ["/ui/targets/42?from=2026-11-06T09%3A30%3A00Z&to=2026-11-06T11%3A30%3A00Z", true],
+  [null, false], ["https://evil.invalid/ui/targets/42?from=x", false],
+  ["/ui/targets/420?from=x", false],
+]) test(`event links require the matching local target path: ${eventUrl}`, async () => {
+  const h = build();
+  const dom = h.fragment();
+  vm.runInContext(src, h.ctx);
+  h.ctx._initSpoolerTab();
+  const request = h.requests.filter(r => r.url.includes("/log")).at(-1);
+  request.resolve({ ok: true, json: async () => ({ total: 1, entries: [{
+    target_id: 42, target_name: "Safe target", notification_type: "alert", channel_type: "email",
+    status: "sent", recipient_address: "synthetic@example.invalid", event_url: eventUrl,
+  }] }) });
+  await new Promise(resolve => setImmediate(resolve));
+  const html = dom["spooler-log-body"].innerHTML;
+  assert(html.includes(expected ? eventUrl : 'href="/ui/targets/42"'));
+  assert.equal(html.includes("Event unavailable"), !expected);
+  assert(!html.includes("evil.invalid"));
+});
+
+test("a deleted target has no fabricated target or event link", async () => {
+  const h = build();
+  const dom = h.fragment();
+  vm.runInContext(src, h.ctx);
+  h.ctx._initSpoolerTab();
+  h.requests.filter(r => r.url.includes("/log")).at(-1).resolve({ ok: true, json: async () => ({ total: 1, entries: [{
+    target_id: 42, target_name: null, notification_type: "alert", channel_type: "email", status: "sent", event_url: null,
+  }] }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert(dom["spooler-log-body"].innerHTML.includes("Target unavailable"));
+  assert(!dom["spooler-log-body"].innerHTML.includes('href="/ui/targets/42'));
+});
+
 test("a log page beyond the shrunken total reloads the last valid page once", async () => {
   const h = build();
   const dom = h.fragment();

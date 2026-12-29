@@ -1666,6 +1666,28 @@ def test_tsdb_purge_reports_leftover_data(conn, monkeypatch):
     assert client.post("/settings/tsdb/purge", json={"password": "x"}).json() == {"ok": True}
 
 
+@pytest.mark.parametrize("admin", [False, True])
+def test_queue_event_links_keep_admin_authorization(conn, tmp_path, admin):
+    from app.services.notifications.spooler import NotificationSpooler
+
+    database = Path(conn.execute("PRAGMA database_list").fetchone()[2])
+    tid = _target(conn, "Queue event")
+    sqlite_db.create_alert(
+        conn, alert_id="queue-event", target_id=tid, target_name="Queue event", failed_service="PING",
+        started_at=datetime.now(UTC), recipients_notified=[],
+    )
+    rid = sqlite_db.create_recipient(conn, name="Synthetic receiver", email="queue@example.invalid")
+    spooler = NotificationSpooler(lambda: sqlite_db.connect(database))
+    spooler.enqueue("alert", "email", rid, "Synthetic receiver", "queue@example.invalid", {"alert_id": "queue-event"}, target_id=tid)
+    client = _client(conn, settings.router, user=_mk_user(conn, "queue-user", admin=admin))
+    client.app.state.db_path = database
+    client.app.state.tsdb_dir = tmp_path / "tsdb"
+    response = client.get("/settings/notification-queue/log")
+    assert response.status_code == (200 if admin else 403)
+    if admin:
+        assert response.json()["entries"][0]["event_url"].startswith(f"/ui/targets/{tid}?from=")
+
+
 @pytest.mark.parametrize("route", ["tsdb", "alerts"])
 @pytest.mark.parametrize(
     ("admin", "correct_password", "expected"), [(False, True, 403), (True, False, 401), (True, True, 200)]

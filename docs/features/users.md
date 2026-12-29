@@ -6,8 +6,8 @@ Manage access to your instance under **Settings > Users**. You need an administr
 
 | Role | Permissions |
 | --- | --- |
-| **Viewer** | Read dashboards, targets, measurements, alerts and reports; change their own password and theme. |
-| **Alert handler** | Viewer permissions plus acknowledging alerts. |
+| **User** | Read dashboards, targets, measurements, alerts and reports; change their own password and theme. |
+| **User** with **Close Alerts** permission | User permissions plus acknowledging alerts. |
 | **Admin** | Manage targets, groups, recipients, users, settings, backups and Signal. |
 
 Keep **Require Authentication** enabled so these permissions apply. See
@@ -15,7 +15,7 @@ Keep **Require Authentication** enabled so these permissions apply. See
 
 ## User management
 
-1. Open **Settings > Users** and select **Add User**.
+1. Open **Settings > Users** and select **New User**.
 2. Enter the account details and choose its permissions.
 3. Configure **Notification Channels** if the user should receive email or Signal messages.
 4. Save the user. The account appears in the list.
@@ -30,7 +30,7 @@ reset it. The search stays active when the list reloads; it is not saved for a n
 
 Edit, deactivate or delete an account using its row actions. Deactivating an account prevents
 access without deleting it. Administrator accounts cannot be deleted, and you cannot deactivate
-your own account or remove the last administrator. Deleting a user also deletes its linked recipient.
+an administrator account. Deleting a user also deletes its linked recipient.
 
 Revoke another user's sessions to require them to sign in again. Each user can choose a light,
 dark or system theme.
