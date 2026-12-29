@@ -1,6 +1,6 @@
 [project]
 site_name = "justUp! Documentation"
-site_description = "Documentation for the self-hosted justUp! uptime monitor"
+site_description = "User guide for monitoring services, managing alerts and administering justUp!"
 site_author = "Gill-Bates"
 site_url = "https://gill-bates.github.io/justup/"
 
@@ -13,11 +13,12 @@ docs_dir = "docs"
 site_dir = "site"
 use_directory_urls = true
 
-# Repository guidance, specs and architecture notes are not published documentation.
+# Internal API and development references stay in the repository, outside the user handbook.
 exclude_docs = """
 AGENTS.md
 spec/
-development/architecture.md
+development/
+api/
 """
 
 extra_css = ["stylesheets/extra.css"]
@@ -31,7 +32,7 @@ nav = [
     { "First steps" = "getting-started/first-steps.md" },
     { "Docker" = "getting-started/docker.md" },
   ] },
-  { "Features" = [
+  { "Using justUp!" = [
     { "Monitoring & Checks" = "features/monitoring.md" },
     { "Network monitoring (Nmap)" = "features/network-monitoring.md" },
     { "Monitoring alerts" = "features/alerts.md" },
@@ -42,28 +43,17 @@ nav = [
     { "Users & roles" = "features/users.md" },
     { "Backup & restore" = "features/backup.md" },
   ] },
-  { "Configuration" = [
-    { "Environment variables" = "configuration/environment.md" },
+  { "Administration" = [
     { "Settings" = "configuration/settings.md" },
     { "Reverse proxy" = "configuration/reverse-proxy.md" },
     { "Storage & retention" = "configuration/storage.md" },
+    { "Environment variables" = "configuration/environment.md" },
   ] },
   { "Security" = [
     { "Overview" = "security/overview.md" },
     { "Authentication" = "security/authentication.md" },
     { "Rate limiting" = "security/rate-limiting.md" },
     { "Best Practices" = "security/best-practices.md" },
-  ] },
-  { "API reference" = [
-    { "Overview" = "api/overview.md" },
-    { "Authentication" = "api/authentication.md" },
-    { "Endpoints" = "api/endpoints.md" },
-  ] },
-  { "Development" = [
-    { "Setup" = "development/setup.md" },
-    { "Database maintenance" = "development/database-maintenance.md" },
-    { "Contributing" = "development/contributing.md" },
-    { "Release image" = "development/release-image.md" },
   ] },
   { "Troubleshooting" = "troubleshooting.md" },
 ]

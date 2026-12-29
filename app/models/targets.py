@@ -37,6 +37,7 @@ from ..utils.constants import (
 )
 from ..utils.http_status import DEFAULT_HTTP_SUCCESS_CODES, parse_status_code_spec
 from ..utils.tcp_ports import DEFAULT_TCP_PORTS, parse_port_list
+from .network_scan import Protocol
 
 # ─── Constants ────────────────────────────────────────────────────────────────
 # DEFAULT_TCP_PORTS (port 80) lives in utils/tcp_ports.py; set 443 explicitly for HTTPS-only targets.
@@ -76,18 +77,22 @@ _HOST_LABEL_RE = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
 def validate_host(value: str | None) -> str | None:
     """Validate a hostname (RFC 1123) or IP literal; return the stripped value.
 
-    Free text is rejected so a host can never be read as an option by ping or traceroute.
+    Free text and IPv6 zone IDs are rejected so a host can never be read as an option by ping or traceroute.
     """
     if value is None:
         return None
-    host = str(value).strip()
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid host type '{type(value).__name__}': expected a string")
+    host = value.strip()
     if not host:
         return None
     try:
-        ipaddress.ip_address(host)
+        addr = ipaddress.ip_address(host)
     except ValueError:
         pass
     else:
+        if getattr(addr, "scope_id", None) is not None:
+            raise ValueError(f"Invalid host '{host}': IPv6 zone IDs are not allowed")
         return host
     try:
         host = host.encode("idna").decode("ascii")
@@ -101,7 +106,7 @@ def validate_host(value: str | None) -> str | None:
 
 def normalize_ports(value, *, default: str | None = None) -> str | None:
     """
-    Normalize TCP ports input to a canonical comma-separated string.
+    Normalize TCP/UDP ports input to a canonical comma-separated string.
 
     Accepts:
       - int: single port number
@@ -435,7 +440,7 @@ class Target(TargetBase):
 
 
 class NetworkPortPublic(BaseModel):
-    protocol: Literal["tcp", "udp"]
+    protocol: Protocol
     port: int = Field(ge=1, le=65535)
     source: Literal["manual", "discovered"]
     service_name: str | None = None

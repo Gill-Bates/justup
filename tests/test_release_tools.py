@@ -602,6 +602,19 @@ def test_docs_output_rejects_unlisted_source_page(docs_output_inputs):
         docs_pipeline.output()
 
 
+@pytest.mark.parametrize("excluded", ["AGENTS.md", "development/guide.md", "api/endpoints.md"])
+def test_docs_output_respects_explicit_source_exclusions(docs_output_inputs, excluded):
+    docs, _site = docs_output_inputs
+    path = docs / excluded
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Internal documentation\n")
+    config = Path("zensical.toml")
+    config.write_text(
+        config.read_text().replace("[project]\n", '[project]\nexclude_docs = "AGENTS.md\\ndevelopment/\\napi/"\n')
+    )
+    docs_pipeline.output()
+
+
 # --- nmap-release.py: stable-release resolution and signature policy ---------------------
 
 nmap_release = load("nmap-release")

@@ -1,38 +1,41 @@
 # Installation
 
-justUp! runs as a single container with an embedded SQLite database.
+Install justUp! as a single container. You need Docker, network access to your
+monitoring targets, and persistent storage for the instance's data.
 
 ## Deployment
 
 === "Docker Compose (recommended)"
 
-    ```bash
-    git clone https://github.com/Gill-Bates/justup.git
-    cd justup
-    cp .env.example .env
-    # Add ports: ["8000:8000"] under services.justup in docker/docker-compose.yml.
-    docker compose --env-file .env -f docker/docker-compose.yml up -d
-    ```
-
-    See [Docker](docker.md) for the Compose file.
+    Follow [Quick start](quick-start.md) for the first installation.
+    Read [Docker](docker.md) for the supplied stack's mounts, networking and updates.
 
 === "docker run"
+
+    This example publishes HTTP only on the Docker host and keeps data in a named volume:
 
     ```bash
     docker run -d \
       --name justup \
-      -p 8000:8000 \
+      --init \
+      --restart unless-stopped \
+      --stop-timeout 60 \
+      -p 127.0.0.1:8000:8000 \
       -e PUID=1000 -e PGID=1000 \
       -v justup-data:/app/data \
       giiibates/justup:latest
     ```
 
+    Open `http://localhost:8000`, retrieve the initial password with
+    `docker logs justup`, and complete the required password change. See
+    [First steps](first-steps.md).
+
 ## Data directory
 
-All persistent data is in `/app/data` (`JUSTUP_DATA_DIR`). Mount it as a volume
-or bind mount.
+The container stores instance data in `/app/data`. Mount it as a volume or bind
+mount, and keep that mount when replacing the container.
 
-| Content | Location |
+| Content | Directory within the data mount |
 | --- | --- |
 | Database | `sqlite/` |
 | Installation encryption key and identity | `crypto/` |
@@ -41,22 +44,33 @@ or bind mount.
 | Signal account | `signal/` |
 | GeoLite2 City and ASN databases | `geoip/` |
 
-The entrypoint sets the owner of the data directory to `PUID`/`PGID` (default
-`1000`) and then runs the app as that user, never as root. The supplied Compose
-file bind-mounts its own `docker/` directory as the data directory and keeps PDF
-reports in a `tmpfs`; see [Docker](docker.md) before you change this.
+The container prepares the data directory using `PUID` and `PGID`, then runs the
+application as that non-root user. Use a dedicated data directory: changing these
+IDs can change ownership throughout the mount. The supplied Compose stack keeps
+PDF reports in temporary memory; see [Docker](docker.md#docker-compose).
 
 For HTTPS, use a [reverse proxy](../configuration/reverse-proxy.md).
 Keep the installation's [encryption key](../configuration/environment.md#encryption-key)
-with its data. All bootstrap variables: [Environment variables](../configuration/environment.md).
+with its data and preserve it separately from application backups.
+Container options: [Environment variables](../configuration/environment.md).
 
 ## Updating
+
+For a Compose installation, first download a [backup](../features/backup.md) and
+read the [release notes](https://github.com/Gill-Bates/justup/releases). From the
+repository directory, run:
 
 ```bash
 docker compose --env-file .env -f docker/docker-compose.yml pull
 docker compose --env-file .env -f docker/docker-compose.yml up -d
 ```
 
-justUp! refuses to start on a database whose schema it does not support (for example one
-written by a newer release or by a pre-release build). Back up before you upgrade
-([Backup & restore](../features/backup.md)); see [Database baseline](../development/database-maintenance.md#schema-baseline-and-versioning).
+Check `docker compose --env-file .env -f docker/docker-compose.yml ps` and sign in
+after the update. Keep the existing data mount. If you pin the image with
+`JUSTUP_IMAGE`, change it to the intended published tag before pulling.
+
+!!! warning "Do not assume a downgrade is safe"
+    justUp! rejects unsupported database versions. If an update cannot start,
+    preserve the data and inspect the startup error. Do not delete the database
+    or encryption key to bypass it. Use a compatible release and the
+    [backup and restore procedure](../features/backup.md).

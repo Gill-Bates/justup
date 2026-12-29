@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from ..db import sqlite as sqlite_db
 from ..models.groups import Group, GroupCreate, GroupUpdate
+from ..utils.client_ip import audit_client_ip
 from ..utils.deps import get_conn
 from .auth import get_current_user, require_admin
 
@@ -65,7 +66,7 @@ def create(request: Request, payload: GroupCreate, conn=Depends(get_conn), _user
         new_id,
         payload.name,
         user_dict.get("username", "unknown"),
-        request.client.host if request.client else "unknown",
+        audit_client_ip(request),
     )
 
     return _row_to_group(row)
@@ -105,5 +106,5 @@ def delete(request: Request, group_id: int, conn=Depends(get_conn), _user=Depend
         group_id,
         group_name,
         user_dict.get("username", "unknown"),
-        request.client.host if request.client else "unknown",
+        audit_client_ip(request),
     )

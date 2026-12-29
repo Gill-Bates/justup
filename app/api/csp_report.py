@@ -65,7 +65,7 @@ def _extract(payload: object) -> dict[str, str]:
 
 @router.post(CSP_REPORT_PATH, status_code=204, dependencies=[Depends(rate_limit("30/minute"))])
 async def csp_report(request: Request) -> Response:
-    """Log a legacy ``report-uri`` violation report; always answers 204 once accepted."""
+    """Log a legacy ``report-uri`` or Reporting API CSP violation report; always answers 204 once accepted."""
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_REPORT_BYTES:
         return Response(status_code=413)

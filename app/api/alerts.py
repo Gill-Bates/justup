@@ -33,7 +33,7 @@ def list_alerts(
     from_date: datetime | None = Query(None, description="Filter from date (ISO format)"),
     to_date: datetime | None = Query(None, description="Filter to date (ISO format)"),
     status: Literal["open", "resolved"] | None = Query(None, description="Filter by status"),
-    page: int = Query(1, ge=1, description="Page number"),
+    page: int = Query(1, ge=1, le=100000, description="Page number"),
     page_size: int = Query(50, ge=1, le=100, description="Items per page"),
     conn: sqlite3.Connection = Depends(get_conn),
     _current_user: dict = Depends(get_current_user),

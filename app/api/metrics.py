@@ -23,7 +23,7 @@ from ..utils.availability_rules import downtime_series
 from ..utils.deps import get_conn, get_tsdb_dir
 from ..utils.metric_limits import choose_display_bucket_seconds
 from ..utils.time import assume_utc, utcnow
-from ..utils.uptime_metric import select_uptime_metric
+from ..utils.uptime_metric import enabled_availability_metrics
 from .auth import get_current_user
 
 router = APIRouter(prefix="", tags=["metrics"])
@@ -149,7 +149,6 @@ async def get_metric(
         use_auto_res = range_seconds > AUTO_RESOLUTION_THRESHOLD_SECONDS
 
     if use_auto_res:
-        latest = False  # auto_resolution and latest are mutually exclusive
         points = await run_in_threadpool(
             tsdb_db.query_auto_resolution,
             get_tsdb_dir(request),
@@ -215,12 +214,12 @@ async def get_all_uptime(
 
     tasks = []
     for target in targets:
-        metric = select_uptime_metric(target)
-        if not metric:
+        metrics = enabled_availability_metrics(target)
+        if not metrics:
             continue
 
         meta.append((target["id"], target["name"]))
-        tasks.append(query_with_sem(target["id"], (metric,)))
+        tasks.append(query_with_sem(target["id"], metrics))
 
     if not tasks:
         return {"targets": []}

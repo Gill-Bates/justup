@@ -136,7 +136,7 @@ def get_pop_status(request: Request, conn=Depends(get_conn)) -> dict[str, Any]:
 @router.get("/runs", dependencies=[Depends(require_admin)])
 def get_import_runs(
     limit: int = Query(10, ge=1, le=100, description="Max runs to return"),
-    offset: int = Query(0, ge=0, description="Pagination offset"),
+    offset: int = Query(0, ge=0, le=100000, description="Pagination offset"),
     conn=Depends(get_conn),
 ) -> list[dict[str, Any]]:
     """
@@ -188,8 +188,9 @@ def trigger_refresh(
     total_processed = sum(r["processed"] for r in results)
     total_inserted = sum(r["inserted"] for r in results)
     # A source that is not implemented is reported but is neither a failure nor a partial success.
-    failures = [r for r in results if not r["success"] and r["error"] != pop_refresh.ERROR_NOT_IMPLEMENTED]
-    already_running = [r for r in results if r["error"] == "already_running"]
+    implemented = [r for r in results if r["error"] != pop_refresh.ERROR_NOT_IMPLEMENTED]
+    failures = [r for r in implemented if not r["success"]]
+    already_running = [r for r in implemented if r["error"] == "already_running"]
 
     response_data = {
         "triggered": source.value,
@@ -198,15 +199,15 @@ def trigger_refresh(
             "total_processed": total_processed,
             "total_inserted": total_inserted,
             "has_errors": len(failures) > 0,
-            "all_failed": len(failures) == len(results),
+            "all_failed": bool(implemented) and len(failures) == len(implemented),
         },
     }
 
-    if already_running and len(already_running) == len(results):
-        return JSONResponse(status_code=409, content=response_data)
-    if results and all(r["error"] == pop_refresh.ERROR_NOT_IMPLEMENTED for r in results):
+    if results and not implemented:
         return JSONResponse(status_code=501, content=response_data)
-    if len(failures) == len(results) and len(results) > 0:
+    if implemented and len(already_running) == len(implemented):
+        return JSONResponse(status_code=409, content=response_data)
+    if implemented and len(failures) == len(implemented):
         return JSONResponse(status_code=502, content=response_data)
     if len(failures) > 0:
         return JSONResponse(status_code=207, content=response_data)
@@ -218,7 +219,7 @@ def list_locations(
     source: str | None = Query(None, description="Filter by source"),
     include_retired: bool = Query(False, description="Include retired locations"),
     limit: int = Query(100, ge=1, le=500, description="Max results"),
-    offset: int = Query(0, ge=0, description="Pagination offset"),
+    offset: int = Query(0, ge=0, le=100000, description="Pagination offset"),
     sort_by: Literal["canonical_code", "city", "country"] = Query("canonical_code", description="Sort field"),
     conn=Depends(get_conn),
 ) -> dict[str, Any]:

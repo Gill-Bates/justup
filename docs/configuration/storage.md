@@ -1,13 +1,13 @@
-# Storage & Retention
+# Storage & retention
 
-All state is in one data directory (`JUSTUP_DATA_DIR`).
+Review disk usage under **Settings > Storage**. You need an administrator account to delete history.
 
 ## Data locations
 
 | Path | Content |
 | --- | --- |
-| `sqlite/` | Configuration, users, targets, alerts, notifications (SQLite, WAL mode) |
-| `tsdb/target-<id>.db` | One native SQLite measurement database per target, containing its metric series |
+| `sqlite/` | Settings, users, targets, alerts and notifications |
+| `tsdb/` | Measurement history for each target |
 | `crypto/` | Installation key and identity; see [Encryption key](environment.md#encryption-key) |
 | `pdf_reports/` | Generated PDF reports |
 | `signal/` | signal-cli account and state |
@@ -15,7 +15,8 @@ All state is in one data directory (`JUSTUP_DATA_DIR`).
 
 ## Retention
 
-Measurements are rolled up automatically. There is no setting.
+Older measurements are summarized automatically to reduce storage use. Configure the maximum
+history for each target with its **Retention** setting.
 
 | Resolution | Kept for |
 | --- | --- |
@@ -28,37 +29,31 @@ resolution. A 45-day target keeps raw data for 30 days and rollups for 45 days.
 Charts and reports choose the resolution by range: up to 30 days raw, up to 180
 days 5-minute, longer ranges hourly.
 
-Availability metrics keep the minimum per bucket, so an outage never disappears.
-`http_status` is not rolled up; its history is the raw 30 days.
-
-Daily housekeeping flushes and compresses native chunks, builds rollups, applies
-retention and checkpoints each target database. The store does not read or import
-JSONL history. Details: [Database maintenance](../development/database-maintenance.md#measurements-tsdb).
+Availability summaries retain an outage within each time bucket. Individual HTTP status codes
+are kept only in the raw history. Automatic housekeeping removes measurements that exceed retention.
 
 ## Deleting a target
 
-Deleting a target drains active measurement operations before removing its files
-and committing the database row deletion. A drain timeout leaves the files and row
-intact for retry. If file removal fails, the row is kept and the request fails with
-`500`; some files may already have been removed. Fix the storage error before retrying.
-
-Resetting measurements uses the same admission fence. A measurement cycle that began
-before the reset cannot recreate metrics, cached status or alerts afterwards; a fresh
-cycle is required. This fence coordinates this application process, not external
-programs opening the target database files.
-
-!!! warning "Known limitation (1.0)"
-    If the database commit fails after file removal, the target remains with an
-    empty history. The request returns `500` and logs `delete failed at commit`;
-    only a backup can restore the history. Repeating the delete removes the row.
+Deleting a target also deletes its measurements. Back up history you still need before confirming.
+If a deletion reports a storage error, some history may already be gone. Ask the instance
+administrator to resolve the error before retrying; a backup is needed to recover removed history.
 
 ## Freeing storage
 
-Admins can view storage statistics (Settings > Storage) and:
+The **Storage Statistics** card shows **SQL Database**, **TSDB Storage** and **Data Points**.
+Use its **Refresh** control to request current figures.
 
-- purge monitoring alerts,
-- purge all measurements (requires the admin password),
-- reset the measurements of one target.
+| Action | Effect |
+| --- | --- |
+| **Delete all Metrics** | Permanently removes measurement history for all targets. |
+| **Clear Alert History** | Permanently removes monitoring alerts. |
+| Reset a target's measurements | Removes that target's history while keeping the target configured. |
 
-Use shorter retention for rarely used targets. For backups, see
-[Backup & restore](../features/backup.md).
+The two global deletion actions require your administrator password. There is no separate
+**Allow Metric Purge** switch. New monitoring cycles can produce measurements after a reset or purge.
+
+!!! warning "Deletion cannot be undone"
+    Export reports or create a backup before deleting history you may need later.
+
+For regular storage control, shorten target retention instead of repeatedly deleting all history.
+See [Backup & restore](../features/backup.md).

@@ -1,52 +1,41 @@
 # Docker
 
+Operate the supplied Compose installation without losing its data or exposing
+the HTTP listener unintentionally. For initial sign-in, use [Quick start](quick-start.md).
+
 ## Image
 
-`giiibates/justup` on [Docker Hub](https://hub.docker.com/r/giiibates/justup),
-multi-arch for `linux/amd64` and `linux/arm64`.
+The published image is `giiibates/justup` on
+[Docker Hub](https://hub.docker.com/r/giiibates/justup). Check the selected tag's
+supported architecture before deploying. The supplied stack uses `latest` unless
+you set `JUSTUP_IMAGE` to a published tag or digest in `.env`.
 
 ## Docker Compose
 
-`docker/docker-compose.yml` pulls the published image. Excerpt:
-
-```yaml
-services:
-  justup:
-    image: ${JUSTUP_IMAGE:-giiibates/justup:latest}
-    container_name: justup
-    init: true
-    restart: unless-stopped
-    stop_grace_period: 60s
-    environment:
-      PUID: 1000
-      PGID: 1000
-      LOG_LEVEL: INFO
-      TRUSTED_PROXIES: ${UPMON_TRUSTED_PROXIES:-}
-    volumes:
-      - ./:/app/data
-    tmpfs:
-      - /app/data/pdf_reports:size=256m,mode=0700,uid=1000,gid=1000
-```
-
-The file also sets log rotation (50 MB x 5), a health check on `/healthz`, and
-the hardening options below.
-
-- `./` is relative to the Compose file, so data lands in the repository's
-  `docker/` directory. Change the mount for another location. Starting the same
-  stack from another directory (a copied Compose file, a re-imported stack) mounts an
-  empty data directory: the database, users and sessions seem gone.
-- Compose reads `.env` from the directory of the Compose file (`docker/`), not
-  from the directory you run the command in. Use `--env-file` to be explicit.
-- PDF reports live in a 256 MiB `tmpfs` and are gone after a restart.
-- The file publishes no port. Add `ports: ["8000:8000"]` under `services.justup`
-  or connect the service to a reverse proxy.
+Run these commands from the repository directory with `.env` present:
 
 ```bash
 docker compose --env-file .env -f docker/docker-compose.yml up -d
+docker compose --env-file .env -f docker/docker-compose.yml ps
 ```
 
-Keep the data mount persistent and private. justUp! manages its
-[encryption key](../configuration/environment.md#encryption-key) inside it.
+The supplied file has these operational defaults:
+
+- The container is named `justup` and restarts unless you stop it.
+- `./:/app/data` stores data in the repository's `docker/` directory, relative to
+  the Compose file. Use the same mount after updates or when moving the stack.
+- PDF reports use a 256 MiB temporary filesystem and are lost when the container
+  is stopped or replaced. Download reports you need to keep.
+- No port is published. For host-local access, add
+  `ports: ["127.0.0.1:8000:8000"]` under `services.justup`. For remote access,
+  connect an [HTTPS reverse proxy](../configuration/reverse-proxy.md).
+- Container logs rotate at 50 MB with five files retained.
+
+To choose a different data location, change only the source of the `/app/data`
+mount before the first start. When moving an existing instance, stop it and move
+the whole data directory, including its
+[encryption key](../configuration/environment.md#encryption-key). An empty or
+mistyped mount looks like a new installation. Never run two instances on one mount.
 
 !!! warning "Behind a reverse proxy, set TRUSTED_PROXIES"
     Set `UPMON_TRUSTED_PROXIES` (the Compose file passes it on as `TRUSTED_PROXIES`)
@@ -55,38 +44,45 @@ Keep the data mount persistent and private. justUp! manages its
 
 ## Shutdown
 
-`docker stop` triggers an orderly shutdown (schedulers, PDF worker, Signal,
-database). `stop_grace_period: 60s` keeps Docker from killing the container
-after 10 s. After a hard kill, SQLite recovers its WAL on the next start.
+Stop the Compose service normally:
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.yml stop
+```
+
+The stack allows 60 seconds for shutdown. Avoid force-killing the container during
+backup, restore or other data operations. Updating the image does not require
+deleting the data directory.
 
 ## Ping and traceroute
 
-`ping` needs `cap_net_raw`; the image sets it on the binary. Traceroute runs in the
-Nmap worker with `--privileged` and raw sockets, which also need `NET_RAW`. The Compose
-file adds `NET_RAW` back to the capability set.
+Keep the supplied `NET_RAW` capability for ping and traceroute. If these checks
+fail while HTTP works, check the container's network permissions and outbound
+filtering. Remote routers may also ignore probes.
 
 ## UDP scans and the Nmap worker
 
-UDP monitoring and port discovery use Nmap, which is built into the image. A separate worker
-process holds `NET_RAW` for it; the web process does not. See
-[Network monitoring with Nmap](../features/network-monitoring.md#linux-capabilities).
+Nmap is included for UDP checks and port discovery. Only administrators can start
+port scans. Scan only hosts you are authorized to test; see
+[Network monitoring](../features/network-monitoring.md#security-and-operations).
 
 ## Container hardening
 
-- The entrypoint starts as root only to set up `PUID`/`PGID` and the data
-  directory, then drops privileges with `gosu`.
-- Missing data subdirectories are created as the service user. A recursive
-  `chown` runs only when the owner of `/app/data` differs from `PUID:PGID`.
-- The Compose file drops all capabilities and adds back `CHOWN`, `FOWNER`,
-  `SETUID`, `SETGID`, and `NET_RAW`. `no-new-privileges` is set.
-- `/healthz` is public and checks liveness only. It returns `ok` and a timestamp and,
-  when the service supervisor is available, `degraded` and the state of each background
-  service. Error details and crash counters are not exposed.
+The supplied stack drops unnecessary capabilities and enables
+`no-new-privileges`. Keep these controls; do not add privileged mode or mount the
+Docker socket to fix a monitoring problem. Startup prepares the data mount, then
+the application runs as the non-root user selected by `PUID` and `PGID`.
+
+The health check calls `/healthz`. A healthy container does not prove that every
+target or notification channel works. Check those in the interface. Docker does
+not automatically restart a container solely because its health status is unhealthy.
 
 ## signal-cli
 
-The image bundles Java 25 (Temurin) and signal-cli for Signal notifications.
-Tune memory with `JAVA_XMS` and `JAVA_XMX`. See [Notifications](../features/notifications.md).
+The image includes the software needed for Signal notifications. Configure the
+account in **Settings > Signal**. Memory options are listed under
+[Environment variables](../configuration/environment.md#signal-cli); account
+setup belongs to [Notifications](../features/notifications.md).
 
 ## Logs
 
@@ -94,26 +90,17 @@ Tune memory with `JAVA_XMS` and `JAVA_XMX`. See [Notifications](../features/noti
 docker logs -f justup
 ```
 
-Uvicorn access lines appear only at `LOG_LEVEL=DEBUG`. The initial admin password
-is printed to the container output, so restrict access to the Docker logs.
+Request access lines appear only at `LOG_LEVEL=DEBUG`. The initial admin password
+is printed to container output until changed, so restrict access to the logs.
+Use [Installation > Updating](installation.md#updating) for image updates.
 
 ## IPv4 and IPv6
 
-- **Incoming**: the container listens on one address family, set by `JUSTUP_HOST`
-  (`0.0.0.0` = IPv4, the default; `::` = IPv6 only). See
-  [Environment variables](../configuration/environment.md#server-and-network). The supplied
-  Compose file publishes no port and enables no IPv6 on the Docker network; both are your choice.
-- **Outgoing**: monitors use the address families the container can route. Docker's default
-  bridge network has no IPv6 route unless you enable IPv6 on the network. Without a global
-  IPv6 route, IPv6 targets fail with `network unreachable` (TCP, certificate), `unreachable`
-  (ping) or `All connection attempts failed` (HTTP).
-- **Which address a monitor uses** for a host name with both A and AAAA records: the public-DNS
-  lookup (1.1.1.1, 9.9.9.9) asks A before AAAA, then the system resolver's addresses follow.
-  Ping and TCP checks try up to four validated addresses in order; HTTP checks try their
-  validated candidates in order. TLS scans try up to four validated addresses within the
-  whole-scan deadline.
-  An IPv6 literal target is used as given.
-- **Seen by others**: the container's address on the Docker bridge (for example 172.x) is not
-  what remote services see. Settings > Network > *Public outbound IPs* shows the address
-  that external services observe; see
-  [Public outbound IPs](../features/network-monitoring.md#public-outbound-ips).
+Incoming connections depend on the [bind address](../configuration/environment.md#server-and-network),
+published ports and proxy network. Outgoing checks need a working route for the
+target's address family. The supplied Compose network does not enable IPv6;
+an IPv6 target may fail even when IPv4 checks work.
+
+The Docker bridge address is not necessarily the address remote services see.
+Check **Settings > Network > Public outbound IPs** before configuring an external
+allowlist. See [Public outbound IPs](../features/network-monitoring.md#public-outbound-ips).

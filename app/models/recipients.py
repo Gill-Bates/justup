@@ -12,10 +12,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 # Create and update must accept exactly the same numbers.
-_E164_PATTERN = r"^\+[1-9]\d{7,14}$"
+E164_PATTERN = r"^\+[1-9]\d{7,14}$"
+_E164_PATTERN = E164_PATTERN
 
 
 class RecipientFields(BaseModel):
@@ -56,10 +57,26 @@ class RecipientUpdate(BaseModel):
     """
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
-    phone: str | None = Field(default=None, max_length=32, pattern=_E164_PATTERN)
+    phone: str | None = Field(default=None, max_length=32, pattern=E164_PATTERN)
     email: EmailStr | None = Field(default=None)
     is_enabled: bool | None = None
     enable_for_all_targets: bool | None = None
+
+    @field_validator("phone", "email", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @model_validator(mode="after")
+    def _reject_null_required_fields(self):
+        nulls = [
+            f
+            for f in ("name", "is_enabled", "enable_for_all_targets")
+            if f in self.model_fields_set and getattr(self, f) is None
+        ]
+        if nulls:
+            raise ValueError(f"null is not allowed for: {', '.join(nulls)}")
+        return self
 
 
 class TargetBrief(BaseModel):

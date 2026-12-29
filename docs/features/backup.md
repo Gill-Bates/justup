@@ -1,107 +1,80 @@
-# Backup & Restore
+# Backup & restore
 
-Admins back up application state into one signed archive (Settings > Backup) and
-restore it on the same installation and application version.
+Download a backup or restore your installation under **Settings > Backup**. You need an
+administrator account and, for a restore, your administrator password.
 
 ## Backup
 
-The archive `justup_backup_<date>_<time>_<64 hex>.tar.bz2` contains the SQLite
-databases, the measurements, PDF reports, and `data/backup-manifest.json`. The
-64 hex characters are the HMAC-SHA256 signature over the complete archive,
-including the manifest.
+1. Open **Settings > Backup**.
+2. Select **Download Backup** and wait for the download to finish.
+3. Store the archive in an access-protected location without changing its filename.
 
-- Databases are consistent snapshots. Monitoring keeps running during a backup.
-- Each target's measurement database is copied with the native backup API. These
-  snapshots are not captured at a single common point in time; recent points can
-  be in one target's snapshot but not another's.
-- A backup cannot run during a restore (HTTP 503 with `Retry-After`).
+The archive includes settings, users, targets, alerts, notifications, measurements and generated
+PDF reports. Monitoring continues while the backup is created. Each database is copied consistently,
+but the databases are not all captured at exactly the same instant.
 
-The signing key is derived from the installation key or set with
-`JUSTUP_BACKUP_HMAC_SECRET`; see [Environment variables](../configuration/environment.md).
-It is not stored in the archive.
-
-!!! warning "Keep the key separate"
-    The archive excludes `crypto/`, Signal account state and GeoLite2 databases.
-    Preserve the installation's [crypto directory](../configuration/environment.md#encryption-key)
-    separately. Restore keeps that directory in place; encrypted settings need its original key.
-
-### Format and validation
-
-The manifest records format version `1`, the application version and build ID,
-the SQLite `user_version` read from the archived snapshot, a schema fingerprint,
-and the UTC creation time. Its table, index, view, and trigger metadata is read
-from that same snapshot; it contains object names and definition hashes, not
-database rows. The fingerprint verifies the archived structure. The normal
-SQLite layout check also requires the current application schema.
-
-The required versions are listed under [Compatibility](#compatibility).
-
-Missing, invalid, duplicate, inconsistent, or unsupported manifest metadata is
-rejected. The application database `data/sqlite/justup.db` is required.
+!!! warning "Do not rename the backup file"
+    The name `justup_backup_<date>_<time>_<signature>.tar.bz2` contains the signature used
+    during restoration. Renaming the file or modifying its contents prevents verification.
 
 ### Confidentiality
 
 !!! warning "Backups are signed, not encrypted"
-    The HMAC only proves integrity and origin. The archive holds user data, hashed
-    passwords, encrypted settings, measurements, and reports in readable form.
-    Restrict access to it, and encrypt it (for example with `age`, GPG, or an
-    encrypted volume) before storing it outside the server. The server writes its
-    temporary archive with mode `0600` and deletes it after the download.
+    A signature detects changes; it does not hide the archive's contents. Backups contain
+    sensitive account and monitoring data. Restrict access and encrypt them before external storage.
+
+!!! warning "Keep the installation key separately"
+    The backup does not contain the installation's `crypto/` directory, Signal account state or
+    GeoLite2 databases. Preserve the original [installation key](../configuration/environment.md#encryption-key)
+    separately. It is needed to decrypt stored secrets and, by default, verify backups.
+
+### Format and validation
+
+Use the downloaded archive unchanged. justUp! checks its signature, contents, application version
+and database compatibility before replacing live data. An archive that fails these checks is rejected.
+See [Compatibility](#compatibility) before choosing a backup to restore.
 
 ### Separate signing keys
 
-If you set `JUSTUP_BACKUP_HMAC_SECRET`, new backups use its first key and all
-listed keys verify signatures. Keep an earlier signing key while its backups
-are needed. This changes backup signing only, not encryption or session hashes.
+Instances using a separate backup signing key must retain that key for their saved backups.
+Changing the signing key does not replace the installation key needed for encrypted settings.
+See [Environment variables](../configuration/environment.md) for administrator configuration.
 
 ## Restore
 
-1. Upload the archive and enter the admin password.
-2. justUp! verifies the signature, then the archive paths and the manifest, and compares the
-   versions (see below) before it extracts anything.
-3. It extracts into a staging directory and checks the archived application SQLite
-   snapshots: the schema must match the manifest, `sqlite/justup.db` must contain
-   no foreign triggers or views, and each database in `sqlite/` must pass the integrity check.
-4. The staged application database must pass `integrity_check` and `foreign_key_check`, match schema version 2,
-   and leave no `-wal`/`-shm` file behind.
-5. It enters maintenance mode: new checks, jobs, and backups stop, and running work
-   gets up to 30 s to finish, followed by up to 30 s for active database users.
-   New database connections are refused.
-6. It swaps in the restored data.
+!!! danger "Restoring replaces current data"
+    Save a fresh backup first. The selected archive replaces its corresponding settings,
+    measurement history and reports. Choose a maintenance window and keep the installation key safe.
 
-A backup that fails step 2 to 4 is rejected with HTTP 400 and nothing is changed: the live data
-stays in place, no restart is triggered, and the message names the cause. A busy
-system returns HTTP 503 with `Retry-After`. If the swap fails and rollback succeeds,
-operation resumes. If rollback fails, maintenance remains active and the response
-names the retained rollback directory; manual recovery is required.
+1. Check that the installed version matches the backup's version.
+2. Open **Settings > Backup** and select **Restore Backup**.
+3. Choose the original `.tar.bz2` archive.
+4. Review the confirmation and enter your administrator password.
+5. Wait for validation and restoration. The application pauses background work while replacing data.
+6. After the application restarts, reopen it, sign in and check your targets and history.
 
-After a successful restore, the instance stays in maintenance mode and sends
-itself `SIGTERM` after the response. A process manager must restart it; without
-one, start it manually. Restore never migrates the data.
-
-Set the proxy timeout so that the upload and the restore fit.
+The supplied container configuration restarts the application after a successful restore.
+For an installation without automatic restart, ask the instance administrator to start it again.
+If an upload times out, check the [reverse proxy](../configuration/reverse-proxy.md) upload and timeout limits.
 
 ### Compatibility
 
-The application version and database schema must both match exactly.
+| Backup | Result |
+| --- | --- |
+| Same application version and current supported database structure | Can be restored after validation. |
+| Different application version or unsupported database structure | Rejected without replacing live data. |
+| Damaged archive, changed filename or invalid signature | Rejected. |
 
-| Backup release | Backup schema | Result |
-|---|---|---|
-| exactly the installed version | 2 (current), matching layout | Restored |
-| any different version | any | Rejected without changing live data |
-| any | any other schema version or differing layout | Rejected without changing live data |
-
-A development build (`dev`) requires an identical, verifiable build ID. Archives
-without the supported versioned manifest are rejected.
+A development-build backup also needs a matching, verifiable build identity. Restore does not
+convert older data formats. Signal linking and geolocation databases are not restored by this archive.
 
 ### Limits
 
-- A backup whose database has foreign key violations, or contains views or triggers other than
-  the exact user/recipient triggers of the schema, is rejected. A database that already violates its own constraints
-  cannot be restored.
-- Measurements are restored as archived with their target IDs.
+If another restore is running, wait and try again. A validation failure leaves live data unchanged.
+If replacement fails, justUp! attempts to restore the original data. When that recovery also fails,
+the instance stays in maintenance mode and reports the retained recovery directory. Stop retrying
+and ask the instance administrator to recover it from the saved data.
 
 ## Storage and purge
 
-Admins can purge alerts and measurements and reset a single target. See
-[Storage & retention](../configuration/storage.md).
+To delete history without restoring a backup, see [Storage & retention](../configuration/storage.md).

@@ -95,6 +95,14 @@ def _short_error(exc: BaseException) -> str:
     return text[:_SIGNAL_ERROR_DETAIL_MAX]
 
 
+def _store_signal_cache(phone: str, is_registered: bool) -> None:
+    with _SIGNAL_CACHE_LOCK:
+        if phone not in _SIGNAL_REGISTRATION_CACHE and len(_SIGNAL_REGISTRATION_CACHE) >= _SIGNAL_CACHE_MAX_SIZE:
+            oldest_key = min(_SIGNAL_REGISTRATION_CACHE, key=lambda k: _SIGNAL_REGISTRATION_CACHE[k][1])
+            del _SIGNAL_REGISTRATION_CACHE[oldest_key]
+        _SIGNAL_REGISTRATION_CACHE[phone] = (is_registered, time.monotonic())
+
+
 def _signal_registration_lookup(phone: str, *, force_refresh: bool = False) -> tuple[bool | None, str | None]:
     """Check if phone is registered with Signal: (status, error).
 
@@ -143,11 +151,7 @@ def _signal_registration_lookup(phone: str, *, force_refresh: bool = False) -> t
             _log.error("Signal check for %s failed: %s", masked, type(exc).__name__)
             return None, type(exc).__name__
         if is_registered:
-            with _SIGNAL_CACHE_LOCK:
-                if len(_SIGNAL_REGISTRATION_CACHE) >= _SIGNAL_CACHE_MAX_SIZE:
-                    oldest_key = min(_SIGNAL_REGISTRATION_CACHE, key=lambda k: _SIGNAL_REGISTRATION_CACHE[k][1])
-                    del _SIGNAL_REGISTRATION_CACHE[oldest_key]
-                _SIGNAL_REGISTRATION_CACHE[phone] = (True, time.monotonic())
+            _store_signal_cache(phone, True)
             _log.info("Signal check for %s: registered", masked)
             return True, None
         _log.info("Signal check for %s: reported not registered (attempt %d)", masked, attempt + 1)
@@ -155,8 +159,7 @@ def _signal_registration_lookup(phone: str, *, force_refresh: bool = False) -> t
     if last_error is not None:
         return None, last_error
     # Cached only after every lookup agreed; the explicit re-check bypasses it.
-    with _SIGNAL_CACHE_LOCK:
-        _SIGNAL_REGISTRATION_CACHE[phone] = (False, time.monotonic())
+    _store_signal_cache(phone, False)
     _log.warning("Signal check for %s: not registered after %d lookup(s)", masked, attempts)
     return False, None
 
@@ -287,7 +290,6 @@ def list_recipients(conn=Depends(get_conn), _user=Depends(get_current_user)):
 @router.post("/verify-signal", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
 def verify_signal_numbers(
     phones: _PhoneList,
-    _conn=Depends(get_conn),
     _user=Depends(require_admin),
 ):
     """Verify which phone numbers are registered with Signal.

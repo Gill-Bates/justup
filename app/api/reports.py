@@ -168,7 +168,7 @@ async def get_target_pdf_report(
     Rate limited to 5 requests per minute to prevent abuse.
     Returns a PDF file with uptime statistics, charts, and downtime log.
     """
-    target = sqlite_db.get_target(conn, target_id)
+    target = await run_in_threadpool(sqlite_db.get_target, conn, target_id)
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
 
@@ -211,6 +211,8 @@ async def get_target_pdf_report(
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Content-Length": str(len(pdf_bytes)),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
         },
     )
 
@@ -234,7 +236,7 @@ async def request_pdf_report(
     Returns a job_id that can be polled for status.
     The user can navigate away and the download will complete in background.
     """
-    target = sqlite_db.get_target(conn, target_id)
+    target = await run_in_threadpool(sqlite_db.get_target, conn, target_id)
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
 
@@ -247,7 +249,7 @@ async def request_pdf_report(
     page_size = _validate_page_size(page_size)
 
     job_id = generate_job_id()
-    sqlite_db.create_report_job(conn, job_id, target_id, user_id=int(user["id"]))
+    await run_in_threadpool(sqlite_db.create_report_job, conn, job_id, target_id, user_id=int(user["id"]))
 
     job_request = PDFJobRequest(
         job_id=job_id,
@@ -270,7 +272,9 @@ async def request_pdf_report(
     except BaseException:
         # queue.put is atomic: only a job that was never handed over is marked failed.
         if not submitted:
-            sqlite_db.update_report_job(conn, job_id, status="failed", error=_QUEUE_FAILED_ERROR, completed=True)
+            await run_in_threadpool(
+                sqlite_db.update_report_job, conn, job_id, status="failed", error=_QUEUE_FAILED_ERROR, completed=True
+            )
         raise
 
     _log.info("PDF job %s created for target %d", job_id, target_id)
@@ -278,7 +282,7 @@ async def request_pdf_report(
     return {
         "job_id": job_id,
         "status": "pending",
-        "message": "PDF generation started. Poll /reports/jobs/{job_id} for status.",
+        "message": f"PDF generation started. Poll /reports/jobs/{job_id} for status.",
     }
 
 

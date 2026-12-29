@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from ..utils.constants import (
     DEFAULT_ONLINE_GEO_FALLBACK_ENABLED,
@@ -25,11 +25,13 @@ from ..utils.constants import (
     SESSION_MAX_DAYS_DEFAULT,
     SESSION_MAX_DAYS_MAX,
     SESSION_MAX_DAYS_MIN,
+    VALID_PDF_PAGE_SIZES,
 )
+from .recipients import E164_PATTERN
 
 # Shared by the read model and the patch model so both accept the same values.
 _THEME_PATTERN = "^(system|light|dark)$"
-_PDF_PAGE_SIZE_PATTERN = "^(a4|letter)$"
+_PDF_PAGE_SIZE_PATTERN = "^(" + "|".join(sorted(VALID_PDF_PAGE_SIZES)) + ")$"
 
 
 class Settings(BaseModel):
@@ -91,7 +93,12 @@ class SettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     signal_enabled: bool | None = None
-    signal_api_sender_number: str | None = Field(default=None, description="Signal sender phone number (E.164 format)")
+    signal_api_sender_number: str | None = Field(
+        default=None,
+        max_length=32,
+        pattern=E164_PATTERN,
+        description="Signal sender phone number (E.164 format)",
+    )
     use_utc_dashboard: bool | None = None
     geoip_auto_update: bool | None = None
     theme: str | None = Field(default=None, pattern=_THEME_PATTERN)
@@ -117,9 +124,14 @@ class SettingsUpdate(BaseModel):
 
     # SMTP Email settings
     smtp_enabled: bool | None = None
-    smtp_host: str | None = None
+    smtp_host: str | None = Field(default=None, max_length=255)
     smtp_port: int | None = Field(default=None, ge=1, le=65535)
-    smtp_user: str | None = None
-    smtp_password: str | None = None
+    smtp_user: str | None = Field(default=None, max_length=255)
+    smtp_password: str | None = Field(default=None, max_length=512)
     smtp_use_tls: StrictBool | None = None  # only a JSON boolean; "off"/0/"no" must not switch encryption off
-    smtp_from: str | None = None
+    smtp_from: str | None = Field(default=None, max_length=320)
+
+    @field_validator("signal_api_sender_number", mode="before")
+    @classmethod
+    def _blank_sender_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v

@@ -23,10 +23,11 @@ hide:
 
 ## What is justUp!?
 
-justUp! is a self-hosted uptime monitor for small teams. It checks hosts with
-ping, HTTP(S), TCP, UDP, and certificate checks, alerts by email and Signal, and
-creates PDF reports. It runs as a single container with an embedded SQLite
-database. No external database or agent is needed.
+Use justUp! to monitor websites, hosts and network services, investigate outages and notify your
+team by email or Signal. This handbook covers everyday use and instance administration.
+
+If your instance is already installed, start with [First steps](getting-started/first-steps.md).
+To set up a new instance, follow [Quick start](getting-started/quick-start.md).
 
 ## Features
 
@@ -64,7 +65,7 @@ database. No external database or agent is needed.
 
 -   **Quality gate**
 
-    No false alerts when your own network fails.
+    Pause checks when the monitoring host's connectivity is poor.
 
     [Quality gate](features/quality-gate.md)
 
@@ -76,29 +77,20 @@ database. No external database or agent is needed.
 
 -   **Backup & restore**
 
-    Signed archive.
+    Download a signed backup and restore your installation.
 
     [Backup & restore](features/backup.md)
 
 </div>
 
-## Quick start
+## Common tasks
 
-```bash
-git clone https://github.com/Gill-Bates/justup.git
-cd justup
-cp .env.example .env
-# Add ports: ["8000:8000"] under services.justup in docker/docker-compose.yml.
-docker compose --env-file .env -f docker/docker-compose.yml up -d
-```
-
-Open `http://localhost:8000` and sign in as `admin`. The
-initial password is in `docker logs justup`; you must change it at first sign-in.
-The data mount retains the automatically managed
-[encryption key](configuration/environment.md#encryption-key).
-
-[Installation](getting-started/installation.md){ .md-button .md-button--primary }
-[Quick start](getting-started/quick-start.md){ .md-button }
+- [Create and configure a target](features/monitoring.md).
+- [Set up notification recipients and channels](features/notifications.md).
+- [Manage users and permissions](features/users.md).
+- [Change instance settings](configuration/settings.md).
+- [Download a backup before deleting history](features/backup.md).
+- [Investigate a failed check or delivery](troubleshooting.md).
 
 ## Links
 

@@ -20,7 +20,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 
 from app.utils.crypto import get_primary_key
 
-from .recipients import _E164_PATTERN
+from .recipients import E164_PATTERN
 
 # Single source for the password length limits; templates render them as minlength/maxlength.
 PASSWORD_MIN_LENGTH = 8
@@ -45,7 +45,7 @@ class UserRecipientConfig(BaseModel):
     ``None`` switches a channel off. A recipient without channel is stored disabled.
     """
 
-    phone: str | None = Field(default=None, max_length=32, pattern=_E164_PATTERN, description="Signal number (E.164)")
+    phone: str | None = Field(default=None, max_length=32, pattern=E164_PATTERN, description="Signal number (E.164)")
     email: EmailStr | None = Field(default=None, description="Email address")
     is_enabled: bool | None = Field(
         default=None, description="Unset: enabled when a channel exists. True without a channel is rejected."
@@ -143,7 +143,8 @@ class LoginRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     """Request body for changing a user's password."""
 
-    current_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+    # Allow legacy passwords shorter than PASSWORD_MIN_LENGTH to be rotated via self-service.
+    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
     new_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 
 
@@ -270,11 +271,9 @@ def new_token(
 
 
 def hash_token(token: str) -> str:
-    """Hash a token using HMAC-SHA256 with an HKDF-derived pepper.
+    """Hash a token using HMAC-SHA256 keyed with the primary key.
 
-    The pepper is derived from the primary key using HKDF, providing
-    additional security beyond standard hashing. Tokens are never stored
-    in plaintext, only their HMAC hashes.
+    Tokens are never stored in plaintext, only their HMAC digests.
 
     Args:
             token: Plaintext token to hash

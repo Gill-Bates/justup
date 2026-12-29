@@ -230,9 +230,6 @@ def _validate_target_consistency(data: dict) -> None:
     if data.get("enable_udp_scan") and not data.get("udp_ports"):
         errors.append("udp_ports is required when enable_udp_scan is true")
 
-    if data.get("enable_ping") and not data.get("host") and not data.get("ping_host"):
-        errors.append("Host or ping_host is required when enable_ping is true")
-
     # Cert expiration requires HTTP check to be enabled (cert is checked via TLS handshake during HTTP)
     if data.get("enable_cert_expiration") and not data.get("enable_http_check"):
         errors.append("HTTP check must be enabled when certificate expiration monitoring is enabled")
@@ -477,8 +474,9 @@ def _patch_locked(target_id: int, payload: TargetUpdate, conn, owner_id: int | N
             patch_db[k] = patch_payload[k]
 
     # Null or empty tcp_ports means "unchanged"; it must not reset the stored list to the default.
-    if patch_payload.get("tcp_ports") is not None:
-        patch_db["tcp_ports"] = _validate_tcp_ports(patch_payload["tcp_ports"])
+    raw_tcp_ports = patch_payload.get("tcp_ports")
+    if raw_tcp_ports is not None and str(raw_tcp_ports).strip():
+        patch_db["tcp_ports"] = _validate_tcp_ports(raw_tcp_ports)
     if "udp_ports" in patch_payload:
         patch_db["udp_ports"] = _validate_udp_ports(patch_payload["udp_ports"])
 
@@ -530,6 +528,10 @@ def _patch_locked(target_id: int, payload: TargetUpdate, conn, owner_id: int | N
         "tcp_ports": _merge("tcp_ports"),
         "udp_ports": _merge("udp_ports"),
         "http_port": _merge("http_port"),
+        "sla_enabled": _merge("sla_enabled"),
+        "sla_availability_pct": _merge("sla_availability_pct"),
+        "sla_response_time_ms": _merge("sla_response_time_ms"),
+        "sla_ping_latency_ms": _merge("sla_ping_latency_ms"),
     }
 
     current_cert_exp = bool(existing["enable_cert_expiration"])
@@ -550,6 +552,11 @@ def _patch_locked(target_id: int, payload: TargetUpdate, conn, owner_id: int | N
 
     # Validate effective state (semantic consistency)
     _validate_target_consistency(effective)
+    if effective["sla_enabled"] and not any(
+        effective[field] is not None
+        for field in ("sla_availability_pct", "sla_response_time_ms", "sla_ping_latency_ms")
+    ):
+        raise HTTPException(status_code=422, detail="SLA enabled but no SLA targets configured")
     # Judge the merged credentials only when the patch touches them, so stored legacy rows stay editable.
     if patch_db.keys() & {"http_basic_auth_enabled", "http_username", "http_password"} and (
         _merge("http_basic_auth_enabled") and not (_merge("http_username") and _merge("http_password"))
@@ -696,6 +703,7 @@ def get_target_alert_users(target_id: int, conn=Depends(get_conn), _user=Depends
 # - Avoids DB/Redis complexity for ephemeral progress tracking
 # - Single-worker deployment assumption (multi-worker would need shared state)
 _notification_tasks: dict[int, dict[str, dict]] = {}
+_notification_tasks_lock = threading.Lock()
 
 # Strong references to fire-and-forget background tasks so the event loop does
 # not garbage-collect them mid-execution (see RUF006 / asyncio docs).
@@ -729,14 +737,15 @@ def _mark_notification_deferred(target_id: int, task_id: str, reason: str) -> No
     An in-memory welcome task is not resumed after restart; surfacing a terminal ``deferred``
     status (and logging it) keeps the outcome observable instead of silently dropping it.
     """
-    task_status = _notification_tasks.get(target_id, {}).get(task_id)
-    if task_status is None:
-        return
-    now = time.monotonic()
-    task_status["status"] = "deferred"
-    task_status.setdefault("errors", []).append(reason)
-    task_status["updated_at"] = now
-    task_status["completed_at"] = now
+    with _notification_tasks_lock:
+        task_status = _notification_tasks.get(target_id, {}).get(task_id)
+        if task_status is None:
+            return
+        now = time.monotonic()
+        task_status["status"] = "deferred"
+        task_status.setdefault("errors", []).append(reason)
+        task_status["updated_at"] = now
+        task_status["completed_at"] = now
 
 
 def _cleanup_notification_tasks(
@@ -744,20 +753,29 @@ def _cleanup_notification_tasks(
 ) -> None:
     """Remove finished notification tasks older than TTL."""
     now = time.monotonic()
-    target_ids = [target_id] if target_id is not None else list(_notification_tasks.keys())
-    for tid in target_ids:
-        tasks = _notification_tasks.get(tid)
-        if not tasks:
-            continue
-        stale_ids = []
-        for task_id, task in tasks.items():
-            done_at = task.get("completed_at")
-            if done_at is not None and (now - float(done_at)) > max_age_seconds:
-                stale_ids.append(task_id)
-        for task_id in stale_ids:
-            tasks.pop(task_id, None)
-        if not tasks:
-            _notification_tasks.pop(tid, None)
+    with _notification_tasks_lock:
+        target_ids = [target_id] if target_id is not None else list(_notification_tasks.keys())
+        for tid in target_ids:
+            tasks = _notification_tasks.get(tid)
+            if not tasks:
+                continue
+            stale_ids = []
+            for task_id, task in tasks.items():
+                done_at = task.get("completed_at")
+                if done_at is not None and (now - float(done_at)) > max_age_seconds:
+                    stale_ids.append(task_id)
+            for task_id in stale_ids:
+                tasks.pop(task_id, None)
+            if not tasks:
+                _notification_tasks.pop(tid, None)
+
+
+def _update_notification_task(target_id: int, task_id: str, updater) -> None:
+    with _notification_tasks_lock:
+        task_status = _notification_tasks.get(target_id, {}).get(task_id)
+        if task_status is None:
+            return
+        updater(task_status)
 
 
 async def _safe_notify_recipients_background(
@@ -779,12 +797,14 @@ async def _safe_notify_recipients_background(
         )
     except Exception:  # noqa: BLE001 - best-effort/background boundary: log and continue so the request or task is not aborted
         _log.exception("Background notification task %s failed", task_id)
-        task_status = _notification_tasks.get(target_id, {}).get(task_id)
-        if task_status is not None:
-            task_status["status"] = "failed"
-            task_status.setdefault("errors", []).append(_NOTIFICATION_TASK_ERROR)
-            task_status["updated_at"] = time.monotonic()
-            task_status["completed_at"] = time.monotonic()
+
+        def _mark_failed(status: dict) -> None:
+            status["status"] = "failed"
+            status.setdefault("errors", []).append(_NOTIFICATION_TASK_ERROR)
+            status["updated_at"] = time.monotonic()
+            status["completed_at"] = time.monotonic()
+
+        _update_notification_task(target_id, task_id, _mark_failed)
 
 
 def _replace_alert_recipients(conn, target_id: int, recipient_ids: list[int]) -> tuple[str, set[int]]:
@@ -855,19 +875,18 @@ async def set_target_alert_users(
             db_path = Path(request.app.state.db_path)
             notification_task_id = str(uuid.uuid4())
 
-            if target_id not in _notification_tasks:
-                _notification_tasks[target_id] = {}
-            _notification_tasks[target_id][notification_task_id] = {
-                "status": "running",
-                "total": len(new_ids),
-                "success": 0,
-                "queued": 0,  # Queued for later delivery (not a failure)
-                "skipped": 0,  # Removed, disabled or without a usable channel
-                "failed": 0,
-                "errors": [],
-                "updated_at": time.monotonic(),
-                "completed_at": None,
-            }
+            with _notification_tasks_lock:
+                _notification_tasks.setdefault(target_id, {})[notification_task_id] = {
+                    "status": "running",
+                    "total": len(new_ids),
+                    "success": 0,
+                    "queued": 0,  # Queued for later delivery (not a failure)
+                    "skipped": 0,  # Removed, disabled or without a usable channel
+                    "failed": 0,
+                    "errors": [],
+                    "updated_at": time.monotonic(),
+                    "completed_at": None,
+                }
 
             # Start background task in thread pool (fire-and-forget, non-blocking)
             # This prevents blocking the FastAPI event loop during I/O-heavy notification sends
@@ -898,15 +917,14 @@ def get_notification_status(target_id: int, task_id: str, _user=Depends(get_curr
     """Poll the status of a background notification task."""
     _cleanup_notification_tasks(target_id)
 
-    if target_id not in _notification_tasks:
-        raise HTTPException(status_code=404, detail="No notification tasks for this target")
-
-    task_status = _notification_tasks[target_id].get(task_id)
-    if task_status is None:
-        raise HTTPException(status_code=404, detail="Notification task not found")
-
-    # Clean up completed tasks after returning (keep for 5 minutes max via cleanup elsewhere)
-    return task_status
+    with _notification_tasks_lock:
+        target_tasks = _notification_tasks.get(target_id)
+        if target_tasks is None:
+            raise HTTPException(status_code=404, detail="No notification tasks for this target")
+        task_status = target_tasks.get(task_id)
+        if task_status is None:
+            raise HTTPException(status_code=404, detail="Notification task not found")
+        return {**task_status, "errors": list(task_status.get("errors", []))}
 
 
 def _resolve_welcome_signal_sender(conn, signal_backend) -> str | None:
@@ -989,7 +1007,7 @@ def _notify_recipients_background_in_section(
 
     IMPORTANT: This function runs in a thread pool via asyncio.to_thread()
     to prevent blocking the FastAPI event loop during I/O operations.
-    All I/O here is synchronous/blocking (signal-cli subprocess, SMTP).
+    All I/O here is synchronous/blocking (signal-cli subprocess, spooler).
     """
     import html
 
@@ -1000,9 +1018,9 @@ def _notify_recipients_background_in_section(
         get_spooler,
     )
 
-    task_status = _notification_tasks.get(target_id, {}).get(task_id)
-    if task_status is None:
-        return
+    with _notification_tasks_lock:
+        if _notification_tasks.get(target_id, {}).get(task_id) is None:
+            return
 
     from ..utils.constants import SettingKeys
 
@@ -1010,14 +1028,18 @@ def _notify_recipients_background_in_section(
     try:
         target = sqlite_db.get_target(conn, target_id)
         if target is None:
-            task_status["status"] = "completed"
-            task_status["updated_at"] = time.monotonic()
-            task_status["completed_at"] = time.monotonic()
+
+            def _mark_missing_target(status: dict) -> None:
+                now = time.monotonic()
+                status["status"] = "completed"
+                status["updated_at"] = now
+                status["completed_at"] = now
+
+            _update_notification_task(target_id, task_id, _mark_missing_target)
             return
         # A rename since queueing must not put the old name into the message.
         target_name = str(target["name"])
         message = f"📣 You were just added to the alerting group for '{target_name}'."
-        email_message = message
         system_url = target_url(get_public_base_url(conn), None)
         github_url = "https://github.com/Gill-Bates/justup"
 
@@ -1034,118 +1056,163 @@ def _notify_recipients_background_in_section(
         for rid in recipient_ids:
             recipient = sqlite_db.get_recipient(conn, rid)
             if rid not in assigned_ids or not recipient or not recipient["is_enabled"]:
-                task_status["skipped"] = task_status.get("skipped", 0) + 1
-                task_status["updated_at"] = time.monotonic()
+                _update_notification_task(
+                    target_id,
+                    task_id,
+                    lambda s: (
+                        s.__setitem__("skipped", s.get("skipped", 0) + 1),
+                        s.__setitem__("updated_at", time.monotonic()),
+                    ),
+                )
                 continue
 
             recipient_name = recipient["name"]
             recipient_queued = 0
+            recipient_failed = 0
             phone = recipient["phone"] or None
             email = recipient["email"] or None
             # Signal goes through the spooler for rate-limit protection: an idle queue sends
             # on the next tick (immediate=True), a backlog keeps FIFO order and avoids bursts.
             if phone and signal_sender:
-                is_idle = spooler.is_channel_idle(ChannelType.SIGNAL)
-                spooler.enqueue(
-                    notification_type=NotificationType.WELCOME,
-                    channel_type=ChannelType.SIGNAL,
-                    recipient_id=rid,
-                    recipient_name=recipient_name,
-                    recipient_address=phone,
-                    payload={
-                        "message": message,
-                        "sender": signal_sender,
-                        "target_id": target_id,
-                        "target_name": target_name,
-                    },
-                    immediate=is_idle,
-                )
-                _log.info(
-                    "Queued welcome notification via Signal for %s (immediate=%s)",
-                    recipient_name,
-                    is_idle,
-                )
-                task_status["queued"] += 1
-                recipient_queued += 1
+                try:
+                    is_idle = spooler.is_channel_idle(ChannelType.SIGNAL)
+                    spooler.enqueue(
+                        notification_type=NotificationType.WELCOME,
+                        channel_type=ChannelType.SIGNAL,
+                        recipient_id=rid,
+                        recipient_name=recipient_name,
+                        recipient_address=phone,
+                        payload={
+                            "message": message,
+                            "sender": signal_sender,
+                            "target_id": target_id,
+                            "target_name": target_name,
+                        },
+                        immediate=is_idle,
+                    )
+                    _log.info(
+                        "Queued welcome notification via Signal for %s (immediate=%s)",
+                        recipient_name,
+                        is_idle,
+                    )
+                    _update_notification_task(target_id, task_id, lambda s: s.__setitem__("queued", s["queued"] + 1))
+                    recipient_queued += 1
+                except Exception as exc:  # noqa: BLE001 - isolate channel enqueue failure so other channels/recipients proceed
+                    _log.warning("Failed to queue Signal welcome notification for %s: %s", recipient_name, exc)
+                    recipient_failed += 1
+                    _update_notification_task(
+                        target_id,
+                        task_id,
+                        lambda s, err=f"Signal enqueue failed for recipient {rid}": s.setdefault("errors", []).append(
+                            err
+                        ),
+                    )
 
             if email and smtp_enabled:
-                subject = f"🎉 justUp! – You were added: {target_name}"
+                try:
+                    subject = f"🎉 justUp! – You were added: {target_name}"
 
-                has_link = system_url.lower().startswith(("http://", "https://"))
-                safe_recipient_name = html.escape(str(recipient_name or ""))
-                safe_target_name = html.escape(str(target_name or ""))
-                safe_message = html.escape(str(email_message or ""))
-                safe_system_url = html.escape(str(system_url or "#"), quote=True)
-                safe_github_url = html.escape(str(github_url or ""), quote=True)
+                    has_link = system_url.lower().startswith(("http://", "https://"))
+                    safe_recipient_name = html.escape(str(recipient_name or ""))
+                    safe_target_name = html.escape(str(target_name or ""))
+                    safe_message = html.escape(str(message or ""))
+                    safe_system_url = html.escape(str(system_url or "#"), quote=True)
+                    safe_github_url = html.escape(str(github_url or ""), quote=True)
 
-                html_body = _build_welcome_email_html(
-                    safe_recipient_name,
-                    safe_target_name,
-                    safe_message,
-                    system_url=safe_system_url,
-                    github_url=safe_github_url,
-                )
-                text_body = (
-                    f"Hi {recipient_name},\n\n"
-                    f"{email_message}\n\n"
-                    f"From now on, you will receive notifications when the target '{target_name}' "
-                    f"goes down or comes back up.\n\n"
-                    + (f"Open justUp!: {system_url}\n\n" if has_link else "")
-                    + "This message was sent automatically.\n\n"
-                    f"justUp! © 2026 Gill-Bates · GitHub: {github_url}\n"
-                )
+                    html_body = _build_welcome_email_html(
+                        safe_recipient_name,
+                        safe_target_name,
+                        safe_message,
+                        system_url=safe_system_url,
+                        github_url=safe_github_url,
+                    )
+                    text_body = (
+                        f"Hi {recipient_name},\n\n"
+                        f"{message}\n\n"
+                        f"From now on, you will receive notifications when the target '{target_name}' "
+                        f"goes down or comes back up.\n\n"
+                        + (f"Open justUp!: {system_url}\n\n" if has_link else "")
+                        + "This message was sent automatically.\n\n"
+                        f"justUp! © 2026 Gill-Bates · GitHub: {github_url}\n"
+                    )
 
-                # Email also goes through the spooler: nothing leaves the system without it.
-                is_idle = spooler.is_channel_idle(ChannelType.EMAIL)
-                spooler.enqueue(
-                    notification_type=NotificationType.WELCOME,
-                    channel_type=ChannelType.EMAIL,
-                    recipient_id=rid,
-                    recipient_name=recipient_name,
-                    recipient_address=email,
-                    payload={
-                        "subject": subject,
-                        "text_body": text_body,
-                        "html_body": html_body,
-                        "target_id": target_id,
-                        "target_name": target_name,
-                    },
-                    immediate=is_idle,
-                )
-                _log.info(
-                    "Queued welcome notification via Email for %s (immediate=%s)",
-                    recipient_name,
-                    is_idle,
-                )
-                task_status["queued"] += 1
-                recipient_queued += 1
+                    # Email also goes through the spooler: nothing leaves the system without it.
+                    is_idle = spooler.is_channel_idle(ChannelType.EMAIL)
+                    spooler.enqueue(
+                        notification_type=NotificationType.WELCOME,
+                        channel_type=ChannelType.EMAIL,
+                        recipient_id=rid,
+                        recipient_name=recipient_name,
+                        recipient_address=email,
+                        payload={
+                            "subject": subject,
+                            "text_body": text_body,
+                            "html_body": html_body,
+                            "target_id": target_id,
+                            "target_name": target_name,
+                        },
+                        immediate=is_idle,
+                    )
+                    _log.info(
+                        "Queued welcome notification via Email for %s (immediate=%s)",
+                        recipient_name,
+                        is_idle,
+                    )
+                    _update_notification_task(target_id, task_id, lambda s: s.__setitem__("queued", s["queued"] + 1))
+                    recipient_queued += 1
+                except Exception as exc:  # noqa: BLE001 - isolate channel enqueue failure so other recipients proceed
+                    _log.warning("Failed to queue Email welcome notification for %s: %s", recipient_name, exc)
+                    recipient_failed += 1
+                    _update_notification_task(
+                        target_id,
+                        task_id,
+                        lambda s, err=f"Email enqueue failed for recipient {rid}": s.setdefault("errors", []).append(
+                            err
+                        ),
+                    )
 
-            # success = recipients with at least one queued message; no usable channel is skipped.
-            if recipient_queued:
-                task_status["success"] += 1
-            else:
-                task_status["skipped"] = task_status.get("skipped", 0) + 1
-            task_status["updated_at"] = time.monotonic()
+            def _record_recipient_outcome(
+                status: dict, queued_count: int = recipient_queued, failed_count: int = recipient_failed
+            ) -> None:
+                if queued_count:
+                    status["success"] += 1
+                elif failed_count:
+                    status["failed"] += failed_count
+                else:
+                    status["skipped"] = status.get("skipped", 0) + 1
+                if queued_count and failed_count:
+                    status["failed"] += failed_count
+                status["updated_at"] = time.monotonic()
+
+            _update_notification_task(target_id, task_id, _record_recipient_outcome)
     except Exception:  # noqa: BLE001 - best-effort/background boundary: log and continue so the request or task is not aborted
         _log.exception("Welcome notification task failed for target %d", target_id)
-        task_status["status"] = "failed"
-        task_status.setdefault("errors", []).append(_NOTIFICATION_TASK_ERROR)
-        task_status["updated_at"] = time.monotonic()
-        task_status["completed_at"] = time.monotonic()
+
+        def _mark_worker_failed(status: dict) -> None:
+            now = time.monotonic()
+            status["status"] = "failed"
+            status.setdefault("errors", []).append(_NOTIFICATION_TASK_ERROR)
+            status["updated_at"] = now
+            status["completed_at"] = now
+
+        _update_notification_task(target_id, task_id, _mark_worker_failed)
     finally:
         sqlite_db.close_connection(conn)
 
-    # Determine final status
-    # - completed: nothing was queued (all recipients skipped)
-    # - completed_with_queued: some queued for later (not an error)
-    # - completed_with_errors: permanent failures (currently not possible, all failures are queued)
-    if task_status["status"] != "failed":
-        if task_status["queued"] > 0:
-            task_status["status"] = "completed_with_queued"
+    def _finalize(status: dict) -> None:
+        if status["status"] == "failed":
+            return
+        if status.get("failed", 0) > 0:
+            status["status"] = "completed_with_errors"
+        elif status["queued"] > 0:
+            status["status"] = "completed_with_queued"
         else:
-            task_status["status"] = "completed"
-        task_status["updated_at"] = time.monotonic()
-        task_status["completed_at"] = time.monotonic()
+            status["status"] = "completed"
+        now = time.monotonic()
+        status["updated_at"] = now
+        status["completed_at"] = now
+
+    _update_notification_task(target_id, task_id, _finalize)
 
 
 def _build_welcome_email_html(

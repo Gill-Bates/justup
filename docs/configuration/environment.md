@@ -1,70 +1,82 @@
 # Environment Variables
 
-Environment variables hold bootstrap values. Everything else is a runtime
-setting in the web UI; see [Settings](settings.md). Changing a variable needs a
-container restart.
+Environment variables configure container startup. Change monitoring, email,
+Signal and display options in [Settings](settings.md).
+
+For Docker Compose, `.env` supplies values for substitution into the Compose
+file; it does not automatically pass every variable into the container. The
+supplied stack reads `JUSTUP_IMAGE` and `UPMON_TRUSTED_PROXIES`, but sets
+`PUID`, `PGID` and `LOG_LEVEL` directly under `services.justup.environment`.
+To change another option, add or edit it there. Recreate the container with
+`docker compose --env-file .env -f docker/docker-compose.yml up -d` to apply
+environment changes; a plain restart keeps the old container environment.
 
 ## Encryption key
 
-justUp! creates an installation key in `crypto/encryption-key` on first start
-and records its identity in `crypto/key-state.db`. These paths are relative
-to `JUSTUP_DATA_DIR`. The key encrypts stored secrets and derives separate keys
-for session-token hashes, form proofs and backup signatures.
+justUp! creates its encryption key on first start. It protects stored credentials
+and belongs to the installation's persistent data. No environment secret is needed
+for first-time setup.
 
-Keep the entire `crypto/` directory private and with the installation's data:
-the directory must be service-owned with mode `0700`, and its key and identity
-files with mode `0600`. Startup refuses a missing, changed, unsafe or inaccessible
-key for an existing installation. Do not delete or replace it to fix a startup
-error. `SECRET_KEY` and `SECRET_KEYS` are not configuration options.
+Keep the entire `crypto/` directory within the data mount. It must be owned by
+the service user with mode `0700`; its key and identity files need mode `0600`.
+The application prepares these files automatically. If an existing installation
+reports a missing, changed or inaccessible key, check the mount and permissions.
+Do not delete or replace the key to fix startup.
 
 Application backups exclude `crypto/`. Preserve it separately; a restore requires
 the same installation key. See [Backup & restore](../features/backup.md).
 
 ## Backup key
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `JUSTUP_BACKUP_HMAC_SECRET` | no | derived from the installation key | Dedicated backup signing key; `NEW,OLD` for rotation |
+`JUSTUP_BACKUP_HMAC_SECRET` is an optional dedicated backup signing secret.
+Leave it unset to use the installation key for signing. It does not encrypt
+backups or replace the key needed to decrypt stored credentials.
 
-`JUSTUP_BACKUP_HMAC_SECRET` entries need at least 32 characters with at least 8
-distinct characters (for example `openssl rand -hex 32`). Weak, empty, or duplicate
-entries make backup and restore fail with a configuration error. New backups are
-signed with the first entry; all entries verify. Keep an old entry until no backup
-signed with it is needed. See [Backup & restore](../features/backup.md).
-To use this override with Docker, pass it explicitly to the container; the supplied
-Compose file does not forward it. A separate signing key does not replace the
-installation key needed to decrypt stored secrets.
+If you use this override, pass it explicitly into the container and preserve it
+securely. Generate a random value with `openssl rand -hex 32`. Each value must
+have at least 32 characters and eight distinct characters.
+
+For rotation, use a comma-separated list with the new secret first and earlier
+secrets after it. The first signs new backups; all can verify existing backups.
+Empty entries, duplicate entries and weak values cause backup or restore errors.
+Keep each earlier secret as long as you retain backups signed with it. See
+[Backup & restore](../features/backup.md).
 
 ## Server and network
 
-| Variable | Default | Purpose |
+| Container variable | Default | Meaning |
 | --- | --- | --- |
 | `JUSTUP_HOST` | `0.0.0.0` | Bind address in the container |
-| `JUSTUP_PORT` | `8000` | Bind port in the container; non-numeric input falls back with a warning; values outside 1-65535 abort startup |
-| `TRUSTED_PROXIES` | empty | Proxy addresses trusted for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto` |
-| `LOG_LEVEL` | `INFO` | Log level (`CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`); access lines appear only at `DEBUG`. An invalid value falls back to `INFO` with a warning |
+| `JUSTUP_PORT` | `8000` | Listening port, 1–65535. Non-numeric input falls back to 8000 with a warning; out-of-range numbers stop startup. |
+| `TRUSTED_PROXIES` | empty | Comma-separated proxy IP addresses or CIDR networks. See [Reverse proxy](reverse-proxy.md#trusted-proxies). |
+| `LOG_LEVEL` | `INFO` | `CRITICAL`, `ERROR`, `WARNING`, `INFO` or `DEBUG`. Invalid values fall back to `INFO` with a warning. Request access lines require `DEBUG`. |
 
-The default `0.0.0.0` serves IPv4 only. `JUSTUP_HOST=::` makes the listener IPv6-only. Neither
-value serves both address families. See [Docker](../getting-started/docker.md#ipv4-and-ipv6).
+The default bind address accepts IPv4 connections within the container. Use `::`
+for an IPv6 listener and verify the container network, port mapping and health
+check for that deployment. See [Docker](../getting-started/docker.md#ipv4-and-ipv6).
 
-justUp! supports exactly one app process per data directory. There is no
-`WORKERS` variable.
+Run only one justUp! instance per data directory.
 
-The supplied Compose file publishes no port. Add `ports: ["8000:8000"]` or use a
+The supplied Compose file publishes no port. Add
+`ports: ["127.0.0.1:8000:8000"]` for access from the Docker host, or use a
 reverse proxy; adjust the mapping if you change `JUSTUP_PORT`.
 
 ## Data and user mapping
 
-| Variable | Default | Purpose |
+| Container variable | Default | Meaning |
 | --- | --- | --- |
-| `JUSTUP_DATA_DIR` | `/app/data` in the container | Data directory |
-| `PUID`, `PGID` | `1000` | Owner of the data directory and the app process |
+| `JUSTUP_DATA_DIR` | `/app/data` | Application data directory. Keep this image default and mount your storage there. |
+| `PUID`, `PGID` | `1000` | Numeric user and group IDs for the service and data ownership. Zero and the reserved Nmap worker ID `10001` are rejected. |
+
+Choose IDs that can write to your dedicated data mount. If you change them,
+update the PDF temporary filesystem's `uid` and `gid` in Compose too. Startup may
+change ownership recursively within the data mount when its owner differs.
 
 ## signal-cli
 
-| Variable | Default | Purpose |
+| Container variable | Image default | Meaning |
 | --- | --- | --- |
-| `SIGNAL_CLI_PATH` | image default | Path to the signal-cli binary |
+| `SIGNAL_CLI_PATH` | `/usr/local/bin/signal-cli` | Signal executable. Keep the bundled default for the published image. |
 | `SIGNAL_DATA_DIR` | `/app/data/signal` | signal-cli data directory |
 | `JAVA_XMS`, `JAVA_XMX` | `64m`, `256m` | Java heap for signal-cli |
 
@@ -72,20 +84,6 @@ See [Notifications](../features/notifications.md).
 
 ## Runtime settings
 
-These are not variables. Admins change them in the UI without a restart:
-
-| Setting | Default |
-| --- | --- |
-| `pdf_page_size` | `a4` |
-| `pdf_export_enabled` | on |
-| `session_max_days` | 1 (1-7) |
-| `geoip_auto_update` | on |
-| `rate_limit_auth` | `10/minute` |
-| `quality_targets` | built-in list (min. 3) |
-| `quality_min_score` | 70 (0-100) |
-| `quality_rtt_threshold_ms` | 500 (1-10000) |
-| `provider_lookup_enabled` | on |
-| `online_geo_fallback_enabled` | off until you switch it on; your choice is stored and kept |
-| `provider_lookup_cache_ttl_seconds` | 1800 (60-86400) |
-| `ip_api_key` (encrypted) | empty |
-| `signal_api_sender_number` | empty |
+Administrators change these in the interface, not through environment variables.
+See [Settings](settings.md) for the available controls and
+[Authentication](../security/authentication.md#session) for session behavior.

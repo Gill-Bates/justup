@@ -47,7 +47,7 @@ def _has_flag(user_row: User, key: str) -> bool:
         return False
     try:
         val = user_row.get(key, 0)
-        return bool(val) and val != 0
+        return bool(val)
     except Exception:  # noqa: BLE001 - fail-closed flag read: malformed user record returns False
         _log.warning("Failed to read flag '%s' from user record of type %s", key, type(user_row).__name__)
         return False

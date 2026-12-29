@@ -114,7 +114,7 @@ def _load(conn) -> Settings:
             sqlite_db.get_setting(conn, SettingKeys.PDF_PAGE_SIZE, DEFAULT_PDF_PAGE_SIZE) or DEFAULT_PDF_PAGE_SIZE
         ).lower(),
         pdf_export_enabled=is_pdf_export_enabled(conn),
-        theme=sqlite_db.get_setting(conn, SettingKeys.THEME, "system"),
+        theme=sqlite_db.get_setting(conn, SettingKeys.THEME, "system") or "system",
         session_max_days=sqlite_db.get_session_max_days(conn),
         **load_runtime_fields(conn),
         **load_public_smtp_settings(conn),
@@ -163,6 +163,28 @@ def update_settings(payload: SettingsUpdate, conn=Depends(get_conn), _admin=Depe
                 raise HTTPException(
                     status_code=400, detail=f"pdf_page_size must be one of: {', '.join(sorted(VALID_PDF_PAGE_SIZES))}"
                 )
+        if (
+            k
+            in {
+                SettingKeys.THEME,
+                SettingKeys.PDF_PAGE_SIZE,
+                SettingKeys.PDF_EXPORT_ENABLED,
+                SettingKeys.SIGNAL_CHANNEL_ENABLED,
+                SettingKeys.USE_UTC_DASHBOARD,
+                SettingKeys.GEOIP_AUTO_UPDATE,
+            }
+            and value is None
+        ):
+            raise HTTPException(status_code=422, detail=f"{k} must not be null")
+        if k in {
+            SettingKeys.THEME,
+            SettingKeys.PDF_PAGE_SIZE,
+            SettingKeys.PDF_EXPORT_ENABLED,
+            SettingKeys.SIGNAL_CHANNEL_ENABLED,
+            SettingKeys.USE_UTC_DASHBOARD,
+            SettingKeys.GEOIP_AUTO_UPDATE,
+        } and value is None:
+            raise HTTPException(status_code=422, detail=f"{k} must not be null")
         if k in NON_NULL_RUNTIME_KEYS and value is None:
             raise HTTPException(status_code=422, detail=f"{k} must not be null")
         if k == SettingKeys.QUALITY_TARGETS and value is not None:
@@ -427,18 +449,20 @@ async def get_signal_status(
             "error": status.error,
         }
     except SignalTimeout as e:
+        _log.warning("Signal-cli status timed out: %s", e)
         return {
             "healthy": False,
             "reachable": False,
             "registered_accounts": [],
-            "error": f"Signal-cli timed out: {e}",
+            "error": "Signal-cli timed out",
         }
     except SignalUnavailable as e:
+        _log.warning("Signal-cli status unavailable: %s", e)
         return {
             "healthy": False,
             "reachable": False,
             "registered_accounts": [],
-            "error": str(e),
+            "error": "Signal-cli is unavailable",
         }
 
 
@@ -582,10 +606,6 @@ async def unlink_device(
         raise HTTPException(status_code=503, detail="Local Signal data removal failed") from e
 
 
-# Note: Removed legacy /smtp/test endpoint - use /smtp/test-mail instead
-# The template-based test provides better coverage and consistency
-
-
 @router.get("/storage")
 async def get_storage_stats(request: Request, _admin=Depends(require_admin)):
     """Get database sizes and retained raw-point counts from the native TSDB package.
@@ -641,7 +661,7 @@ def create_backup(request: Request, conn=Depends(get_conn), _admin=Depends(requi
 
     Uses POST because this operation has side effects (snapshot and file creation).
 
-    Returns a bzip2 tarball with SHA256 checksum in filename:
+    Returns a bzip2 tarball with HMAC-SHA256 checksum in filename:
     justup_backup_YYYYMMDD_HHMMSS_<HMAC-SHA256 hex>.tar.bz2
 
     Uses a temporary file to avoid OOM on large datasets.
@@ -996,21 +1016,20 @@ def update_email_template(payload: EmailTemplateUpdate, conn=Depends(get_conn), 
     return {"ok": True}
 
 
-@router.post("/smtp/template/reset")
+@router.post("/smtp/template/reset", response_model=EmailTemplateResponse)
 def reset_email_template(conn=Depends(get_conn), _admin=Depends(require_admin)):
     """Reset email template to defaults by clearing custom values.
 
     Sets template values to NULL so defaults are used on read. A reset template reads like one that was
     never changed: the NULL does not record whether the user once accepted the default.
     """
+    from ..services.notifications.email_template import load_template_preview
+
     with sqlite_db.transaction(conn):
         sqlite_db.set_setting(conn, EMAIL_TEMPLATE_SUBJECT_KEY, None, auto_commit=False)
         sqlite_db.set_setting(conn, EMAIL_TEMPLATE_HTML_KEY, None, auto_commit=False)
 
-    return EmailTemplateResponse(
-        subject=DEFAULT_SUBJECT,
-        html=DEFAULT_HTML_TEMPLATE,
-    )
+    return EmailTemplateResponse(**load_template_preview(conn))
 
 
 class EmailTemplatePreviewRequest(BaseModel):
@@ -1168,7 +1187,7 @@ async def get_notification_queue_stats(
 async def get_notification_queue_log(
     request: Request,
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=100000),
     status: str | None = Query(default=None),
     channel: str | None = Query(default=None),
     _admin=Depends(require_admin),

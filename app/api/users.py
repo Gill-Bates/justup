@@ -40,7 +40,7 @@ from ..models.users import (
     normalize_username,
     verify_password,
 )
-from ..utils.auth_helpers import is_password_change_pending
+from ..utils.auth_helpers import is_password_change_pending, session_cookie_name
 from ..utils.client_ip import normalize_ip_bucket, request_is_https, resolve_trusted_client_ip
 from ..utils.crypto import derive_domain_keys
 from ..utils.deps import get_conn
@@ -116,6 +116,11 @@ def _raise_user_conflict(exc: sqlite3.IntegrityError) -> NoReturn:
     if "phone" in message and "UNIQUE" in message:
         raise HTTPException(status_code=409, detail="Phone number already exists") from exc
     raise exc
+
+
+def _clear_auth_cookies(response: JSONResponse) -> None:
+    response.delete_cookie("token")
+    response.delete_cookie("__Host-token", secure=True)
 
 
 def _row_to_public(row, recipient=None) -> UserPublic:
@@ -280,7 +285,7 @@ def login(request: Request, payload: LoginRequest, conn=Depends(get_conn)):
 
     is_secure = request_is_https(request)
 
-    cookie_name = "__Host-token" if is_secure else "token"
+    cookie_name = session_cookie_name(request)
     # max_age = full session lifetime, identical to the server-side expiry of this token.
     response.set_cookie(
         key=cookie_name,
@@ -387,7 +392,7 @@ def complete_required_password_change(
         release()
 
     response = JSONResponse({"ok": True, "detail": "Password changed successfully. Please log in again."})
-    response.delete_cookie("token")
+    _clear_auth_cookies(response)
     return response
 
 
@@ -525,22 +530,21 @@ class SetUserActiveRequest(BaseModel):
 @router.post("/users/{user_id}/active", response_model=UserPublic)
 def set_user_active(user_id: int, payload: SetUserActiveRequest, conn=Depends(get_conn), admin=Depends(require_admin)):
     """Activate/deactivate a user (admin-only)."""
-    row = sqlite_db.get_user(conn, user_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="User not found")
-
     # Admins may not change their own active state (lockout protection)
     if int(admin["id"]) == int(user_id):
         raise HTTPException(status_code=403, detail="Cannot change your own active state")
 
-    # Prevent deactivating admin accounts (avoid lockout)
-    if row["is_admin"]:
-        raise HTTPException(status_code=403, detail="Cannot deactivate admin users")
-
     is_active = payload.is_active
-    sqlite_db.set_user_active(conn, user_id, is_active=is_active)
+    with sqlite_db.transaction(conn, immediate=True):
+        row = sqlite_db.get_user(conn, user_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        if row["is_admin"]:
+            raise HTTPException(status_code=403, detail="Cannot deactivate admin users")
+        sqlite_db.set_user_active(conn, user_id, is_active=is_active)
+        if not is_active:
+            sqlite_db.revoke_tokens_for_user(conn, user_id)
     if not is_active:
-        sqlite_db.revoke_tokens_for_user(conn, user_id)
         _log.info("USER_DEACTIVATED user_id=%d by=%s", user_id, admin["username"])
     else:
         _log.info("USER_ACTIVATED user_id=%d by=%s", user_id, admin["username"])
@@ -598,7 +602,7 @@ def logout(
     tokens = []
     if credentials and credentials.credentials:
         tokens.append(credentials.credentials)
-    cookie_name = "__Host-token" if request_is_https(request) else "token"
+    cookie_name = session_cookie_name(request)
     cookie_token = request.cookies.get(cookie_name)
     if cookie_token and cookie_token not in tokens:
         tokens.append(cookie_token)
@@ -614,6 +618,5 @@ def logout(
             _log.debug("LOGOUT_NO_TOKEN ip=%s hint=token_not_found_or_expired", _get_client_ip(request))
             detail = "Token already revoked or expired"
     resp = JSONResponse({"ok": True, "detail": detail})
-    resp.delete_cookie("token")
-    resp.delete_cookie("__Host-token", secure=True)
+    _clear_auth_cookies(resp)
     return resp

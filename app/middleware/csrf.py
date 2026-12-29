@@ -32,6 +32,10 @@ UI_PREFIXES = ("/ui/", "/login")
 CSRF_COOKIE_MAX_AGE = SESSION_MAX_DAYS_MAX * 24 * 3600
 
 
+_NORMALIZED_UI_PREFIXES = tuple(posixpath.normpath(prefix).lower() for prefix in UI_PREFIXES)
+_CSRF_ROTATION_PATHS = frozenset({"/login", "/me/password", "/me/complete-required-change", "/logout"})
+
+
 class CSRFMiddleware(BaseHTTPMiddleware):
     """
     Double-Submit-Cookie CSRF Protection.
@@ -50,8 +54,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         if normalized in {"/me/theme", "/me/complete-required-change", "/me/dashboard-layout", "/logout"}:
             return True
 
-        for prefix in UI_PREFIXES:
-            norm_prefix = posixpath.normpath(prefix).lower()
+        for norm_prefix in _NORMALIZED_UI_PREFIXES:
             if normalized.startswith(norm_prefix + "/") or normalized == norm_prefix:
                 return True
         return False
@@ -101,12 +104,13 @@ class CSRFMiddleware(BaseHTTPMiddleware):
 
         request.state.csrf_token = csrf_token
 
+        normalized_path = posixpath.normpath(request.url.path).lower()
         cookie_name = session_cookie_name(request)
         # The CSP report sink ignores the session; browsers send reports with cookies but never with a CSRF header.
         cookie_auth = (
             bool(request.cookies.get(cookie_name))
             and not request.headers.get("Authorization", "").strip()
-            and request.url.path != CSP_REPORT_PATH
+            and normalized_path != CSP_REPORT_PATH
         )
         if request.method not in SAFE_METHODS and (self._requires_csrf(request.url.path) or cookie_auth):
             if not self._check_origin(request, required=cookie_auth):
@@ -120,12 +124,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
 
         if (
             request.method not in SAFE_METHODS
-            and request.url.path
-            in {
-                "/login",
-                "/me/complete-required-change",
-                "/logout",
-            }
+            and normalized_path in _CSRF_ROTATION_PATHS
             and response.status_code < 400
         ):
             csrf_token = secrets.token_urlsafe(32)

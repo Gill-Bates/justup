@@ -66,7 +66,6 @@ class StreamSession:
 
 def resolve_session(db_path: Path | str, request: Request) -> StreamSession | None:
     """Resolve the caller without renewing the session; ``None`` when it is not (or no longer) valid."""
-    token = None
     if _has_authorization_header(request):
         token = _extract_bearer_token(request)
     else:

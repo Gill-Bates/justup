@@ -32,6 +32,7 @@ router = APIRouter(prefix="/ui/notifications", tags=["notifications"])
 
 # Built from the database contract so the query filter cannot drift from the stored categories.
 _NOTIFICATION_CATEGORY_PATTERN = "^(" + "|".join(inbox.CATEGORIES) + ")$"
+_NOTIFICATION_SEVERITY_PATTERN = "^(" + "|".join(inbox.SEVERITIES) + ")$"
 
 _NO_STORE = "private, no-store"
 
@@ -107,7 +108,7 @@ def list_items(
     response: Response,
     category: str | None = Query(None, pattern=_NOTIFICATION_CATEGORY_PATTERN),
     unread: bool = Query(False),
-    severity: str | None = Query(None, pattern="^(info|success|warning|error)$"),
+    severity: str | None = Query(None, pattern=_NOTIFICATION_SEVERITY_PATTERN),
     page: int = Query(1, ge=1, le=100000),
     page_size: int = Query(25, ge=1, le=inbox.MAX_PAGE_SIZE),
     conn: sqlite3.Connection = Depends(get_conn),

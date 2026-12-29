@@ -1,10 +1,8 @@
 # Troubleshooting
 
-Check the logs first:
-
-```bash
-docker logs -f justup
-```
+Start with the visible status and error message. Users can inspect target history and their
+notification inbox; administrators can also inspect **Settings > Delivery Queue**. Installation
+and storage problems need an instance administrator with access to the container logs.
 
 ## The container does not start
 
@@ -17,14 +15,13 @@ docker logs -f justup
 
 ??? failure "Database schema is unsupported"
     The database must be empty or match the current schema. justUp! does not
-    migrate existing databases. Keep the refused data intact and use a separate,
-    empty data directory for a fresh installation. See
-    [Schema baseline and versioning](development/database-maintenance.md#schema-baseline-and-versioning).
+    convert unsupported databases. Keep the refused data intact. Check that the installed
+    version matches the data or backup you intend to use. For a fresh installation, use a
+    separate empty data directory. See [Backup compatibility](features/backup.md#compatibility).
 
 ??? failure "Entrypoint aborts"
-    The entrypoint exits if `PUID`/`PGID` are not numeric, are `0` or equal the reserved Nmap worker id
-    `10001`, if `gosu`
-    is missing, or if `/app/data` is not writable by that user.
+    Check that the configured user and group can write the data directory and that the
+    container uses the supplied image. See [Docker](getting-started/docker.md).
 
 ## Wrong client IP in rate limits or audit log
 
@@ -35,15 +32,18 @@ docker logs -f justup
 
 ## Sign-in fails
 
-??? question "API sign-in returns Invalid credentials"
-    Fetch a fresh signed proof from `GET /login/challenge` and send it as
-    `form_proof` with an empty `contact_reference`, as well as the CSRF header.
-    See [API authentication](api/authentication.md#request-a-token).
+??? question "Invalid credentials"
+    Check your username and password. Reload the sign-in page before retrying if it has been
+    open for a long time. Ask an administrator to check whether your account is active.
 
 ??? question "Admin password unknown"
+    An instance administrator with container access can reset all administrator passwords:
+
     ```bash
     docker exec -it justup justup-cli reset password admin
     ```
+
+    The command prints new passwords and revokes the affected sessions. Keep the output private.
 
 ??? question "Too many failed attempts"
     Failed sign-ins lock out your client IP address with a growing delay (up to one
@@ -82,14 +82,19 @@ docker logs -f justup
 ## Status does not update live
 
 ??? question "Live updates are delayed"
-    The browser keeps one event stream (`/ui/events`) open. If a proxy buffers or
-    cuts it, the page falls back to polling every 15 s. Disable response buffering
-    for `/ui/events`; see [Reverse proxy](configuration/reverse-proxy.md).
+    Reload the page and check your connection to the instance. Ask the instance administrator
+    to check the proxy's event-stream buffering and timeouts. See
+    [Reverse proxy](configuration/reverse-proxy.md).
+
+??? question "Delivery Queue Log looks out of date"
+    Use **Refresh** under **Settings > Delivery Queue**. Statistics refresh automatically while
+    the tab is visible, but use Refresh to request the current log as well. Check **Status** and
+    **Channel** filters if an expected entry is missing.
 
 ??? question "Server offline overlay or redirect to sign-in"
-    The overlay appears when `/health` fails twice in a row and closes on its own.
-    A redirect to sign-in means the session expired, was revoked, or the account
-    was deactivated.
+    Check your connection and whether the instance is running. The offline overlay closes
+    automatically when connectivity returns. A redirect to sign-in can mean your session
+    expired or was revoked, or that your account was deactivated.
 
 ## No geo data on the traceroute map
 
@@ -98,21 +103,32 @@ docker logs -f justup
     map. See [Traceroute & maps](features/traceroute.md).
 
 ??? info "ASN missing in the Public outbound IPs card"
-    The ASN comes from `geoip/GeoLite2-ASN.mmdb`. A missing file is downloaded at the
-    next start, so restart the container and check
-    "GeoIP ASN (DB)" on the About page. Without the file, the ASN appears only with
-    Enhanced Accuracy and Provider Lookup on.
+    Ask the instance administrator to check the GeoIP ASN database on the About page and its
+    download status in the logs. The next application start downloads a missing database.
+    See [Public outbound IPs](features/network-monitoring.md#public-outbound-ips).
 
 ## A background service keeps crashing
 
 ??? question "Service is `degraded`"
-    A watchdog restarts crashed background services and logs
-    `service=<name> event=<event> ...`. After repeated crashes a service is
-    `degraded` and retried every 5 minutes.
-    ```bash
-    docker logs justup 2>&1 | grep "event=crashed\|event=degraded"
-    ```
-    `GET /healthz` lists the state of each service. Fix the cause named in the
-    traceback; the service recovers on its next retry. Admins also get a
-    [Notification Center entry](features/notifications.md#background-service-alerts)
-    for a crash, for `degraded`, and for the recovery.
+    The application restarts crashed services automatically. Repeated failures need an
+    instance administrator to inspect the logs and correct the reported cause. Administrators
+    receive [background service alerts](features/notifications.md#background-service-alerts)
+    and a recovery message when the service runs successfully again.
+
+## Backup cannot be restored
+
+Check that the filename is unchanged and that you are restoring to the same application version.
+Keep the original installation key. A validation failure does not replace live data; the error
+message identifies the problem. If recovery after replacement also failed, stop retrying and ask
+the instance administrator to recover the retained data. See [Backup & restore](features/backup.md).
+
+## Gathering logs
+
+An instance administrator can read container logs with:
+
+```bash
+docker logs justup
+```
+
+Before sharing logs, remove passwords, tokens, account numbers and private target information.
+Include the visible error, affected action and approximate time so the administrator can find the incident.

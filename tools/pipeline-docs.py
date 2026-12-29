@@ -40,12 +40,16 @@ def output() -> None:
     config = tomllib.loads(Path("zensical.toml").read_text(encoding="utf-8"))["project"]
     docs_dir, site_dir = Path(config["docs_dir"]), Path(config["site_dir"])
     nav = set(pages(config["nav"]))
+    exclusions = [line.strip() for line in config.get("exclude_docs", "").splitlines() if line.strip()]
     docs = {
         page.relative_to(docs_dir).as_posix()
         for page in docs_dir.rglob("*.md")
-        if page.name != "AGENTS.md"
-        and page.relative_to(docs_dir).parts[0] != "spec"
-        and page.relative_to(docs_dir).as_posix() != "development/architecture.md"
+        if not any(
+            page.relative_to(docs_dir).as_posix().startswith(pattern)
+            if pattern.endswith("/")
+            else page.relative_to(docs_dir).match(pattern)
+            for pattern in exclusions
+        )
     }
     if nav != docs:
         raise ValueError(f"not in nav: {sorted(docs - nav)}; nav without page: {sorted(nav - docs)}")

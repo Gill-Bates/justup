@@ -1,45 +1,59 @@
-# Users & Roles
+# Users & roles
 
-Every access requires sign-in, unless an admin switches off **Require Authentication** under
-Settings > General > Access & Sessions (see [Settings](../configuration/settings.md)).
+Manage access to your instance under **Settings > Users**. You need an administrator account.
 
 ## Roles
 
-| Role | May |
+| Role | Permissions |
 | --- | --- |
-| **Viewer** | read dashboard, targets, metrics, alerts, reports; change own password and theme |
-| **Alert handler** (`can_close_alerts`) | additionally acknowledge alerts |
-| **Admin** | everything, including targets, groups, recipients, users, settings, backup, Signal |
+| **Viewer** | Read dashboards, targets, measurements, alerts and reports; change their own password and theme. |
+| **Alert handler** | Viewer permissions plus acknowledging alerts. |
+| **Admin** | Manage targets, groups, recipients, users, settings, backups and Signal. |
+
+Keep **Require Authentication** enabled so these permissions apply. See
+[Access & Sessions](../configuration/settings.md#access--sessions).
 
 ## User management
 
-- Admins create, change, deactivate, and delete users. Admin accounts cannot be deleted (`403`).
-- An admin cannot lock themselves out or remove the last admin.
-- Every user is also a notification recipient (1:1). The user dialogs have a
-  **Notification Channels** section with a Signal and an Email switch, **Recipient Enabled**
-  and **Enable for all Targets**. A recipient without a channel is stored disabled. The
-  recipient also appears in Settings > Recipients and can only be removed by deleting the
-  user (`409` otherwise). See [Notifications](notifications.md#recipients).
-- Each user has a theme (light, dark, system).
-- Admins can revoke another user's sessions in Settings > Users.
+1. Open **Settings > Users** and select **Add User**.
+2. Enter the account details and choose its permissions.
+3. Configure **Notification Channels** if the user should receive email or Signal messages.
+4. Save the user. The account appears in the list.
+
+Each user also has a linked notification recipient. Manage its channels in the user dialog or
+under **Settings > Recipients**. With no channel configured, the recipient remains disabled.
+See [Recipients](notifications.md#recipients) for target assignments and test messages.
+
+Use **Search users** to filter by username, email address or role while you type. The search
+ignores case and accents. Use the clear button, press Escape, or select **Show all users** to
+reset it. The search stays active when the list reloads; it is not saved for a new page visit.
+
+Edit, deactivate or delete an account using its row actions. Deactivating an account prevents
+access without deleting it. Administrator accounts cannot be deleted, and you cannot deactivate
+your own account or remove the last administrator. Deleting a user also deletes its linked recipient.
+
+Revoke another user's sessions to require them to sign in again. Each user can choose a light,
+dark or system theme.
 
 ## Sign-in
 
-After repeated failed sign-ins, the client IP address is locked out with
-growing delay (up to one hour). See [Authentication](../security/authentication.md).
+Use the credentials supplied by your administrator. A new administrator account on the first
+installation must change its initial password before using the application. An administrator's
+password reset through the web interface also requires a password change at the next sign-in.
+
+For forgotten passwords and blocked sign-ins, see
+[Authentication](../security/authentication.md) and [Troubleshooting](../troubleshooting.md#sign-in-fails).
 
 ## Reset a password
 
+An instance administrator with container access can reset a password. Replace `<username>` with
+the account name:
+
 ```bash
 docker exec -it justup justup-cli reset password <username>
-docker exec -it justup justup-cli reset password admin   # all admins
-docker exec -it justup justup-cli reset password        # all admins (default)
 ```
 
-The username is optional. Omitting it is equivalent to `admin` and resets every admin account. The CLI prints each new password and revokes that user's sessions.
-
-!!! note "Initial admin password"
-    On first start justUp! prints a random one-time password to the container
-    output, on every start until it is changed. The first sign-in leads to
-    `/ui/change-password`. A reset by an admin in the web UI also forces a change.
-    The CLI reset does not.
+The command prints a new password and revokes that user's sessions. Unlike a web-interface reset,
+it does not force another password change at sign-in. Store the password securely and change it
+after recovery. For the administrator-wide recovery command, see
+[Troubleshooting](../troubleshooting.md#sign-in-fails).

@@ -16,17 +16,18 @@ Async/Sync Strategy:
 - Most UI endpoints are SYNC: Simple DB reads, template rendering (SQLite is fast)
 - ASYNC endpoints: Expensive I/O operations only (traceroute, external API calls)
   - fragment_traceroute: Nmap worker traceroute + geolocation
+  - fragment_settings_storage: database and TSDB storage statistics
+  - fragment_availability_series: per-service TSDB availability timelines
   - fragment_downtime_history: TSDB range queries
   - fragment_signal_* are sync def: FastAPI runs their Signal calls in the threadpool
 - Rationale: Sync is simpler, async overhead not justified for <10ms DB queries
 
 HTTP Status Codes:
-- 200: Success with content
+- 200: Success with content (Signal fragments render an HTML fallback on outage)
 - 302: Redirect to login (full pages)
 - 400: Invalid user input (bad date format, invalid filter)
 - 403: Insufficient privileges (admin-only endpoints)
 - 404: Resource not found
-- 503: External service unavailable (Signal API down)
 """
 
 from __future__ import annotations
@@ -1133,7 +1134,9 @@ def _alerts_panel_context(
     page: int,
 ) -> dict:
     """Template context of the monitoring alert management (filters, history, acknowledge)."""
-    status = status if status and status.strip() else None
+    status = status.strip() if status and status.strip() else None
+    if status is not None and status not in ("open", "resolved"):
+        raise HTTPException(status_code=400, detail="Invalid status filter (expected 'open' or 'resolved')")
     from_date = from_date if from_date and from_date.strip() else None
     to_date = to_date if to_date and to_date.strip() else None
 
@@ -1164,6 +1167,8 @@ def _alerts_panel_context(
             raise HTTPException(
                 status_code=400, detail=f"Invalid to_date format: {to_date} (expected YYYY-MM-DD)"
             ) from None
+    if from_dt and to_dt and from_dt > to_dt:
+        raise HTTPException(status_code=400, detail="'from_date' must be <= 'to_date'")
 
     page_size = UI_PAGE_SIZE_ALERTS
     alerts_rows, total = sqlite_db.list_alerts(
@@ -1264,7 +1269,7 @@ def notifications_page(
     status: str | None = Query(None),
     from_date: str | None = Query(None),
     to_date: str | None = Query(None),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=100000),
     conn=Depends(get_conn),
 ):
     """Notification center: inbox tabs plus the monitoring alert management."""
@@ -1362,7 +1367,7 @@ def fragment_status_summary(request: Request, conn=Depends(get_conn)):
 @router.get("/ui/fragments/targets-table", response_class=HTMLResponse, dependencies=[Depends(rate_limit("30/minute"))])
 def fragment_targets_table(
     request: Request,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=100000),
     show_all: bool = Query(False, alias="all"),
     conn=Depends(get_conn),
 ):
@@ -1553,7 +1558,7 @@ async def fragment_availability_series(
     Return per-service availability time series (not aggregated).
 
     This endpoint provides separate up/down timelines for each enabled service
-    (PING, HTTP, TCP) to allow accurate visualization without phantom downtimes
+    (PING, HTTP, TCP, UDP) to allow accurate visualization without phantom downtimes
     caused by overall_status aggregation.
 
     Response format:
@@ -1676,9 +1681,10 @@ async def fragment_downtime_history(
     # For longer ranges, increase limit
     limit = 50 if (since and until and (query_until - query_since).days > 30) else 20
 
+    tsdb_dir = get_tsdb_dir(request)
     periods = await run_in_threadpool(
         tsdb_db.query_downtime_periods,
-        request.app.state.tsdb_dir,
+        tsdb_dir,
         target_id=target_id,
         since=query_since,
         until=query_until,
@@ -1688,7 +1694,7 @@ async def fragment_downtime_history(
     )
     unmeasured = await run_in_threadpool(
         tsdb_db.query_unmeasured_periods,
-        request.app.state.tsdb_dir,
+        tsdb_dir,
         target_id=target_id,
         since=query_since,
         until=query_until,
@@ -1715,7 +1721,7 @@ async def fragment_downtime_history(
     # Only claim "all up" when the range actually holds measurements.
     has_data = bool(entries) or await run_in_threadpool(
         _has_availability_data,
-        request.app.state.tsdb_dir,
+        tsdb_dir,
         target_id,
         query_since,
         query_until,
@@ -1866,7 +1872,7 @@ async def _single_flight_traceroute(
     response = await asyncio.shield(task)
     if leader:
         return response
-    kept = (_TRACEROUTE_MEASURED_AT_HEADER, "cache-control", "hx-redirect")
+    kept = (_TRACEROUTE_MEASURED_AT_HEADER, _TRACEROUTE_REFRESH_FAILED_HEADER, "cache-control", "hx-redirect")
     headers = {name: value for name, value in response.headers.items() if name.lower() in {h.lower() for h in kept}}
     return HTMLResponse(response.body, status_code=response.status_code, headers=headers)
 
