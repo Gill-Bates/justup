@@ -4,43 +4,36 @@ Environment variables hold bootstrap values. Everything else is a runtime
 setting in the web UI; see [Settings](settings.md). Changing a variable needs a
 container restart.
 
-## Secrets
+## Encryption key
+
+justUp! creates an installation key in `data/crypto/encryption-key` on first start
+and records its identity in `data/crypto/key-state.db`. These paths are relative
+to `JUSTUP_DATA_DIR`. The key encrypts stored secrets and derives separate keys
+for session-token hashes, form proofs and backup signatures.
+
+Keep the entire `crypto/` directory private and with the installation's data:
+the directory must be service-owned with mode `0700`, and its key and identity
+files with mode `0600`. Startup refuses a missing, changed, unsafe or inaccessible
+key for an existing installation. Do not delete or replace it to fix a startup
+error. `SECRET_KEY` and `SECRET_KEYS` are not configuration options.
+
+Application backups exclude `crypto/`. Preserve it separately; a restore requires
+the same installation key. See [Backup & restore](../features/backup.md).
+
+## Backup key
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SECRET_KEY` | yes | – | Fernet key; encrypts stored secrets, keys the session-token hashes and signs backups; see [session token](../api/authentication.md#session-token) |
-| `SECRET_KEYS` | no | – | Comma-separated keys for rotation (first = primary) |
-| `JUSTUP_BACKUP_HMAC_SECRET` | no | derived from `SECRET_KEY(S)` | Dedicated backup signing key; `NEW,OLD` for rotation |
-
-`SECRET_KEY` is a urlsafe-base64 32-byte Fernet key:
-
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-There is no default. Store the key only in the environment.
-
-### Key rotation
-
-Put the new key first. The first key encrypts; the others only decrypt existing
-data.
-
-```bash
-SECRET_KEYS=<new-primary-key>,<old-key>
-```
-
-Session tokens depend on the first key only: after you change it, all users sign in
-again, and an old key in second place does not keep sessions valid (it still decrypts
-stored secrets). The shipped `docker/docker-compose.yml` forwards `SECRET_KEYS` to the
-container; a Compose file without that line ignores the variable.
-
-### Backup key
+| `JUSTUP_BACKUP_HMAC_SECRET` | no | derived from the installation key | Dedicated backup signing key; `NEW,OLD` for rotation |
 
 `JUSTUP_BACKUP_HMAC_SECRET` entries need at least 32 characters with at least 8
 distinct characters (for example `openssl rand -hex 32`). Weak, empty, or duplicate
 entries make backup and restore fail with a configuration error. New backups are
 signed with the first entry; all entries verify. Keep an old entry until no backup
 signed with it is needed. See [Backup & restore](../features/backup.md).
+To use this override with Docker, pass it explicitly to the container; the supplied
+Compose file does not forward it. A separate signing key does not replace the
+installation key needed to decrypt stored secrets.
 
 ## Server and network
 

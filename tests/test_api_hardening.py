@@ -37,7 +37,7 @@ from app.utils.client_ip import audit_client_ip, request_is_https, resolve_trust
 from app.utils.constants import VALID_PDF_PAGE_SIZES
 from app.utils.phone import mask_phone
 from app.utils.uptime_metric import select_uptime_metric
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 
 
 def _request(peer: str | None, headers: dict[str, str] | None = None, scheme: str = "http") -> Request:
@@ -378,7 +378,7 @@ def test_https_login_uses_host_prefixed_http_only_cookie(env, monkeypatch):
         client.get("/ui/login")
         response = client.post(
             "/login",
-            json={"username": "root", "password": "test-password"},
+            json=_support.login_payload("root", "test-password"),
             headers={"Origin": "https://testserver", "X-CSRF-Token": client.cookies.get("csrf_token")},
         )
         assert response.status_code == 200
@@ -868,7 +868,7 @@ class TestTargetWizardContracts:
         assert 'id="target-form"' in edit_page.text
         assert 'id="target-wizard-form"' not in edit_page.text
         assert "http://example.com:8080/health?x=1" in edit_page.text
-        raw, mid = tsdb_db.ROLLUP_CONFIG["raw"][1], tsdb_db.ROLLUP_CONFIG["5m_median"][1]
+        raw, mid = tsdb_db.ROLLUP_CONFIG["raw"][1], tsdb_db.ROLLUP_CONFIG["5m"][1]
         assert f"Raw: {raw}d · 5-min: {mid}d" in edit_page.text
         detail_page = env["admin"].call("GET", f"/ui/targets/{created.json()['id']}")
         assert f'data-raw-retention-days="{raw}"' in detail_page.text

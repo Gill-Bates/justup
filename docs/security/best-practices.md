@@ -2,18 +2,16 @@
 
 ## Secrets
 
-- Keep `SECRET_KEY` only in the environment, never in the repository. If you lose
-  it, stored secrets cannot be read.
-- Rotate with `SECRET_KEYS` (first = primary); see
-  [Environment variables](../configuration/environment.md).
-- Store backups and keys separately. A backup needs the matching key.
+- Protect the [installation key](../configuration/environment.md#encryption-key)
+  and preserve its `crypto/` directory separately from application backups.
 - Backups are HMAC-signed but not encrypted. Keep them access-protected and encrypt
   them (`age`, GPG, disk encryption) before external storage; see
   [Backup & Restore](../features/backup.md#confidentiality).
 
-!!! danger "Rotate leaked secrets"
-    If a `SECRET_KEY` or admin password was ever committed, rotate it and clean the
-    Git history.
+!!! danger "Leaked credentials"
+    Change exposed account passwords and service credentials, revoke affected
+    sessions, and remove leaked material from Git history. Do not replace the
+    installation key: stored secrets and existing backups depend on it.
 
 ## HTTPS
 

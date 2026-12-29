@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-import json
 import socket
 import ssl
 import threading
@@ -26,6 +25,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from gillbates_tsdb_sqlite import Reducer, StoreOptions, open_store
 
 from app.db import tsdb
 from app.middleware.csrf import CSRFMiddleware
@@ -103,28 +103,48 @@ def test_binary_metric_classification(name, expected):
     assert tsdb.is_binary_metric(name) is expected
 
 
-def test_downsample_binary_port_bucket_is_zero_but_latency_stays_median(tmp_path):
-    now = dt.datetime.now(dt.UTC)
-    base = (now - dt.timedelta(days=40)).replace(minute=0, second=0, microsecond=0)
-    for i, (up, ms) in enumerate([(0, 10), (1, 20), (1, 90)]):
-        at = base + dt.timedelta(seconds=i * 60)
-        for metric, value in (("tcp_up_443", up), ("tcp_ms_443", ms)):
-            tsdb.append_point(tmp_path, target_id=1, metric=metric, value=value, retention_days=365, at=at)
-    for metric in ("tcp_up_443", "tcp_ms_443"):
-        n = tsdb.downsample_series(
+def test_downsample_binary_port_bucket_is_zero_but_latency_stays_median(tmp_path, monkeypatch):
+    now = dt.datetime(2026, 6, 1, 12, tzinfo=dt.UTC)
+    monkeypatch.setattr(tsdb, "utcnow", lambda: now)
+    old = now - dt.timedelta(days=40)
+    recent = now - dt.timedelta(days=5)
+    for base in (old, recent):
+        for i, (up, ms) in enumerate([(0, 10), (1, 20), (1, 90)]):
+            assert tsdb.append_points(
+                tmp_path,
+                target_id=1,
+                points=[("tcp_up_443", up), ("tcp_ms_443", ms)],
+                retention_days=365,
+                at=base + dt.timedelta(minutes=i),
+                lock_lost=lambda: False,
+            )
+
+    def display(metric, base):
+        return tsdb.query_display_series(
             tmp_path,
             target_id=1,
             metric=metric,
-            source_resolution="raw",
-            target_resolution="5m_median",
-            since=now - dt.timedelta(days=60),
-            until=now - dt.timedelta(days=20),
+            since=base,
+            until=base + dt.timedelta(minutes=5),
+            bucket_seconds=300,
         )
-        assert n == 1
-    up = tsdb.query(tmp_path, target_id=1, metric="tcp_up_443@5m_median")
-    ms = tsdb.query(tmp_path, target_id=1, metric="tcp_ms_443@5m_median")
-    assert [p.value for p in up] == [0]
-    assert [p.value for p in ms] == [20]
+
+    before = {metric: display(metric, recent) for metric in ("tcp_up_443", "tcp_ms_443")}
+    assert [p["value"] for p in before["tcp_up_443"]["points"]] == [0]
+    assert [p["value"] for p in before["tcp_ms_443"]["points"]] == [20]
+    result = tsdb.housekeep_target(tmp_path, 1, 365)
+    assert result.complete and result.errors == 0 and not result.skipped
+    assert result.points_flushed == 12 and result.chunks_written > 0
+    assert result.rollups["5m"] > 0
+    assert {metric: display(metric, recent) for metric in before} == before
+    up = display("tcp_up_443", old)["points"]
+    assert [p["value"] for p in up] == [0]
+    assert up[0]["rollup"] is True
+    assert tsdb.query(tmp_path, target_id=1, metric="tcp_up_443", since=old, until=old + dt.timedelta(minutes=5)) == []
+    # Native historical gauge rollups are AVG; only raw display buckets promise p50.
+    ms = display("tcp_ms_443", old)["points"]
+    assert [p["value"] for p in ms] == [40]
+    assert ms[0]["rollup"] is True
 
 
 def test_resample_uses_minimum_for_port_availability_only():
@@ -177,39 +197,85 @@ def test_display_buckets_keep_peak_and_single_http_error(tmp_path):
     assert status["status_counts"] == {"200": 4, "503": 1}
 
 
-def test_display_rollup_bounds_are_unknown_and_status_medians_excluded(tmp_path):
-    end = dt.datetime.now(dt.UTC).replace(microsecond=0)
+def test_display_rollup_bounds_are_unknown_and_status_medians_excluded(tmp_path, monkeypatch):
+    end = dt.datetime(2026, 6, 1, 12, tzinfo=dt.UTC)
+    monkeypatch.setattr(tsdb, "utcnow", lambda: end)
     start = end - dt.timedelta(days=45)
     old = end - dt.timedelta(days=40)
-    tsdb.append_point(tmp_path, target_id=1, metric="http_ms@5m_median", value=120, retention_days=365, at=old)
-    tsdb.append_point(tmp_path, target_id=1, metric="http_status@5m_median", value=351.5, retention_days=365, at=old)
-    tsdb.append_point(
-        tmp_path, target_id=1, metric="http_status", value=503, retention_days=365, at=end - dt.timedelta(minutes=1)
-    )
+    for i, code in enumerate((200, 503)):
+        assert tsdb.append_points(
+            tmp_path,
+            target_id=1,
+            points=[("http_ms", 120), ("http_status", code)],
+            retention_days=365,
+            at=old + dt.timedelta(minutes=i),
+            lock_lost=lambda: False,
+        )
+    for i, code in enumerate((503, 351.5)):
+        assert tsdb.append_points(
+            tmp_path,
+            target_id=1,
+            points=[("http_status", code)],
+            retention_days=365,
+            at=end - dt.timedelta(minutes=1, seconds=i),
+            lock_lost=lambda: False,
+        )
+    result = tsdb.housekeep_target(tmp_path, 1, 365)
+    assert result.complete and result.errors == 0 and not result.skipped
+    with open_store(tmp_path / "target-1.db", read_only=True) as store:
+        rollups = store.aggregate(
+            store.series("http_status", create=False).series_id,
+            int(old.timestamp() * 1_000_000),
+            int((old + dt.timedelta(minutes=5)).timestamp() * 1_000_000),
+            bucket_us=300_000_000,
+            level=300_000_000,
+            reducer=Reducer.AVG,
+        )
+    assert [p.value for p in rollups] == [351.5]
     latency = tsdb.query_display_series(
         tmp_path, target_id=1, metric="http_ms", since=start, until=end, bucket_seconds=3600
     )
     status = tsdb.query_display_series(
         tmp_path, target_id=1, metric="http_status", since=start, until=end, bucket_seconds=3600
     )
+    assert len(latency["points"]) == 1
+    assert latency["points"][0]["value"] == 120
+    assert latency["points"][0]["count"] == 2
     assert latency["points"][0]["rollup"] is True
     assert latency["points"][0]["min"] is None and latency["points"][0]["max"] is None
     assert status["status_counts"] == {"503": 1}
+    assert [p["value"] for p in status["points"]] == [503]
+    assert status["points"][0]["code_counts"] == {"503": 1}
+    assert status["points"][0]["count"] == 1
+    assert status["points"][0]["rollup"] is False
     assert status["raw_status_only"] is True
 
 
-def test_availability_compaction_keeps_down_transition_and_gap(tmp_path):
-    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+def test_availability_compaction_keeps_down_transition_and_gap(tmp_path, monkeypatch):
+    now = dt.datetime(2026, 6, 1, 12, tzinfo=dt.UTC)
+    monkeypatch.setattr(tsdb, "utcnow", lambda: now)
     start = now - dt.timedelta(hours=20)
-    path = tsdb._series_path(tmp_path, 1, "http_up")
-    path.parent.mkdir(parents=True)
-    with path.open("w", encoding="utf-8") as stream:
-        for i in range(50_050):
-            stamp = start + dt.timedelta(seconds=i)
-            value = 0 if i == 40_000 else 1
-            stream.write(json.dumps({"ts": stamp.isoformat(), "value": value}) + "\n")
-        later = start + dt.timedelta(hours=19)
-        stream.write(json.dumps({"ts": later.isoformat(), "value": 1}) + "\n")
+    with open_store(
+        tmp_path / "target-1.db", options=StoreOptions(rollup_widths_us=(300_000_000, 3_600_000_000))
+    ) as store:
+        store.write(
+            store.series("http_up").series_id,
+            [
+                (int((start + dt.timedelta(seconds=i)).timestamp() * 1_000_000), 0 if i == 40_000 else 1)
+                for i in range(50_050)
+            ],
+        )
+    assert tsdb.append_points(
+        tmp_path,
+        target_id=1,
+        points=[("http_up", 1)],
+        retention_days=365,
+        at=start + dt.timedelta(hours=19),
+        lock_lost=lambda: False,
+    )
+    result = tsdb.housekeep_target(tmp_path, 1, 365)
+    assert result.complete and result.errors == 0 and not result.skipped
+    assert result.points_flushed == 50_051 and result.chunks_written > 0
     series = tsdb.query_availability_series(
         tmp_path, target_id=1, since=start, until=now, limit=50, enabled_services={"HTTP"}, check_interval_seconds=1
     )["HTTP"]
@@ -401,16 +467,22 @@ def test_cert_expiration_tls_error_on_plain_tcp():
     assert not r.ok
 
 
-def test_availability_limit_keeps_outages_and_caps_size(tmp_path):
-    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+def test_availability_limit_keeps_outages_and_caps_size(tmp_path, monkeypatch):
+    now = dt.datetime(2026, 6, 1, 12, tzinfo=dt.UTC)
+    monkeypatch.setattr(tsdb, "utcnow", lambda: now)
     start = now - dt.timedelta(hours=10)
-    path = tsdb._series_path(tmp_path, 1, "http_up")
-    path.parent.mkdir(parents=True)
-    # Alternating up/down every 10 minutes yields far more transitions than the limit.
-    with path.open("w", encoding="utf-8") as stream:
-        for i in range(60):
-            stamp = start + dt.timedelta(minutes=10 * i)
-            stream.write(json.dumps({"ts": stamp.isoformat(), "value": 0 if i % 4 == 3 else 1}) + "\n")
+    for i in range(60):
+        assert tsdb.append_points(
+            tmp_path,
+            target_id=1,
+            points=[("http_up", 0 if i % 4 == 3 else 1)],
+            retention_days=365,
+            at=start + dt.timedelta(minutes=10 * i),
+            lock_lost=lambda: False,
+        )
+    result = tsdb.housekeep_target(tmp_path, 1, 365)
+    assert result.complete and result.errors == 0 and not result.skipped
+    assert result.points_flushed == 60 and result.chunks_written > 0
     kwargs = {"target_id": 1, "since": start, "until": now, "enabled_services": {"HTTP"}, "check_interval_seconds": 600}
     full = tsdb.query_availability_series(tmp_path, limit=1000, **kwargs)["HTTP"]
     limited = tsdb.query_availability_series(tmp_path, limit=20, **kwargs)["HTTP"]

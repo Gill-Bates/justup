@@ -88,16 +88,14 @@ database. No external database or agent is needed.
 git clone https://github.com/Gill-Bates/justup.git
 cd justup
 cp .env.example .env
-# Set SECRET_KEY in .env (see Quick start).
+# Add ports: ["8000:8000"] under services.justup in docker/docker-compose.yml.
 docker compose --env-file .env -f docker/docker-compose.yml up -d
 ```
 
-!!! warning "SECRET_KEY is required"
-    justUp! does not start without `SECRET_KEY`.
-
-The supplied Compose file publishes no port. Add `ports: ["8000:8000"]` under
-`services.justup`, open `http://localhost:8000`, and sign in as `admin`. The
+Open `http://localhost:8000` and sign in as `admin`. The
 initial password is in `docker logs justup`; you must change it at first sign-in.
+The data mount retains the automatically managed
+[encryption key](configuration/environment.md#encryption-key).
 
 [Installation](getting-started/installation.md){ .md-button .md-button--primary }
 [Quick start](getting-started/quick-start.md){ .md-button }

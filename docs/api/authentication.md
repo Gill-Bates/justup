@@ -12,7 +12,7 @@ on different transport paths:
 
 The session token is a random, opaque string, not a
 signed or self-describing token. justUp! stores only an HMAC-SHA256 hash of it in
-SQLite, keyed with a key derived from `SECRET_KEY`, so a database copy does not
+SQLite, keyed with a key derived from the [installation key](../configuration/environment.md#encryption-key), so a database copy does not
 reveal usable tokens. The CSRF token is also random and is checked by comparison
 with the `X-CSRF-Token` header.
 
@@ -25,19 +25,31 @@ First fetch the login page. This gives you the CSRF cookie that the
 curl -c cookies.txt -b cookies.txt http://localhost:8000/ui/login
 ```
 
-Read `csrf_token` from `cookies.txt` and send it as a header:
+Fetch a signed login proof:
+
+```bash
+curl -c cookies.txt -b cookies.txt http://localhost:8000/login/challenge
+```
+
+Read `csrf_token` from `cookies.txt` and `form_proof` from the JSON response.
+Send them in the header and request body respectively:
 
 ```bash
 curl -c cookies.txt -b cookies.txt \
   -H 'Content-Type: application/json' \
   -H 'X-CSRF-Token: <csrf-token-from-cookies.txt>' \
-  -d '{"username":"admin","password":"<password>"}' \
+  -d '{"username":"admin","password":"<password>","form_proof":"<proof-from-challenge>","contact_reference":""}' \
   http://localhost:8000/login
 ```
 
 The response contains `access_token` and `expires_at`. For a bootstrap password
 that has not yet been changed (it is printed at every start until then), it may additionally contain
 `must_change_password: true`. The browser also receives the HttpOnly session cookie (`token`; `__Host-token` when the request is HTTPS).
+
+The proof expires and is bound to login. A missing, invalid or expired proof, or
+a non-empty `contact_reference`, returns `401 Invalid credentials` without
+checking the password. Fetch a fresh proof before retrying. This check supplements
+rate limiting; it does not prevent all automated sign-ins.
 
 ## API calls
 

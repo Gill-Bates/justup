@@ -28,7 +28,7 @@ from app.services.notifications.spooler import NotificationSpooler
 from app.utils import crypto
 from app.utils.constants import SettingKeys
 from app.utils.time import utcnow
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 
 
 @pytest.fixture
@@ -537,7 +537,7 @@ def test_admin_login_is_silent_but_required_password_change_notifies(client):
 
     first_login = c.post(
         "/login",
-        json={"username": "boss", "password": "Passw0rd!x1"},
+        json=_support.login_payload("boss", "Passw0rd!x1"),
         headers={"Origin": "http://testserver", "X-CSRF-Token": _csrf(c)},
     )
     assert first_login.status_code == 200 and first_login.json()["must_change_password"] is True
@@ -551,7 +551,7 @@ def test_admin_login_is_silent_but_required_password_change_notifies(client):
 
     second_login = c.post(
         "/login",
-        json={"username": "boss", "password": "Admin-New-pass-2!"},
+        json=_support.login_payload("boss", "Admin-New-pass-2!"),
         headers={"Origin": "http://testserver", "X-CSRF-Token": _csrf(c)},
     )
     assert second_login.status_code == 200

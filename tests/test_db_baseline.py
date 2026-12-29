@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Current schema baseline: fresh creation, idempotent init, and safe legacy restamping."""
+"""Current schema baseline: fresh creation, idempotent init, and legacy rejection."""
 
 from __future__ import annotations
 
@@ -143,7 +143,7 @@ def test_empty_existing_file_counts_as_a_new_database(db_path: Path):
         sqlite_db.close_connection(conn)
 
 
-def test_exact_former_current_schema_is_migrated_to_the_current_version_without_losing_rows(db_path: Path):
+def test_former_schema_is_rejected_without_changing_rows(db_path: Path):
     build_v1_database(db_path, stamp=sqlite_db.LEGACY_SCHEMA_VERSION)
     raw = sqlite3.connect(db_path)
     raw.execute(
@@ -155,11 +155,10 @@ def test_exact_former_current_schema_is_migrated_to_the_current_version_without_
     raw.close()
     conn = sqlite_db.connect(db_path)
     try:
-        assert sqlite_db.check_schema_compatibility(conn) == sqlite_db.LEGACY_SCHEMA_VERSION
-        sqlite_db.init_schema(conn)
-        assert sqlite_db.get_schema_version(conn) == sqlite_db.SCHEMA_VERSION
+        with pytest.raises(sqlite_db.IncompatibleSchemaError):
+            sqlite_db.init_schema(conn)
+        assert sqlite_db.get_schema_version(conn) == sqlite_db.LEGACY_SCHEMA_VERSION
         assert conn.execute("SELECT name FROM targets").fetchone()[0] == "preserved"
-        assert sqlite_db._layout(conn) == sqlite_db._expected_layout()  # noqa: SLF001
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     finally:
@@ -174,7 +173,7 @@ def test_intermediate_schema_versions_are_refused_without_writes(db_path: Path, 
     try:
         with pytest.raises(sqlite_db.IncompatibleSchemaError) as exc:
             sqlite_db.init_schema(conn)
-        assert exc.value.kind == sqlite_db.SCHEMA_NO_MIGRATION_PATH
+        assert exc.value.kind == sqlite_db.SCHEMA_FUTURE
     finally:
         sqlite_db.close_connection(conn)
     assert _snapshot(db_path.parent) == before

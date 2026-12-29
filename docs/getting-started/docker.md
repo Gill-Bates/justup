@@ -21,8 +21,6 @@ services:
       PUID: 1000
       PGID: 1000
       LOG_LEVEL: INFO
-      SECRET_KEY: ${SECRET_KEY:?Set a persistent key for justUp}
-      SECRET_KEYS: ${SECRET_KEYS:-}
       TRUSTED_PROXIES: ${UPMON_TRUSTED_PROXIES:-}
     volumes:
       - ./:/app/data
@@ -47,10 +45,8 @@ the hardening options below.
 docker compose --env-file .env -f docker/docker-compose.yml up -d
 ```
 
-!!! warning "SECRET_KEY is required"
-    The start aborts without it. Keep the key stable; otherwise stored secrets
-    cannot be decrypted and all sessions end, because the session-token hashes
-    are keyed with it. Mount the data volume persistently as well.
+Keep the data mount persistent and private. justUp! manages its
+[encryption key](../configuration/environment.md#encryption-key) inside it.
 
 !!! warning "Behind a reverse proxy, set TRUSTED_PROXIES"
     Set `UPMON_TRUSTED_PROXIES` (the Compose file passes it on as `TRUSTED_PROXIES`)

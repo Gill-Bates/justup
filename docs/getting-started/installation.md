@@ -10,8 +10,7 @@ justUp! runs as a single container with an embedded SQLite database.
     git clone https://github.com/Gill-Bates/justup.git
     cd justup
     cp .env.example .env
-    # Set SECRET_KEY in .env and add ports: ["8000:8000"] under
-    # services.justup in docker/docker-compose.yml.
+    # Add ports: ["8000:8000"] under services.justup in docker/docker-compose.yml.
     docker compose --env-file .env -f docker/docker-compose.yml up -d
     ```
 
@@ -23,19 +22,10 @@ justUp! runs as a single container with an embedded SQLite database.
     docker run -d \
       --name justup \
       -p 8000:8000 \
-      -e SECRET_KEY="<fernet-key>" \
       -e PUID=1000 -e PGID=1000 \
       -v justup-data:/app/data \
       giiibates/justup:latest
     ```
-
-## SECRET_KEY
-
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-`SECRET_KEY` is required. All variables: [Environment variables](../configuration/environment.md).
 
 ## Data directory
 
@@ -45,6 +35,7 @@ or bind mount.
 | Content | Location |
 | --- | --- |
 | Database | `sqlite/` |
+| Installation encryption key and identity | `crypto/` |
 | Measurements | `tsdb/` |
 | PDF reports | `pdf_reports/` |
 | Signal account | `signal/` |
@@ -56,6 +47,8 @@ file bind-mounts its own `docker/` directory as the data directory and keeps PDF
 reports in a `tmpfs`; see [Docker](docker.md) before you change this.
 
 For HTTPS, use a [reverse proxy](../configuration/reverse-proxy.md).
+Keep the installation's [encryption key](../configuration/environment.md#encryption-key)
+with its data. All bootstrap variables: [Environment variables](../configuration/environment.md).
 
 ## Updating
 

@@ -395,7 +395,7 @@ def test_target_duplicate_check_includes_legacy_rows_without_signature(db_path: 
         sqlite_db.close_connection(conn)
 
 
-def test_future_migrations_apply_once_in_order_and_are_idempotent(db_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_registered_migrations_cannot_admit_an_older_database(db_path: Path, monkeypatch: pytest.MonkeyPatch):
     base = sqlite_db.SCHEMA_VERSION
     calls: list[int] = []
 
@@ -418,37 +418,43 @@ def test_future_migrations_apply_once_in_order_and_are_idempotent(db_path: Path,
         ),
     )
     conn = sqlite_db.connect(db_path)
-    sqlite_db.init_schema(conn)
-    sqlite_db.init_schema(conn)
-    assert calls == [base + 1, base + 2]
-    assert sqlite_db.get_schema_version(conn) == base + 2
-    sqlite_db.close_connection(conn)
+    try:
+        before = list(conn.iterdump())
+        with pytest.raises(sqlite_db.IncompatibleSchemaError) as exc:
+            sqlite_db.init_schema(conn)
+        assert exc.value.kind == sqlite_db.SCHEMA_NO_MIGRATION_PATH
+        assert calls == []
+        assert sqlite_db.get_schema_version(conn) == base
+        assert list(conn.iterdump()) == before
+    finally:
+        sqlite_db.close_connection(conn)
 
 
-def test_failing_future_migration_rolls_back_schema_and_version(db_path: Path, monkeypatch: pytest.MonkeyPatch):
-    base = sqlite_db.SCHEMA_VERSION
-
+def test_failing_baseline_creation_rolls_back_schema_and_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     def broken(conn):
         conn.execute("CREATE TABLE half_done (x INTEGER)")
-        raise RuntimeError("migration failed")
+        raise RuntimeError("creation failed")
 
-    monkeypatch.setattr(sqlite_db, "SCHEMA_VERSION", base + 1)
-    monkeypatch.setattr(
-        sqlite_db, "MIGRATIONS", (*sqlite_db.MIGRATIONS, sqlite_db.Migration(base + 1, "broken", broken))
-    )
-    conn = sqlite_db.connect(db_path)
-    with pytest.raises(RuntimeError, match="migration failed"):
+    monkeypatch.setattr(sqlite_db, "_create_baseline_schema", broken)
+    conn = sqlite_db.connect(tmp_path / "empty.db")
+    try:
+        with pytest.raises(RuntimeError, match="creation failed"):
+            sqlite_db.init_schema(conn)
+        assert sqlite_db.get_schema_version(conn) == 0
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'half_done'").fetchone() is None
+        assert not conn.in_transaction
+        monkeypatch.undo()
         sqlite_db.init_schema(conn)
-    assert sqlite_db.get_schema_version(conn) == base
-    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'half_done'").fetchone() is None
-    sqlite_db.close_connection(conn)
+        assert sqlite_db.get_schema_version(conn) == sqlite_db.SCHEMA_VERSION
+    finally:
+        sqlite_db.close_connection(conn)
 
 
 def test_database_without_migration_path_is_refused(db_path: Path, monkeypatch: pytest.MonkeyPatch):
     base = sqlite_db.SCHEMA_VERSION
     monkeypatch.setattr(sqlite_db, "SCHEMA_VERSION", base + 1)  # no Migration(base + 1) registered
     conn = sqlite_db.connect(db_path)
-    with pytest.raises(sqlite_db.IncompatibleSchemaError, match=f"supports {base + 1}"):
+    with pytest.raises(sqlite_db.IncompatibleSchemaError, match=f"supports only {base + 1}"):
         sqlite_db.init_schema(conn)
     sqlite_db.close_connection(conn)
 

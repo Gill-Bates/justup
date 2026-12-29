@@ -403,7 +403,7 @@ export async function executeRestore() {
                 if (passwordInput) passwordInput.value = '';
                 notify('success', data.message || 'Backup restored successfully! Reloading...');
                 // Reload to reflect restored settings, targets, and state
-                setTimeout(() => location.reload(), data.migrated ? 4000 : 1500); // a migration note needs reading time
+                setTimeout(() => location.reload(), 1500);
             } else {
                 const error = await getErrorMessage(resp);
                 if (errorDiv) {

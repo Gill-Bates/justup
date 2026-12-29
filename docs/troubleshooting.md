@@ -8,12 +8,18 @@ docker logs -f justup
 
 ## The container does not start
 
-??? failure "`SECRET_KEY` not set"
-    justUp! does not start without `SECRET_KEY`. Generate a Fernet key:
-    ```bash
-    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-    ```
-    See [Environment variables](configuration/environment.md).
+??? failure "Persistent encryption key is missing or unsafe"
+    Check that the container mounts the original data directory and that its
+    `crypto/` directory has the [required ownership and permissions](configuration/environment.md#encryption-key).
+    Restore the installation's original key and identity files if they are missing.
+    Do not generate a replacement: it cannot decrypt stored secrets or verify
+    backups signed with the original key.
+
+??? failure "Database schema is unsupported"
+    The database must be empty or match the current schema. justUp! does not
+    migrate existing databases. Keep the refused data intact and use a separate,
+    empty data directory for a fresh installation. See
+    [Schema baseline and versioning](development/database-maintenance.md#schema-baseline-and-versioning).
 
 ??? failure "Entrypoint aborts"
     The entrypoint exits if `PUID`/`PGID` are not numeric, are `0` or equal the reserved Nmap worker id
@@ -28,6 +34,11 @@ docker logs -f justup
     See [Reverse proxy](configuration/reverse-proxy.md).
 
 ## Sign-in fails
+
+??? question "API sign-in returns Invalid credentials"
+    Fetch a fresh signed proof from `GET /login/challenge` and send it as
+    `form_proof` with an empty `contact_reference`, as well as the CSRF header.
+    See [API authentication](api/authentication.md#request-a-token).
 
 ??? question "Admin password unknown"
     ```bash

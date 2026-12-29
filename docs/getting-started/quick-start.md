@@ -16,25 +16,7 @@ cd justup
 cp .env.example .env
 ```
 
-## 2. Generate SECRET_KEY
-
-`SECRET_KEY` encrypts stored secrets and keys the [session token](../api/authentication.md#session-token) hashes. It has no default.
-
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-Add the value to `.env`:
-
-```bash
-SECRET_KEY=<generated-key>
-```
-
-!!! danger "Keep the key"
-    Never commit the key. If you lose it, stored secrets cannot be read.
-    For rotation, see [Environment variables](../configuration/environment.md).
-
-## 3. Start
+## 2. Start
 
 The supplied Compose file publishes no port. Add this under `services.justup` in
 `docker/docker-compose.yml`:
@@ -48,7 +30,11 @@ ports:
 docker compose --env-file .env -f docker/docker-compose.yml up -d
 ```
 
-## 4. Sign in
+justUp! creates its encryption key on first start in the persistent data directory.
+Keep that directory private and mounted across restarts; see
+[Encryption key](../configuration/environment.md#encryption-key).
+
+## 3. Sign in
 
 Open `http://localhost:8000` and sign in as `admin`. The one-time password is
 printed to the container output until you change it:

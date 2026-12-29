@@ -22,10 +22,11 @@ receive the cookie. Bearer API requests are not affected.
 
 ## Sign-in protection
 
-- A hidden honeypot field rejects simple bots: a sign-in that fills it answers
+- A signed, expiring login proof and an empty hidden honeypot field are required;
+  see [Request a token](../api/authentication.md#request-a-token). An invalid proof or filled field answers
   `401 Invalid credentials` without checking the password. A public client IP is
   then added to the same exponential lockout as a failed sign-in; private (RFC 1918)
-  IPs are logged but never locked. It has no configuration.
+  IPs are logged but never locked. It has no configuration and does not block all automation.
 - Failed sign-ins lock out the client IP address with a doubling delay (2 seconds, 4, 8, ...), up to one
   hour. The username is not locked. A successful sign-in resets the count.
 - Sign-in takes constant time for unknown users.

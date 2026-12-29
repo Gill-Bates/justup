@@ -34,7 +34,7 @@ from app.utils import bootstrap, crypto
 from app.utils.constants import MONITORING_LIMITS
 from app.utils.deps import get_conn
 from app.utils.time import utcnow
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 from tests._legacy_db import STAMP, build_v1_database, seed_v1_data
 
 OLD_KEY = "metrics_timeout_minutes"
@@ -293,70 +293,46 @@ def test_bootstrap_does_not_seed_the_removed_key(tmp_path, monkeypatch):
     assert _rows(db, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
 
 
-# ─── migration: the old global value moves into every target ─────────────────
+# ─── Greenfield: former databases are rejected without importing old settings ──
 @pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-def test_migration_copies_the_global_value_to_every_target_and_drops_the_key(path: Path, stamp: int):
-    _v1_database(path, stamp=stamp, old_value="7")
-    _set_other = _rows(path, "SELECT key, value FROM settings ORDER BY key")
-    counts_before = {t: _rows(path, f"SELECT COUNT(*) FROM {t}")[0][0] for t in ("users", "targets", "recipients")}  # noqa: S608 - constant names
+@pytest.mark.parametrize("raw", [None, "7", "0", "17", "-3", '"abc"', "null", "2.9", "{not json"])
+def test_old_global_setting_is_not_migrated(path: Path, stamp: int, raw: str | None):
+    _v1_database(path, stamp=stamp, old_value=raw)
+    before = _sha(path.parent)
     conn = sqlite_db.connect(path)
     try:
-        sqlite_db.init_schema(conn)
-        assert sqlite_db.get_schema_version(conn) == sqlite_db.SCHEMA_VERSION == 2
+        with pytest.raises(sqlite_db.IncompatibleSchemaError):
+            sqlite_db.init_schema(conn)
+        assert sqlite_db.get_schema_version(conn) == stamp
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert sqlite_db._layout(conn) == sqlite_db._expected_layout()
     finally:
         sqlite_db.close_connection(conn)
-    assert _delays(path) == [7, 7]
-    assert _rows(path, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
-    assert _rows(path, "SELECT key, value FROM settings ORDER BY key") == [r for r in _set_other if r[0] != OLD_KEY]
-    assert counts_before["targets"] == 2 == _rows(path, "SELECT COUNT(*) FROM targets")[0][0]
-    assert counts_before["users"] == _rows(path, "SELECT COUNT(*) FROM users")[0][0]
+    assert _sha(path.parent) == before
 
 
 @pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-def test_migration_without_a_stored_value_uses_the_default(path: Path, stamp: int):
+def test_old_database_without_a_global_setting_is_rejected(path: Path, stamp: int):
     _v1_database(path, stamp=stamp)
-    _init(path)
-    assert _delays(path) == [5, 5]
+    before = _sha(path.parent)
+    with pytest.raises(sqlite_db.IncompatibleSchemaError):
+        _init(path)
+    assert _sha(path.parent) == before
 
 
-@pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("1", 1),
-        ("5", 5),
-        ("10", 10),
-        ("0", 5),  # falsy: the former runtime fell back to the default
-        ("17", 10),  # clamped like the former runtime
-        ("-3", 1),
-        ('"abc"', 5),
-        ('"7"', 7),
-        ("null", 5),
-        ("2.9", 2),
-        ("{not json", 5),
-    ],
-)
-def test_migration_edge_values_follow_the_former_runtime_rules(path: Path, stamp: int, raw: str, expected: int):
-    _v1_database(path, stamp=stamp, old_value=raw)
-    _init(path)
-    assert _delays(path) == [expected, expected]
-    assert _rows(path, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
-
-
-def test_migration_of_a_database_without_targets(path: Path):
+def test_old_database_without_targets_is_rejected(path: Path):
     build_v1_database(path)
     _set_old_key(path, "3")
-    _init(path)
+    with pytest.raises(sqlite_db.IncompatibleSchemaError):
+        _init(path)
     assert _rows(path, "SELECT COUNT(*) FROM targets") == [(0,)]
-    assert _rows(path, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
+    assert _rows(path, "SELECT value FROM settings WHERE key = ?", (OLD_KEY,)) == [("3",)]
 
 
 def test_second_start_changes_nothing(path: Path):
-    _v1_database(path, old_value="7")
     _init(path)
+    _target(path, name="first", down_alert_delay_minutes=7)
+    _target(path, name="second", down_alert_delay_minutes=7)
     conn = sqlite3.connect(path)
     conn.execute("UPDATE targets SET down_alert_delay_minutes = 2 WHERE id = 1")
     conn.commit()
@@ -367,49 +343,41 @@ def test_second_start_changes_nothing(path: Path):
     assert _delays(path) == [2, 7]
 
 
-def test_repeated_step_keeps_per_target_values_and_a_new_key(path: Path):
-    """Run the step again on a migrated database: the column exists, so neither values nor the key are touched."""
-    _v1_database(path, old_value="7")
+def test_current_initialization_keeps_per_target_values_and_unrelated_settings(path: Path):
     _init(path)
+    _target(path, name="first", down_alert_delay_minutes=7)
+    _target(path, name="second", down_alert_delay_minutes=9)
     conn = sqlite3.connect(path)
     conn.execute("UPDATE targets SET down_alert_delay_minutes = 9 WHERE id = 2")
     conn.execute("INSERT INTO settings(key, value, updated_at) VALUES (?, '1', ?)", (OLD_KEY, STAMP))
     conn.commit()
-    sqlite_db.migrations._add_target_down_alert_delay(conn)
-    conn.commit()
+    sqlite_db.init_schema(conn)
     conn.close()
     assert _delays(path) == [7, 9]
     assert _rows(path, "SELECT value FROM settings WHERE key = ?", (OLD_KEY,)) == [("1",)]
 
 
 @pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-def test_failed_migration_rolls_back_column_values_and_key(path: Path, stamp: int, monkeypatch: pytest.MonkeyPatch):
+def test_rejected_old_schema_keeps_columns_values_and_key(path: Path, stamp: int):
     _v1_database(path, stamp=stamp, old_value="7")
     snapshot = _rows(path, "SELECT * FROM targets ORDER BY id")
     settings_before = _rows(path, "SELECT * FROM settings ORDER BY key")
-    real = sqlite_db.migrations._add_target_down_alert_delay
-
-    def failing(conn):
-        real(conn)  # column added, values copied, key deleted ...
-        raise RuntimeError("boom")  # ... and then the migration fails
-
-    monkeypatch.setattr(sqlite_db.migrations, "_add_target_down_alert_delay", failing)
     conn = sqlite_db.connect(path)
     try:
         with pytest.raises(sqlite_db.IncompatibleSchemaError) as caught:
             sqlite_db.init_schema(conn)
     finally:
         sqlite_db.close_connection(conn)
-    assert caught.value.kind == sqlite_db.SCHEMA_MIGRATION_FAILED
+    expected_kind = sqlite_db.SCHEMA_FUTURE if stamp > sqlite_db.SCHEMA_VERSION else sqlite_db.SCHEMA_NO_MIGRATION_PATH
+    assert caught.value.kind == expected_kind
     assert _rows(path, "PRAGMA user_version") == [(stamp,)]
     assert _rows(path, "SELECT * FROM targets ORDER BY id") == snapshot
     assert "down_alert_delay_minutes" not in {r[1] for r in _rows(path, "PRAGMA table_info(targets)")}
     assert _rows(path, "SELECT * FROM settings ORDER BY key") == settings_before
 
 
-def test_migration_step_is_part_of_the_one_to_two_migration():
-    migration = next(m for m in sqlite_db.migrations.MIGRATIONS if m.version == 2)
-    assert "alert delay" in migration.description
+def test_no_migration_steps_are_enabled():
+    assert sqlite_db.migrations.MIGRATIONS == ()
 
 
 def test_fresh_database_has_the_column_with_its_default_and_no_key(path: Path):
@@ -459,7 +427,7 @@ def _sign_in(client: TestClient) -> dict[str, str]:
     client.get("/ui/login")  # sets the CSRF cookie
     response = client.post(
         "/login",
-        json={"username": "admin", "password": "Sup3r-secret!"},
+        json=_support.login_payload("admin", "Sup3r-secret!"),
         headers={"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("csrf_token")},
     )
     assert response.status_code == 200, response.text
@@ -496,9 +464,10 @@ def test_startup_on_a_fresh_database(_app_env: Path):
 
 
 @pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-def test_startup_on_an_old_database_serves_the_migrated_value(_app_env: Path, stamp: int):
+def test_startup_on_an_old_database_rejects_without_changing_data(_app_env: Path, stamp: int):
     db_file = _app_env / "sqlite" / "justup.db"
     _v1_database(db_file, stamp=stamp, old_value="9")
-    listed = _start_and_list_targets(db_file)
-    assert [(t["name"], t["down_alert_delay_minutes"]) for t in listed] == [("t1", 9), ("t2", 9)]
-    assert _rows(db_file, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
+    before = _sha(db_file.parent)
+    with pytest.raises(SystemExit):
+        _start_and_list_targets(db_file)
+    assert _sha(db_file.parent) == before

@@ -17,8 +17,8 @@ Details: [Authentication](authentication.md), [Rate limiting](rate-limiting.md),
 
 ## Secrets and passwords
 
-- Secrets such as SMTP credentials are stored encrypted with a key from
-  `SECRET_KEY` (or `SECRET_KEYS`). The key is never stored in the repository.
+- Secrets such as SMTP credentials are stored encrypted with the automatically managed
+  [installation key](../configuration/environment.md#encryption-key).
 - Passwords are hashed with PBKDF2-HMAC-SHA256. Sign-in takes constant time
   for unknown users.
 - The initial admin password is random, printed once per start until changed, and

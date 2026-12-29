@@ -49,12 +49,6 @@ MANIFEST_PATH = "data/backup-manifest.json"
 BACKUP_NAME_RE = re.compile(r"^justup_backup_\d{8}_\d{6}_([a-f0-9]{64})\.tar\.bz2$")
 LEGACY_NAME_RE = re.compile(r"^justup_backup_\d{8}_\d{6}_[a-f0-9]{16}\.tar\.bz2$")
 SQLITE_SIDE_SUFFIXES = ("-wal", "-shm", "-journal")  # a snapshot is self-contained; side files never belong in a backup
-# Numeric release parts plus an optional known pre-release tag or "+build" metadata. Anything else
-# (".post1", "-1", free text) cannot be ordered safely.
-_RELEASE_RE = re.compile(
-    r"(?P<numbers>\d+(?:\.\d+)*)"
-    r"(?:(?P<pre>[-._]?(?:alpha|beta|preview|pre|rc|dev|a|b|c)[-._]?\d*)|\+[0-9A-Za-z._-]+)?\Z"
-)
 _SHA256_RE = re.compile(r"[a-f0-9]{64}\Z")
 
 
@@ -205,35 +199,8 @@ def validate_backup_manifest(raw: bytes) -> dict[str, object]:
     return manifest
 
 
-def _compare_releases(backup_version: str, installed_version: str) -> int | None:
-    """Order two release strings: -1, 0 or 1, or None when they cannot be ordered safely.
-
-    Numeric parts compare as numbers (``1.0.10`` > ``1.0.9``, trailing zeros are ignored). A pre-release
-    is older than its final release. Identical strings are equal; two different pre-releases of one
-    version are not comparable.
-    """
-    if backup_version == installed_version:
-        return 0
-    backup, installed = _RELEASE_RE.match(backup_version), _RELEASE_RE.match(installed_version)
-    if backup is None or installed is None:
-        return None
-    backup_parts = tuple(map(int, backup["numbers"].split(".")))
-    installed_parts = tuple(map(int, installed["numbers"].split(".")))
-    width = max(len(backup_parts), len(installed_parts))
-    backup_parts += (0,) * (width - len(backup_parts))
-    installed_parts += (0,) * (width - len(installed_parts))
-    if backup_parts != installed_parts:
-        return -1 if backup_parts < installed_parts else 1
-    backup_pre, installed_pre = backup["pre"] is not None, installed["pre"] is not None
-    if backup_pre and installed_pre:
-        return None
-    if backup_pre != installed_pre:
-        return -1 if backup_pre else 1
-    return 0
-
-
 def validate_backup_compatibility(manifest: dict[str, object]) -> None:
-    """Reject newer or unclassifiable app/schema versions before extracting an archive."""
+    """Require the installed application version and current schema before extracting an archive."""
     from .version import get_build_info, get_version
 
     application = manifest["application"]
@@ -247,27 +214,13 @@ def validate_backup_compatibility(manifest: dict[str, object]) -> None:
             and application["build_id"] == get_build_info()
         ):
             raise BackupError("Backup incompatible! Development builds require an identical, verifiable build ID.")
-    else:
-        ordering = _compare_releases(backup_version, installed_version)
-        if ordering is None:
-            raise BackupError("Backup incompatible! Application version cannot be compared safely.")
-        if ordering > 0:
-            raise BackupError("Backup incompatible! It was created by a newer application version.")
+    elif backup_version != installed_version:
+        raise BackupError("Backup incompatible! Application version must match the installed version exactly.")
     schema_version = database["schema_version"]
-    if schema_version > sqlite_db.SCHEMA_VERSION and schema_version != sqlite_db.LEGACY_SCHEMA_VERSION:
-        if schema_version < sqlite_db.LEGACY_SCHEMA_VERSION:
-            raise BackupError(
-                f"Backup incompatible! No migration path exists from schema version {schema_version}. "
-                "Existing data was not changed."
-            )
+    if schema_version != sqlite_db.SCHEMA_VERSION:
         raise BackupError(
-            f"Backup incompatible! Its database schema version {schema_version} is newer than the supported "
-            f"version {sqlite_db.SCHEMA_VERSION}. Existing data was not changed."
-        )
-    if schema_version != sqlite_db.SCHEMA_VERSION and sqlite_db._missing_migrations(schema_version):  # noqa: SLF001
-        raise BackupError(
-            f"Backup incompatible! No migration path exists from schema version {schema_version}. "
-            "Existing data was not changed."
+            f"Backup incompatible! Its database schema version {schema_version} must match the supported "
+            f"version {sqlite_db.SCHEMA_VERSION} exactly. Existing data was not changed."
         )
 
 
@@ -448,24 +401,28 @@ def check_sqlite_integrity(db_file: Path, *, full: bool = False) -> None:
 
 
 def check_app_schema_compatible(db_file: Path) -> None:
-    """Raise BackupError unless this release can open the application database of a backup."""
+    """Require the current version and complete application schema without changing the snapshot."""
     conn = None
     try:
         conn = _connect_snapshot_readonly(db_file)
+        version = sqlite_db.get_schema_version(conn)
+        if version != sqlite_db.SCHEMA_VERSION:
+            raise BackupError(
+                f"Backup incompatible! Its database schema version {version} must match the supported "
+                f"version {sqlite_db.SCHEMA_VERSION} exactly. Existing data was not changed."
+            )
         sqlite_db.check_schema_compatibility(conn)
     except sqlite_db.IncompatibleSchemaError as exc:
         _log.error("Backup database %s has an incompatible schema (%s): %s", db_file.name, exc.kind, exc)
         if exc.kind == sqlite_db.SCHEMA_CORRUPT:
             raise BackupError("Backup corrupt! Cannot be imported. (Database is not a valid SQLite file)") from exc
+        if exc.kind == sqlite_db.SCHEMA_DRIFT and conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise BackupError("Backup foreign_key_check failed; existing data was not changed.") from exc
         stored = "unversioned" if exc.version in (None, 0) else str(exc.version)
-        reason = {
-            sqlite_db.SCHEMA_FUTURE: "it was written by a newer release",
-            sqlite_db.SCHEMA_UNVERSIONED: "it is an unversioned pre-release database",
-            sqlite_db.SCHEMA_NO_MIGRATION_PATH: "no migration path exists from it",
-        }.get(exc.kind, "its table layout differs from the supported schema")
         raise BackupError(
             f"Backup incompatible! Its database schema (version {stored}) is not supported by this release "
-            f"(supports version {sqlite_db.SCHEMA_VERSION}): {reason}. Existing data was not changed."
+            f"(supports version {sqlite_db.SCHEMA_VERSION}): its table layout differs from the supported schema. "
+            "Existing data was not changed."
         ) from exc
     except sqlite3.Error as exc:
         _log.error("Database %s is unreadable: %s", db_file.name, exc)
@@ -528,7 +485,7 @@ def verify_extracted_databases(extracted_data: Path, manifest: dict[str, object]
     """Check every SQLite database of an extracted backup; a valid HMAC does not imply a usable database.
 
     All databases must pass integrity checks; the application database must exist and match both the
-    signed schema metadata and the migration path supported by this release.
+    signed schema metadata and the current schema of this release.
     """
     app_db = extracted_data / APP_DB_RELPATH
     sqlite_dir = app_db.parent
@@ -712,49 +669,32 @@ def extract_backup(
     return extracted
 
 
-def migrate_staged_application_database(extracted_data: Path) -> tuple[int, int]:
-    """Migrate and fully validate the staged application database before it can be swapped in."""
+def validate_staged_database(extracted_data: Path) -> int:
+    """Fully validate a self-contained current-schema snapshot read-only before the swap."""
     db_file = extracted_data / APP_DB_RELPATH
+    if any(Path(f"{db_file}{suffix}").exists() for suffix in SQLITE_SIDE_SUFFIXES):
+        raise BackupError("Staging SQLite side files remain; existing data was not changed.")
     conn: sqlite3.Connection | None = None
     try:
-        conn = sqlite_db.connect(db_file)
-        original_version = sqlite_db.get_schema_version(conn)
-        if original_version > sqlite_db.SCHEMA_VERSION and original_version != sqlite_db.LEGACY_SCHEMA_VERSION:
-            raise BackupError("Backup incompatible! Its database schema is newer than this release supports.")
-        if original_version != sqlite_db.SCHEMA_VERSION:
-            sqlite_db.init_schema(conn)
-        else:
-            sqlite_db.check_schema_compatibility(conn)
-        migrated_version = sqlite_db.get_schema_version(conn)
-        if migrated_version != sqlite_db.SCHEMA_VERSION:
-            raise BackupError("Backup migration failed on staging; existing data was not changed.")
+        check_app_schema_compatible(db_file)
+        check_sqlite_integrity(db_file, full=True)
+        conn = _connect_snapshot_readonly(db_file)
         if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
-            raise BackupError(
-                "Backup migration failed on staging: foreign_key_check failed; existing data was not changed."
-            )
-        if [row[0] for row in conn.execute("PRAGMA integrity_check").fetchall()] != ["ok"]:
-            raise BackupError("Staging integrity_check failed; existing data was not changed.")
-        sqlite_db.check_schema_compatibility(conn)
-        checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-        if checkpoint is None or checkpoint[0] != 0 or (checkpoint[1] >= 0 and checkpoint[1] != checkpoint[2]):
-            raise BackupError("Staging WAL checkpoint failed; existing data was not changed.")
-    except BackupError, sqlite_db.DatabaseQuiescedError:
-        raise  # the latter means a restore already completed and the instance awaits its restart
+            raise BackupError("Staging foreign_key_check failed; existing data was not changed.")
+    except BackupError:
+        raise
     except Exception as exc:
-        _log.error("Staged application database migration or validation failed: %s", exc)
-        raise BackupError("Backup migration failed on staging; existing data was not changed.") from exc
+        _log.error("Staged application database validation failed: %s", exc)
+        raise BackupError("Backup validation failed on staging; existing data was not changed.") from exc
     finally:
-        closed = conn is None or sqlite_db.close_connection(conn)
-    if not closed:
-        raise BackupError(
-            "Backup migration failed on staging: database connection did not close; existing data was not changed."
-        )
-    # A closed WAL database leaves no side files; a leftover one would hold data the swap does not carry.
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error as exc:
+                raise BackupError("Staging database connection did not close; existing data was not changed.") from exc
     if any(Path(f"{db_file}{suffix}").exists() for suffix in SQLITE_SIDE_SUFFIXES):
-        raise BackupError(
-            "Backup migration failed on staging: SQLite side files remain; existing data was not changed."
-        )
-    return original_version, migrated_version
+        raise BackupError("Staging SQLite side files remain; existing data was not changed.")
+    return sqlite_db.SCHEMA_VERSION
 
 
 def _rename(src: Path, dst: Path) -> None:

@@ -74,14 +74,11 @@ def _tar(path: Path, entries: list[tuple[str, bytes | None]], *, extra=None) -> 
     return path
 
 
-def _db_bytes(
-    schema_version: int = sqlite_db.SCHEMA_VERSION, *, legacy_target: bool = False, legacy_delay: int | None = None
-) -> bytes:
+def _db_bytes(schema_version: int = sqlite_db.SCHEMA_VERSION) -> bytes:
     """A database with a chosen version stamp for compatibility checks.
 
     Stamps 1 and the former-current 10 get the real version-1 layout (with one user and no recipient for it);
-    every other stamp is written onto the current layout. ``legacy_delay`` stores the former global
-    ``metrics_timeout_minutes`` setting (version-1 layouts only).
+    every other stamp is written onto the current layout.
     """
     with TemporaryDirectory() as tmp:
         db = Path(tmp) / "justup.db"
@@ -93,33 +90,6 @@ def _db_bytes(
         else:
             conn = sqlite_db.connect(db)
             sqlite_db.init_schema(conn)
-        if legacy_target and schema_version in (1, sqlite_db.LEGACY_SCHEMA_VERSION):
-            # The version-1 layout has no down_alert_delay_minutes column: insert with raw SQL.
-            conn.execute(
-                "INSERT INTO targets(name, interval_seconds, retention_days, enable_ping, enable_http_check, "
-                "enable_cert_expiration, enable_tcp_connect, host, tcp_host, tcp_ports, created_at, updated_at) "
-                "VALUES ('legacy', 60, 30, 1, 0, 0, 1, 'legacy.example.com', 'legacy.example.com', '22,53', "
-                "'2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
-            )
-        elif legacy_target:
-            sqlite_db.create_target(
-                conn,
-                {
-                    "name": "legacy",
-                    "host": "legacy.example.com",
-                    "interval_seconds": 60,
-                    "retention_days": 30,
-                    "enable_ping": True,
-                    "enable_tcp_connect": True,
-                    "tcp_host": "legacy.example.com",
-                    "tcp_ports": "22,53",
-                },
-            )
-        conn.execute("INSERT INTO settings VALUES (?, ?, ?)", ("migration-marker", "preserved", "2026-01-01T00:00:00Z"))
-        if legacy_delay is not None:
-            conn.execute(
-                "INSERT INTO settings VALUES (?, ?, ?)", ("metrics_timeout_minutes", str(legacy_delay), "2026-01-01")
-            )
         conn.execute(f"PRAGMA user_version = {schema_version}")
         conn.commit()
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -277,17 +247,17 @@ class TestArchiveValidation:
         with pytest.raises(BackupError, match="fingerprint"):
             backup_mod.validate_backup_manifest(json.dumps(mismatched).encode())
 
-    def test_app_version_comparison_is_numeric_and_fails_closed(self, monkeypatch: pytest.MonkeyPatch):
+    def test_app_version_requires_an_exact_match_and_fails_closed(self, monkeypatch: pytest.MonkeyPatch):
         import app.utils.version as version_module
 
-        manifest = backup_mod.validate_backup_manifest(_manifest_bytes(DB_BYTES, app_version="1.0.2"))
+        manifest = backup_mod.validate_backup_manifest(_manifest_bytes(DB_BYTES, app_version="1.0.10"))
         monkeypatch.setattr(version_module, "get_version", lambda: "1.0.10")
         backup_mod.validate_backup_compatibility(manifest)
-        with pytest.raises(BackupError, match="newer application version"):
+        with pytest.raises(BackupError, match="Application version must match"):
             backup_mod.validate_backup_compatibility(
                 backup_mod.validate_backup_manifest(_manifest_bytes(DB_BYTES, app_version="1.0.11"))
             )
-        with pytest.raises(BackupError, match="cannot be compared safely"):
+        with pytest.raises(BackupError, match="Application version must match"):
             backup_mod.validate_backup_compatibility(
                 backup_mod.validate_backup_manifest(_manifest_bytes(DB_BYTES, app_version="unknown"))
             )
@@ -305,9 +275,9 @@ class TestArchiveValidation:
         with pytest.raises(BackupError, match="identical, verifiable build ID"):
             backup_mod.validate_backup_compatibility(manifest)
 
-    def test_missing_migration_path_is_rejected(self):
+    def test_noncurrent_schema_is_rejected(self):
         manifest = backup_mod.validate_backup_manifest(_manifest_bytes(_db_bytes(9)))
-        with pytest.raises(BackupError, match="No migration path"):
+        with pytest.raises(BackupError, match="schema version 9 must match"):
             backup_mod.validate_backup_compatibility(manifest)
 
     def test_too_many_members(self, tmp_path: Path):
@@ -532,11 +502,20 @@ class TestBackupContractConstants:
         with pytest.raises(BackupError, match=r"Missing data/sqlite/justup\.db"):
             backup_mod.verify_extracted_databases(tmp_path)
 
-    def test_application_database_is_required_at_one_archive_and_staging_path(self, tmp_path: Path):
+    @pytest.mark.parametrize("version", [sqlite_db.SCHEMA_VERSION, 0, 1, 10, sqlite_db.SCHEMA_VERSION + 1])
+    def test_application_database_is_required_at_one_archive_and_staging_path(self, tmp_path: Path, version: int):
         extracted = backup_mod.extract_backup(_good(tmp_path / "a.tar.bz2"), tmp_path / "out")
         assert (extracted / "sqlite" / "justup.db").is_file()
-        original, migrated = backup_mod.migrate_staged_application_database(extracted)
-        assert original == migrated == sqlite_db.SCHEMA_VERSION
+        db = extracted / "sqlite" / "justup.db"
+        db.write_bytes(_db_bytes(version))
+        before = db.read_bytes()
+        if version == sqlite_db.SCHEMA_VERSION:
+            assert backup_mod.validate_staged_database(extracted) == sqlite_db.SCHEMA_VERSION
+        else:
+            with pytest.raises(BackupError, match=f"schema version {version} must match"):
+                backup_mod.validate_staged_database(extracted)
+        assert db.read_bytes() == before
+        assert not any(Path(f"{db}{suffix}").exists() for suffix in backup_mod.SQLITE_SIDE_SUFFIXES)
 
     def test_application_database_must_be_a_regular_archive_member(self, tmp_path: Path):
         archive = _tar(
@@ -758,24 +737,15 @@ class TestRestoreEndpoint:
         name, payload = _named(_good(tmp_path / "newer-app.tar.bz2", app_version=newer))
         resp = _post(env, name, payload)
         assert resp.status_code == 400
-        assert "newer application version" in resp.json()["detail"]
+        assert "Application version must match" in resp.json()["detail"]
 
-    def test_former_current_schema_is_restamped_before_restore(self, env, tmp_path: Path):
+    def test_former_current_schema_is_rejected_before_restore(self, env, tmp_path: Path):
         schema_version = sqlite_db.LEGACY_SCHEMA_VERSION
-        name, payload = _named(_good(tmp_path / "schema-10.tar.bz2", db=_db_bytes(schema_version)))
-        resp = _post(env, name, payload)
-        assert resp.status_code == 200, resp.text
-        assert "Backup compatible" in resp.json()["message"]
-        assert f"reset from {schema_version} to {sqlite_db.SCHEMA_VERSION}" in resp.json()["message"]
-        live = env[2] / "sqlite" / "justup.db"
-        conn = sqlite3.connect(f"{live.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
-        try:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == sqlite_db.SCHEMA_VERSION
-            assert conn.execute("SELECT value FROM settings WHERE key='migration-marker'").fetchone()[0] == "preserved"
-            assert conn.execute("PRAGMA foreign_key_check").fetchone() is None
-            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-        finally:
-            conn.close()
+        _assert_rejected(
+            env,
+            _good(tmp_path / "schema-10.tar.bz2", db=_db_bytes(schema_version)),
+            f"schema version {schema_version} must match",
+        )
 
     def test_new_backup_carries_udp_configuration_and_port_metadata(self, env):
         client, token, data_dir = env
@@ -823,7 +793,7 @@ class TestRestoreEndpoint:
         finally:
             conn.close()
 
-    def test_failed_staging_migration_leaves_live_database_unchanged(
+    def test_failed_staging_validation_leaves_live_database_unchanged(
         self, env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         live = env[2] / "sqlite" / "justup.db"
@@ -832,22 +802,27 @@ class TestRestoreEndpoint:
         sqlite_db.close_connection(conn)
         before = live.read_bytes()
 
-        def fail_migration(_conn):
-            raise RuntimeError("injected staging migration failure")
+        def fail_validation(_extracted):
+            raise BackupError("Backup validation failed on staging; existing data was not changed.")
 
-        backup_db = _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION)
-        monkeypatch.setattr(sqlite_db, "init_schema", fail_migration)
-        name, payload = _named(_good(tmp_path / "migration-failure.tar.bz2", db=backup_db))
+        monkeypatch.setattr(settings_api, "validate_staged_database", fail_validation)
+        name, payload = _named(_good(tmp_path / "validation-failure.tar.bz2"))
         resp = _post(env, name, payload)
         assert resp.status_code == 400
         assert "existing data was not changed" in resp.json()["detail"]
         assert live.read_bytes() == before
 
-    def test_valid_signed_archive_restores(self, env, tmp_path: Path):
+    def test_valid_signed_archive_restores(self, env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        def reject_initialization(*_args, **_kwargs):
+            raise AssertionError("Restore must validate without initializing or migrating the database")
+
+        monkeypatch.setattr(sqlite_db, "init_schema", reject_initialization)
         name, payload = _named(_good(tmp_path / "a.tar.bz2"))
         resp = _post(env, name, payload)
         assert resp.status_code == 200, resp.text
         assert "Backup compatible" in resp.json()["message"]
+        assert set(resp.json()) == {"ok", "message", "backup_schema_version", "current_schema_version"}
+        assert resp.json()["backup_schema_version"] == resp.json()["current_schema_version"] == sqlite_db.SCHEMA_VERSION
         assert (env[2] / "sqlite" / "justup.db").read_bytes() == DB_BYTES
 
 
@@ -1575,15 +1550,15 @@ class TestCoordinatedMaintenance:
         assert first_result == [200]
 
 
-# Hardening of the manifest-based restore: versions, hostile databases, real v1 history
+# Hardening of the manifest-based restore: versions and hostile databases
 
 
-def _app_db_with(*statements: str) -> bytes:
-    """The current application database with extra statements applied (foreign keys off)."""
+def _app_db_with(*statements: str, db: bytes = DB_BYTES) -> bytes:
+    """An application database with extra statements applied (foreign keys off)."""
     with TemporaryDirectory() as tmp:
-        db = Path(tmp) / "justup.db"
-        db.write_bytes(DB_BYTES)
-        raw = sqlite3.connect(db)
+        db_file = Path(tmp) / "justup.db"
+        db_file.write_bytes(db)
+        raw = sqlite3.connect(db_file)
         try:
             raw.execute("PRAGMA foreign_keys = OFF")
             for statement in statements:
@@ -1591,7 +1566,7 @@ def _app_db_with(*statements: str) -> bytes:
             raw.commit()
         finally:
             raw.close()
-        return db.read_bytes()
+        return db_file.read_bytes()
 
 
 def _archive(path: Path, db: bytes, *, app_version: str | None = None, extra=()) -> Path:
@@ -1612,8 +1587,8 @@ def _assert_rejected(env, archive: Path, fragment: str, status: int = 400) -> No
     sqlite_db.close_connection(sqlite_db.connect(live))  # still usable: nothing was quiesced
 
 
-class TestReleaseComparison:
-    """Application releases are ordered numerically; anything that cannot be ordered fails closed."""
+class TestApplicationVersionCompatibility:
+    """Only the exact application release may restore its backups."""
 
     @pytest.fixture
     def installed(self, monkeypatch: pytest.MonkeyPatch):
@@ -1633,12 +1608,9 @@ class TestReleaseComparison:
         ("installed_version", "backup_version"),
         [
             ("1.0.2", "1.0.2"),
-            ("1.0.2", "1.0.2.0"),  # trailing zero parts do not matter
-            ("1.0.10", "1.0.9"),  # numeric, not lexicographic
-            ("1.0.2.1", "1.0.2"),
-            ("1.1.0", "1.1.0rc1"),  # a pre-release is older than its final release
-            ("1.1.0rc1", "1.1.0rc1"),  # an installed pre-release restores its own backups
-            ("1.1.0", "1.1.0+build7"),
+            ("1.0.10", "1.0.10"),
+            ("1.1.0rc1", "1.1.0rc1"),
+            ("1.1.0+build7", "1.1.0+build7"),
         ],
     )
     def test_accepted(self, installed, installed_version: str, backup_version: str):
@@ -1649,17 +1621,22 @@ class TestReleaseComparison:
         ("installed_version", "backup_version"),
         [
             ("1.0.9", "1.0.10"),
-            ("1.0.2", "1.0.2.1"),  # a numeric suffix is newer
+            ("1.0.2", "1.0.2.1"),
             ("1.1.0rc1", "1.1.0"),
-            ("1.0.2", "1.0.2.post1"),  # post-releases are newer and not orderable here
+            ("1.0.2", "1.0.2.post1"),
             ("1.0.2", "1.0.2-1"),
-            ("1.1.0rc1", "1.1.0rc2"),  # two different pre-releases cannot be ordered
+            ("1.1.0rc1", "1.1.0rc2"),
             ("1.0.2", "v-unknown"),
+            ("1.0.2", "1.0.2.0"),
+            ("1.0.10", "1.0.9"),
+            ("1.0.2.1", "1.0.2"),
+            ("1.1.0", "1.1.0rc1"),
+            ("1.1.0", "1.1.0+build7"),
         ],
     )
     def test_rejected(self, installed, installed_version: str, backup_version: str):
         installed(installed_version)
-        with pytest.raises(BackupError, match=r"newer application version|cannot be compared safely"):
+        with pytest.raises(BackupError, match="Application version must match"):
             self._check(backup_version)
 
 
@@ -1697,35 +1674,54 @@ class TestHostileBackupContent:
         )
         _assert_rejected(env, _archive(tmp_path / "fk.tar.bz2", dangling), "foreign_key_check")
 
-    def test_leftover_wal_after_the_staging_migration_rejects_the_backup(
-        self, env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("when", ["before", "after", "close-error"])
+    def test_invalid_connection_state_during_staging_validation_rejects_the_backup(
+        self, env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
     ):
-        real_close = sqlite_db.close_connection
+        real_validate = settings_api.validate_staged_database
+        real_connect = backup_mod.sqlite3.connect
 
-        def close_and_leave_wal(conn):
-            path = Path(conn.execute("PRAGMA database_list").fetchone()[2])
-            closed = real_close(conn)
-            Path(f"{path}-wal").write_bytes(b"left behind")
-            return closed
+        class ConnectionWithWal(sqlite3.Connection):
+            def close(self):
+                path = Path(self.execute("PRAGMA database_list").fetchone()[2])
+                super().close()
+                if when == "close-error":
+                    raise sqlite3.OperationalError("injected close failure")
+                Path(f"{path}-wal").write_bytes(b"left behind")
 
-        monkeypatch.setattr(sqlite_db, "close_connection", close_and_leave_wal)
+        def connect_with_wal(*args, **kwargs):
+            return real_connect(*args, **kwargs, factory=ConnectionWithWal)
+
+        def validate_with_wal(extracted):
+            if when == "before":
+                path = extracted / backup_mod.APP_DB_RELPATH
+                Path(f"{path}-wal").write_bytes(b"left behind")
+                return real_validate(extracted)
+            with monkeypatch.context() as patch:
+                patch.setattr(backup_mod.sqlite3, "connect", connect_with_wal)
+                return real_validate(extracted)
+
+        monkeypatch.setattr(settings_api, "validate_staged_database", validate_with_wal)
         _assert_rejected(
             env,
-            _archive(tmp_path / "a.tar.bz2", _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION)),
+            _archive(tmp_path / "a.tar.bz2", DB_BYTES),
             "existing data was not changed",
         )
 
     def test_unexpected_exception_while_opening_the_staged_database_rejects_the_backup(
         self, env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        real_connect = sqlite_db.connect
+        real_validate = settings_api.validate_staged_database
 
-        def broken_connect(path, *args, **kwargs):
-            if ".restore_staging_" in str(path):
-                raise OSError("disk exploded")
-            return real_connect(path, *args, **kwargs)
+        def broken_connect(*_args, **_kwargs):
+            raise OSError("disk exploded")
 
-        monkeypatch.setattr(sqlite_db, "connect", broken_connect)
+        def validate_with_broken_open(extracted):
+            with monkeypatch.context() as patch:
+                patch.setattr(backup_mod.sqlite3, "connect", broken_connect)
+                return real_validate(extracted)
+
+        monkeypatch.setattr(settings_api, "validate_staged_database", validate_with_broken_open)
         _assert_rejected(env, _archive(tmp_path / "a.tar.bz2", DB_BYTES), "existing data was not changed")
 
 
@@ -1739,81 +1735,50 @@ class TestRestoreAfterRestore:
 
 
 class TestFormerCurrentSchemaBackup:
-    """A version-10 backup keeps its data when restamped to the new version-1 baseline."""
+    """Historical layouts are rejected without importing data or invoking initialization."""
 
-    def _restore(self, env, tmp_path: Path):
+    def test_old_schema_with_side_data_is_rejected_before_swap(self, env, tmp_path: Path):
+        marker = env[2] / "tsdb" / "keep.txt"
+        marker.parent.mkdir(exist_ok=True)
+        marker.write_text("live metrics")
         archive = _archive(
             tmp_path / "v10.tar.bz2",
-            _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION, legacy_target=True, legacy_delay=9),
-            extra=(("data/tsdb/1/ping.jsonl", b'{"t": 1, "v": 12.5}\n'),),
+            _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION),
+            extra=(("data/tsdb/replacement.txt", b"old metrics"),),
         )
-        name, payload = _named(archive)
-        response = _post(env, name, payload)
-        assert response.status_code == 200, response.text
-        sqlite_db.end_quiesce()
-        return response
+        _assert_rejected(env, archive, f"schema version {sqlite_db.LEGACY_SCHEMA_VERSION} must match")
+        assert marker.read_text() == "live metrics"
+        assert not (marker.parent / "replacement.txt").exists()
 
-    def test_data_survives_restamp_before_swap(self, env, tmp_path: Path):
-        response = self._restore(env, tmp_path)
-        assert (
-            f"reset from {sqlite_db.LEGACY_SCHEMA_VERSION} to {sqlite_db.SCHEMA_VERSION}" in response.json()["message"]
+    def test_version_1_backup_with_former_global_value_is_rejected(self, env, tmp_path: Path):
+        old = _app_db_with(
+            "INSERT INTO settings VALUES ('metrics_timeout_minutes', '3', '2026-01-01')", db=_db_bytes(1)
         )
-        assert response.json()["migrated"] is True
-        assert response.json()["backup_schema_version"] == sqlite_db.LEGACY_SCHEMA_VERSION
-        assert (env[2] / "tsdb" / "1" / "ping.jsonl").read_bytes() == b'{"t": 1, "v": 12.5}\n'
-        conn = sqlite3.connect(env[2] / "sqlite" / "justup.db")
-        try:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == sqlite_db.SCHEMA_VERSION
-            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-            assert conn.execute("SELECT id, name FROM targets").fetchall() == [(1, "legacy")]
-            # The former global down alert delay moved into the target and its setting is gone.
-            assert conn.execute("SELECT down_alert_delay_minutes FROM targets").fetchall() == [(9,)]
-            assert conn.execute("SELECT 1 FROM settings WHERE key='metrics_timeout_minutes'").fetchone() is None
-            assert conn.execute(
-                "SELECT r.name, r.is_enabled, r.phone, r.email FROM recipients r JOIN users u ON u.id = r.user_id"
-            ).fetchall() == [("old-user", 0, None, None)]
-            assert conn.execute("SELECT value FROM settings WHERE key='migration-marker'").fetchone()[0] == "preserved"
-        finally:
-            conn.close()
+        _assert_rejected(env, _archive(tmp_path / "v1.tar.bz2", old), "schema version 1 must match")
 
-    def test_version_1_backup_is_migrated_and_keeps_its_users(self, env, tmp_path: Path):
-        name, payload = _named(_archive(tmp_path / "v1.tar.bz2", _db_bytes(1, legacy_target=True, legacy_delay=3)))
-        response = _post(env, name, payload)
-        assert response.status_code == 200, response.text
-        sqlite_db.end_quiesce()
-        assert f"migrated from 1 to {sqlite_db.SCHEMA_VERSION}" in response.json()["message"]
-        conn = sqlite3.connect(env[2] / "sqlite" / "justup.db")
-        try:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == sqlite_db.SCHEMA_VERSION
-            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            assert conn.execute("SELECT username FROM users").fetchall() == [("old-user",)]
-            assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_report_jobs_target'").fetchone()
-            assert conn.execute("SELECT COUNT(*) FROM recipients WHERE user_id IS NOT NULL").fetchone()[0] == 1
-            assert conn.execute("SELECT down_alert_delay_minutes FROM targets").fetchall() == [(3,)]
-            assert conn.execute("SELECT 1 FROM settings WHERE key='metrics_timeout_minutes'").fetchone() is None
-        finally:
-            conn.close()
+    def test_version_1_backup_without_former_global_value_is_rejected(self, env, tmp_path: Path):
+        _assert_rejected(env, _archive(tmp_path / "v1.tar.bz2", _db_bytes(1)), "schema version 1 must match")
 
-    def test_backup_without_the_former_global_value_gets_the_default_delay(self, env, tmp_path: Path):
-        name, payload = _named(_archive(tmp_path / "v1.tar.bz2", _db_bytes(1, legacy_target=True)))
-        response = _post(env, name, payload)
-        assert response.status_code == 200, response.text
-        sqlite_db.end_quiesce()
-        conn = sqlite3.connect(env[2] / "sqlite" / "justup.db")
-        try:
-            assert conn.execute("SELECT down_alert_delay_minutes FROM targets").fetchall() == [(5,)]
-        finally:
-            conn.close()
+    def test_next_initialization_after_rejection_keeps_live_data(self, env, tmp_path: Path):
+        _assert_rejected(
+            env,
+            _archive(tmp_path / "v10.tar.bz2", _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION)),
+            f"schema version {sqlite_db.LEGACY_SCHEMA_VERSION} must match",
+        )
+        live = env[2] / "sqlite" / "justup.db"
+        conn = sqlite_db.connect(live)
 
-    def test_second_start_does_not_change_restored_data(self, env, tmp_path: Path):
-        self._restore(env, tmp_path)
-        conn = sqlite_db.connect(env[2] / "sqlite" / "justup.db")
+        def application_dump():
+            # Initialization may refresh SQLite's planner statistics, not application data or schema.
+            return [line for line in conn.iterdump() if not line.startswith(("ANALYZE ", 'INSERT INTO "sqlite_stat'))]
+
         try:
+            before = application_dump()
             sqlite_db.init_schema(conn)
             assert sqlite_db.get_schema_version(conn) == sqlite_db.SCHEMA_VERSION
-            assert conn.execute("SELECT name FROM targets").fetchone()[0] == "legacy"
+            assert [row[0] for row in conn.execute("SELECT username FROM users")] == ["root"]
             assert conn.execute("SELECT COUNT(*) FROM recipients").fetchone()[0] == 1
+            assert application_dump() == before
         finally:
             sqlite_db.close_connection(conn)
 
@@ -1825,7 +1790,7 @@ class TestFormerCurrentSchemaBackup:
             raise backup_mod.RestoreFailedError("restore failed", rolled_back=True)
 
         monkeypatch.setattr(settings_api, "apply_restore", failing_swap)
-        archive = _archive(tmp_path / "v10.tar.bz2", _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION))
+        archive = _archive(tmp_path / "current.tar.bz2", DB_BYTES)
         name, payload = _named(archive)
         response = _post(env, name, payload)
         assert response.status_code == 500

@@ -232,9 +232,9 @@ def test_send_path_honours_the_explicit_compatibility_exception(conn):
     assert (config.port, config.use_tls, config.user, config.password) == (25, False, None, None)
 
 
-def test_undecryptable_password_stops_the_send_instead_of_going_anonymous(conn, monkeypatch):
+def test_undecryptable_password_stops_the_send_instead_of_going_anonymous(conn, tmp_path):
     stored = encrypt_secret(DUMMY)
-    monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode("ascii"))  # key rotated away
+    (tmp_path / "installation" / "crypto" / crypto.KEY_FILENAME).unlink()
     crypto.reset_fernet_cache()
     _configure_smtp(conn, smtp_use_tls=False, smtp_user="alerts", smtp_password=stored)
     with pytest.raises(smtp_transport.SMTPConfigurationError) as exc:

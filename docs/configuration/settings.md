@@ -84,7 +84,7 @@ values are [environment variables](environment.md).
   `auth_disabled` (`true` means Require Authentication is off); an installation that never
   stored it requires authentication, and an existing installation keeps its state.
 
-Credentials such as the SMTP password are stored encrypted with a key derived from
-`SECRET_KEY`. The UI never shows them: a stored secret appears as a fixed mask of dots (the
+Credentials such as the SMTP password are stored encrypted with the
+[installation key](environment.md#encryption-key). The UI never shows them: a stored secret appears as a fixed mask of dots (the
 length does not match the secret). Leave the field untouched to keep it, type to replace it, or
 use **Remove stored password** / **Remove stored key** to delete it.

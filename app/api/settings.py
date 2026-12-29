@@ -57,11 +57,11 @@ from ..utils.backup import (
     compute_backup_hmac,
     extract_backup,
     inspect_backup_archive,
-    migrate_staged_application_database,
     parse_backup_filename,
     serialize_backup_manifest,
     snapshot_pdf_reports,
     snapshot_sqlite_dir,
+    validate_staged_database,
     verify_backup_hmac,
 )
 from ..utils.client_ip import audit_client_ip
@@ -881,7 +881,7 @@ async def restore_backup(
         )
         _log.info("Restoring backup %s to %s", filename, data_dir)
 
-        def _extract_and_swap() -> tuple[list[str], int, int]:
+        def _extract_and_swap() -> tuple[list[str], int]:
             # Reject a second concurrent restore before any extraction begins.
             if not _RESTORE_GUARD.acquire(blocking=False):
                 raise RestoreBusyError("another restore is already in progress")
@@ -891,14 +891,14 @@ async def restore_backup(
                 with tempfile.TemporaryDirectory(prefix=".restore_staging_", dir=data_dir) as tmpdir:
                     # Validates structure and the integrity of every contained database before anything is touched
                     extracted = extract_backup(tmp_upload_path, Path(tmpdir), manifest=manifest)
-                    original_version, migrated_version = migrate_staged_application_database(extracted)
+                    schema_version = validate_staged_database(extracted)
                     restored = _quiesced_swap(extracted, data_dir, conn)
-                    return restored, original_version, migrated_version
+                    return restored, schema_version
             finally:
                 _RESTORE_GUARD.release()
 
         try:
-            restored_dirs, original_schema_version, migrated_schema_version = await asyncio.to_thread(_extract_and_swap)
+            restored_dirs, schema_version = await asyncio.to_thread(_extract_and_swap)
         except RestoreBusyError as exc:
             _log.warning("Restore aborted: %s", exc)
             raise HTTPException(
@@ -919,11 +919,10 @@ async def restore_backup(
                 detail=f"Restore AND rollback failed! Manual intervention required. Backup at: {exc.rollback_dir}",
             ) from exc
         _log.info(
-            "Restored %d directories: %s (schema %d -> %d)",
+            "Restored %d directories: %s (schema %d)",
             len(restored_dirs),
             ", ".join(restored_dirs),
-            original_schema_version,
-            migrated_schema_version,
+            schema_version,
         )
     finally:
         await file.close()
@@ -944,24 +943,11 @@ async def restore_backup(
 
     background_tasks.add_task(restart_app)
 
-    message = "Backup compatible. Restore successful. Application is restarting..."
-    schema_changed = original_schema_version != migrated_schema_version
-    if original_schema_version > migrated_schema_version:
-        message = (
-            f"Backup compatible; database schema reset from {original_schema_version} to "
-            f"{migrated_schema_version}. Restore successful. Application is restarting..."
-        )
-    elif schema_changed:
-        message = (
-            f"Backup compatible; database schema migrated from {original_schema_version} to "
-            f"{migrated_schema_version}. Restore successful. Application is restarting..."
-        )
     return {
         "ok": True,
-        "message": message,
-        "migrated": schema_changed,
-        "backup_schema_version": original_schema_version,
-        "current_schema_version": migrated_schema_version,
+        "message": "Backup compatible. Restore successful. Application is restarting...",
+        "backup_schema_version": schema_version,
+        "current_schema_version": schema_version,
     }
 
 

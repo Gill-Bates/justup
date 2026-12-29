@@ -14,6 +14,7 @@ without a general `/api` prefix; exceptions are `/api/meta` and
 | `GET` | `/api/meta` | app name and version |
 | `GET` | `/ui/events` | Server-Sent Events stream with UI change hints (cookie or bearer; 401 when not signed in) |
 | `GET` | `/ui/events/session` | cheap session probe for the stream client (401 = sign in again) |
+| `GET` | `/login/challenge` | issue signed login `form_proof`; see [Request a token](authentication.md#request-a-token) |
 | `POST` | `/login` | check username/password, issue bearer token |
 | `POST` | `/logout` | revoke session token |
 | `GET` | `/me` | read the signed-in user |
