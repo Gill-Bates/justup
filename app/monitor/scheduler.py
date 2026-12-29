@@ -1269,6 +1269,7 @@ class MonitorScheduler:
 
         # The lock outlives a slow check: it is renewed while the check runs and verified before results are written.
         lock_lost = asyncio.Event()
+        storage_generation = tsdb_db.storage_generation()
         heartbeat = asyncio.create_task(self._keep_target_lock(target_id, ttl_seconds, generation, lock_lost))
         try:
 
@@ -1638,6 +1639,7 @@ class MonitorScheduler:
                     cycle_at,
                     points,
                     lock_lost,
+                    storage_generation,
                 )
                 if not written:
                     if not lock_lost.is_set():
@@ -2140,6 +2142,7 @@ class MonitorScheduler:
         at: datetime,
         points: list[tuple[str, int | float]],
         lock_lost: asyncio.Event,
+        storage_generation: int | None = None,
     ) -> bool:
         """Persist one cycle's points together; discard the cycle if its lock was lost."""
         with maintenance.work_section(generation):
@@ -2152,6 +2155,7 @@ class MonitorScheduler:
                 retention_days=retention_days,
                 at=at,
                 lock_lost=lock_lost.is_set,
+                expected_generation=storage_generation,
             )
 
     def _renew_lock_sync(self, generation: int | None, target_id: int, ttl_seconds: int) -> bool:

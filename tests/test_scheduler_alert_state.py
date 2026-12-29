@@ -987,7 +987,8 @@ def test_slow_tsdb_writes_run_off_the_event_loop_and_share_one_cycle_stamp(db_pa
     written: list[tuple[str, object]] = []
     write_threads: list[int] = []
 
-    def slow_append(_dir, *, target_id, points, retention_days, at, lock_lost):  # noqa: ARG001
+    def slow_append(_dir, *, target_id, points, retention_days, at, lock_lost, expected_generation):  # noqa: ARG001
+        assert expected_generation == scheduler.tsdb_db.storage_generation()
         write_threads.append(threading.get_ident())
         written.extend((metric, at) for metric, _value in points)
         return not lock_lost()
@@ -1054,6 +1055,19 @@ def test_metric_points_of_a_lost_lock_are_discarded_before_any_write(db_path, tm
         written = sched._write_metric_points(None, 1, 30, utcnow(), [("ping_up", 1), ("ping_ms", 2.0)], lost)
     assert written is False
     append.assert_not_called()
+
+
+def test_deleted_store_rejects_stale_scheduler_write_and_accepts_new_cycle(db_path, tmp_path):
+    sched = _sched(db_path, tmp_path)
+    root = sched._tsdb_dir
+    generation = scheduler.tsdb_db.storage_generation()
+    assert scheduler.tsdb_db.append_point(root, target_id=1, metric="ping_up", value=1, retention_days=30)
+    assert scheduler.tsdb_db.delete_target(root, 1)
+    assert not sched._write_metric_points(None, 1, 30, utcnow(), [("ping_up", 1)], asyncio.Event(), generation)
+    assert not (root / "target-1.db").exists()
+    current = scheduler.tsdb_db.storage_generation()
+    assert sched._write_metric_points(None, 1, 30, utcnow(), [("ping_up", 1)], asyncio.Event(), current)
+    assert [p.value for p in scheduler.tsdb_db.query(root, target_id=1, metric="ping_up")] == [1]
 
 
 # ── D5: the outbox is the only alert delivery path ─────────────────────────────

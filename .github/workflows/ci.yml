@@ -147,9 +147,9 @@ jobs:
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
-          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"
+          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"
           pip install --only-binary=:all: \
-            "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
+            "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
           pip install "$WHEELS_DIR"/gillbates_*.whl
@@ -181,7 +181,7 @@ jobs:
               --python-version 3.14 --implementation cp --abi cp314 --abi abi3 --abi none \
               --platform "manylinux_2_28_${arch}" --platform "manylinux_2_17_${arch}" \
               --platform "manylinux2014_${arch}" --platform any \
-              "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
+              "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
             echo "${arch}: $(find "$RUNNER_TEMP/wheels-${arch}" -name '*.whl' | wc -l) wheels"
           done
 
@@ -384,9 +384,9 @@ jobs:
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
-          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"
+          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"
           pip install --only-binary=:all: \
-            "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
+            "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
           pip install "$WHEELS_DIR"/gillbates_*.whl
@@ -612,9 +612,9 @@ jobs:
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
           grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
           grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
-          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"
+          python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"
           pip install --only-binary=:all: \
-            "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
+            "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
           # The shared packages come from the wheels job (no git, no token): one wheel per pin.
           test "$(find "$WHEELS_DIR" -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/requirements-shared.txt")"
           pip install "$WHEELS_DIR"/gillbates_*.whl

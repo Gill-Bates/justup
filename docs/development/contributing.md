@@ -56,7 +56,7 @@ Every data table follows one contract in `ui.css` ("Responsive data tables"); a 
 - Direct runtime dependencies are in `pyproject.toml`. Private package builds use the
   source commits recorded in `uv.lock`; `tools/pyproject-deps.py --locked` exports them.
   The `ci` extra contains the CI toolkit and is built separately from runtime wheels.
-  SSLyze is pinned to the official `7.0.1` wheel, whose metadata and SHA-256 are checked
+  SSLyze is pinned to the official `7.1.0` wheel, whose metadata and SHA-256 are checked
   before installation. Public runtime dependencies still resolve at install time.
 - Release: set the version, update `CHANGELOG.md`, push the tag `vX.Y.Z`.
 - Version format: three numeric parts `X.Y.Z`, optionally with a prerelease suffix

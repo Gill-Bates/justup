@@ -25,14 +25,14 @@ from pathlib import Path
 from pipeline_common import log, print_header
 
 AUTHOR = "Gill-Bates"
-HELP_URL = "https://pypi.org/project/sslyze/7.0.1/"
-VERSION = "7.0.1"
+HELP_URL = "https://pypi.org/project/sslyze/7.1.0/"
+VERSION = "7.1.0"
 FILENAME = f"sslyze-{VERSION}-py3-none-any.whl"
-# Published by https://pypi.org/pypi/sslyze/7.0.1/json; this is not the vendored rebuild.
-SHA256 = "f1834d4d042c87746adaa350884c1fc4ce76ff1541c9c19f0b475ebef80ed0e4"
+# Published by https://pypi.org/pypi/sslyze/7.1.0/json; this is not the vendored rebuild.
+SHA256 = "9cc41a5fbd7a215a3b5432b9f676c784d767ea028c7706b55636514dcd6091de"
 WHEEL_URL = (
-    "https://files.pythonhosted.org/packages/2a/9e/"
-    "27a182094d9aa2f4aeb1fdbc77f3c23cc1fc3c38db7a72488ca382c3a3a4/" + FILENAME
+    "https://files.pythonhosted.org/packages/57/e9/"
+    "07733888dca017bfd242371953799c1c3266a7826ef973fb6cac2fde34a3/" + FILENAME
 )
 
 

@@ -16,6 +16,8 @@ from pathlib import Path
 
 from gillbates_tsdb_sqlite import TS_MAX, Reducer, open_store
 
+from ..db.tsdb import file_user
+
 
 def compute_storage_stats(db_path: Path, tsdb_dir: Path) -> dict[str, int]:
     """Return file sizes and retained raw-point counts through the package API.
@@ -38,7 +40,7 @@ def compute_storage_stats(db_path: Path, tsdb_dir: Path) -> dict[str, int]:
         if re.fullmatch(r"target-[1-9][0-9]*\.db", path.name) is not None:
             if not stat.S_ISREG(path.lstat().st_mode):
                 continue
-            with open_store(path, read_only=True, create=False) as store:
+            with file_user(tsdb_dir), open_store(path, read_only=True, create=False) as store:
                 for series in store.list_series():
                     total_points += sum(
                         bucket.count

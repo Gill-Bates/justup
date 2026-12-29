@@ -32,7 +32,7 @@ from app.db import sqlite as sqlite_db
 from app.utils import crypto, report_metrics
 from app.utils.deps import get_conn
 from app.utils.rate_limit import RateLimitExceededError, rate_limit_exceeded_handler, reset_all
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 
 
 @pytest.fixture(autouse=True)
@@ -197,7 +197,9 @@ def test_pdf_request_cancellation_marks_only_unsubmitted_job(conn, monkeypatch, 
     reports = importlib.import_module("app.api.reports")
     tid = _target(conn, "cancel")
     user = _mk_user(conn, "u", admin=False)
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(db_path=tmp_path / "x.db", tsdb_dir=tmp_path)))
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(db_path=tmp_path / "x.db", tsdb_dir=tmp_path)), headers={}
+    )
 
     async def _submit(_req):
         if handed_over:
@@ -683,7 +685,7 @@ def test_login_cookie_max_age_is_full_configured_session_lifetime(conn, days):
     sqlite_db.set_setting(conn, "session_max_days", str(days))
     reset_all()
     client = _client(conn, users.router, user={})
-    resp = client.post("/login", json={"username": "alice", "password": "Correct-horse-1"})
+    resp = client.post("/login", json=_support.login_payload("alice", "Correct-horse-1"))
     assert resp.status_code == 200, resp.text
     assert f"Max-Age={days * 86400}" in resp.headers["set-cookie"]
 
@@ -1936,8 +1938,8 @@ def test_uptime_fragment_caches_for_target_without_status_row(conn, monkeypatch)
     _seed_http_up(tsdb_dir, tid, [1, 1, 1, 0], datetime.now(UTC) - timedelta(hours=1))
     assert sqlite_db.get_target_status(conn, tid) is None
     scans = []
-    real = frontend.tsdb_db.count_binary_points
-    monkeypatch.setattr(frontend.tsdb_db, "count_binary_points", lambda *a, **k: scans.append(1) or real(*a, **k))
+    real = frontend.tsdb_db.count_availability
+    monkeypatch.setattr(frontend.tsdb_db, "count_availability", lambda *a, **k: scans.append(1) or real(*a, **k))
     monkeypatch.setattr(frontend, "resolve_user_or_htmx_redirect", lambda *_a, **_k: {"id": 1})
     client = _client(conn, frontend.router, user=_mk_user(conn, "up", admin=False))
     first = client.get(f"/ui/fragments/uptime/{tid}")

@@ -42,7 +42,7 @@ RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
  && grep ' @ git+' /tmp/requirements-all.txt > /tmp/requirements-shared.txt \
  && python - <<'PY' \
  && pip install --no-cache-dir --root-user-action=ignore --only-binary=:all: \
-        /tmp/libs-wheels/sslyze-7.0.1-py3-none-any.whl -r /tmp/requirements-runtime.txt \
+         /tmp/libs-wheels/sslyze-7.1.0-py3-none-any.whl -r /tmp/requirements-runtime.txt \
  && test "$(find /tmp/libs-wheels -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < /tmp/requirements-shared.txt)" \
  && pip install --no-cache-dir --root-user-action=ignore \
          --no-deps --no-compile /tmp/libs-wheels/gillbates_*.whl \
@@ -51,18 +51,18 @@ RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
 import hashlib, pathlib, tomllib, zipfile
 from email.parser import BytesParser
 
-wheel = pathlib.Path('/tmp/libs-wheels/sslyze-7.0.1-py3-none-any.whl')
+wheel = pathlib.Path('/tmp/libs-wheels/sslyze-7.1.0-py3-none-any.whl')
 dependencies = tomllib.loads(pathlib.Path('/build/pyproject.toml').read_text())['project']['dependencies']
-if [dep for dep in dependencies if dep.lower().startswith('sslyze')] != ['sslyze==7.0.1']:
-    raise SystemExit('SSLyze manifest pin must be sslyze==7.0.1')
+if [dep for dep in dependencies if dep.lower().startswith('sslyze')] != ['sslyze==7.1.0']:
+    raise SystemExit('SSLyze manifest pin must be sslyze==7.1.0')
 if wheel.is_symlink() or not wheel.is_file():
     raise SystemExit('Missing official SSLyze wheel in the CI artifact')
 with wheel.open('rb') as stream:
-    if hashlib.file_digest(stream, 'sha256').hexdigest() != 'f1834d4d042c87746adaa350884c1fc4ce76ff1541c9c19f0b475ebef80ed0e4':
+    if hashlib.file_digest(stream, 'sha256').hexdigest() != '9cc41a5fbd7a215a3b5432b9f676c784d767ea028c7706b55636514dcd6091de':
         raise SystemExit('SSLyze wheel SHA-256 mismatch')
 with zipfile.ZipFile(wheel) as archive:
-    metadata = BytesParser().parsebytes(archive.read('sslyze-7.0.1.dist-info/METADATA'))
-    if metadata.get_all('Name') != ['sslyze'] or metadata.get_all('Version') != ['7.0.1']:
+    metadata = BytesParser().parsebytes(archive.read('sslyze-7.1.0.dist-info/METADATA'))
+    if metadata.get_all('Name') != ['sslyze'] or metadata.get_all('Version') != ['7.1.0']:
         raise SystemExit('SSLyze wheel metadata mismatch')
     crypto = [dep for dep in metadata.get_all('Requires-Dist', []) if dep.startswith('cryptography')]
     if crypto != ['cryptography<52,>=43']:

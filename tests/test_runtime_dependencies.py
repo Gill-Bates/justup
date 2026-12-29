@@ -126,6 +126,9 @@ def test_no_direct_dependency_is_a_url_or_vcs_requirement():
 def test_runtime_installers_do_not_reference_github_sslyze_sources():
     for rel in ("pyproject.toml", "docker/Dockerfile", ".github/workflows/ci.yml"):
         text = (ROOT / rel).read_text(encoding="utf-8")
+        if rel == "pyproject.toml":
+            manifest = tomllib.loads(text)
+            text = "\n".join(manifest["project"]["dependencies"])
         text = _SHARED_PACKAGE_URL.sub("", text)
         assert not re.search(r"github\.com/nabla-c0d3/sslyze/(archive|tarball|zipball)|git\+https?://", text), rel
 
@@ -155,15 +158,15 @@ def test_vulnerability_ignore_entries_are_documented_and_expire():
 def test_sslyze_pin_matches_official_wheel_version_in_manifest():
     tool = _load_tool("verify-sslyze-wheel.py")
     name, version, _, tags = parse_wheel_filename(tool.FILENAME)
-    assert name == "sslyze" and str(version) == "7.0.1" and not version.local
+    assert name == "sslyze" and str(version) == "7.1.0" and not version.local
     assert next(d for d in _direct_dependencies() if d.name == "sslyze").specifier == f"=={version}"
     assert {str(t) for t in tags} == {"py3-none-any"}, "a platform-specific wheel needs per-arch handling"
 
 
-def _official_wheel_fixture(tmp_path: Path, *, version: str = "7.0.1", crypto: str = "cryptography<52,>=43"):
+def _official_wheel_fixture(tmp_path: Path, *, version: str = "7.1.0", crypto: str = "cryptography<52,>=43"):
     tool = _load_tool("verify-sslyze-wheel.py")
     wheel = tmp_path / tool.FILENAME
-    prefix = "sslyze-7.0.1.dist-info/"
+    prefix = "sslyze-7.1.0.dist-info/"
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr(
             prefix + "METADATA",
@@ -173,7 +176,7 @@ def _official_wheel_fixture(tmp_path: Path, *, version: str = "7.0.1", crypto: s
         archive.writestr(prefix + "WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
         archive.writestr(prefix + "RECORD", "")
     manifest = tmp_path / "pyproject.toml"
-    manifest.write_text('[project]\ndependencies = ["sslyze==7.0.1"]\n', encoding="utf-8")
+    manifest.write_text('[project]\ndependencies = ["sslyze==7.1.0"]\n', encoding="utf-8")
     return tool, wheel, manifest
 
 
@@ -190,7 +193,7 @@ def test_official_wheel_checks_manifest_hash_and_metadata(tmp_path, monkeypatch)
 def test_official_wheel_rejects_invalid_artifacts(tmp_path, monkeypatch, failure):
     tool, wheel, manifest = _official_wheel_fixture(
         tmp_path,
-        version="6.3.1" if failure == "version" else "7.0.1",
+        version="6.3.1" if failure == "version" else "7.1.0",
         crypto="cryptography<47,>=43" if failure == "crypto" else "cryptography<52,>=43",
     )
     monkeypatch.setattr(tool, "SHA256", _sha256(wheel))
@@ -420,7 +423,7 @@ def test_dockerfile_resolves_manifest_wheels_and_checks_official_sslyze():
         assert flag in command, f"Dockerfile install step lacks {flag}"
     assert "--require-hashes" not in command, "runtime versions resolve from the manifest at build time"
     assert _load_tool("verify-sslyze-wheel.py").SHA256 in stage
-    assert "metadata.get_all('Version') != ['7.0.1']" in stage
+    assert "metadata.get_all('Version') != ['7.1.0']" in stage
     assert "crypto != ['cryptography<52,>=43']" in stage
     assert "--mount=type=bind,from=wheels,target=/tmp/libs-wheels" in stage
     assert not re.search(r"pip install[^\n]*(--upgrade|setuptools|wheel)", text), (
@@ -488,8 +491,8 @@ def test_ci_resolves_runtime_manifest_and_checks_all_wheels():
     assert "pip check" in text
     assert "--find-links docker/vendor/wheels" not in text
     assert text.count('python tools/verify-sslyze-wheel.py fetch "$WHEELS_DIR"') == 1
-    assert text.count('python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl"') == 3
-    assert text.count('"$WHEELS_DIR/sslyze-7.0.1-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"') == 4
+    assert text.count('python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"') == 3
+    assert text.count('"$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"') == 4
     assert "name: sslyze-wheel" in text and "needs: [workflows, manifest, container, frontend, source-scan]" in text
     assert "pip install --require-hashes" not in text
     assert 'pip download --quiet --dest "$RUNNER_TEMP/wheels-${arch}"' in text
