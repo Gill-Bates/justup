@@ -1,6 +1,6 @@
 # AGENTS.md
 
-**License:** justUp! is MPL-2.0 (`LICENSE`). The current `gillbates-*` v0.10.0 releases declare MIT. Review the license metadata when moving to compiled releases.
+**License:** justUp! is MPL-2.0 (`LICENSE`). The Docker image also ships compiled proprietary `gillbates-*` modules; keep the notice in `README.md` aligned with the package license metadata.
 
 Central rules for AI agents working in this repository. Subdirectory instructions (for example `.github/AGENTS.md`, `.github/workflows/AGENTS.md`) stay valid and add to these.
 
@@ -29,12 +29,14 @@ from hash-checked wheels in tests and the image.
 
 **Current implementation**
 
-`ci.yml` exports `wheels-<arch>` for the test jobs and `docker-build.yml`. The current
-`geoip`, `logging`, and `public-ip` v0.10.0 pins build pure-Python wheels. The builder checks
-the wheel count and the release checks general image purity. Alignment requires compiled releases,
-wheel and installed-tree contents and strip checks, and exact artifact hashes. The release also
-resolves the platform digest by tag after the push and uses a moving Trivy version and filtered
-reports. See `.github/workflows/AGENTS.md` for the job wiring.
+`ci.yml` exports `wheels-<arch>` for the test jobs and `docker-build.yml` via `workflow_call`
+(invoked on `v*` tags by `docker-build.yml`) or `workflow_dispatch` (`run-full=true`). The ten runtime `gillbates-*` pins and the optional `ci`
+extra (`gillbates-ci-toolkit`) resolve to locked commits in `uv.lock` and build as compiled wheels.
+The builder checks the wheel
+count and the release checks general image purity; exact artifact SHA-256 hashes, producer
+wheel/installed-tree strip checks, digest-based platform index creation, and a pinned Trivy CLI with
+retained unfiltered reports remain open alignment items. See `.github/workflows/AGENTS.md` for the
+job wiring.
 
 ## Heavy local test runs
 

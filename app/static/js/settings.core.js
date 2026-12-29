@@ -48,7 +48,6 @@ export const DOM = {
     settingsForm: () => _cache.settingsForm ??= document.getElementById('settings-form'),
     
     // General settings
-    showUtcTimes: () => _cache.showUtcTimes ??= document.getElementById('show_utc_times'),
     useUtcDashboard: () => _cache.useUtcDashboard ??= document.getElementById('use_utc_dashboard'),
     useUtcEmail: () => _cache.useUtcEmail ??= document.getElementById('use_utc_email'),
     useUtcSignal: () => _cache.useUtcSignal ??= document.getElementById('use_utc_signal'),

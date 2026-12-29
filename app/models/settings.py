@@ -38,7 +38,6 @@ class Settings(BaseModel):
     """Full settings payload returned by the settings API."""
 
     signal_enabled: bool = Field(default=False, description="Global on/off switch for Signal alerting")
-    show_utc_times: bool = False
     use_utc_dashboard: bool = False
     use_utc_email: bool = False
     use_utc_signal: bool = False
@@ -103,7 +102,6 @@ class SettingsUpdate(BaseModel):
         pattern=E164_PATTERN,
         description="Signal sender phone number (E.164 format)",
     )
-    show_utc_times: bool | None = None
     use_utc_dashboard: bool | None = None
     use_utc_email: bool | None = None
     use_utc_signal: bool | None = None

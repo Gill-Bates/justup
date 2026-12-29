@@ -668,12 +668,10 @@ export async function loadSettings() {
         if (typeof data.smtp_enabled === 'boolean') updateSmtpUiFromDom();
 
         // General
-        setChecked(DOM.showUtcTimes(), data.show_utc_times === true);
         setChecked(DOM.useUtcDashboard(), data.use_utc_dashboard === true);
         setChecked(DOM.useUtcEmail(), data.use_utc_email === true);
         setChecked(DOM.useUtcSignal(), data.use_utc_signal === true);
         setChecked(DOM.useUtcPdf(), data.use_utc_pdf === true);
-        syncUtcControls();
         setChecked(DOM.geoipAutoUpdate(), Boolean(data.geoip_auto_update ?? true));
         setChecked(DOM.pdfExportEnabled(), data.pdf_export_enabled !== false);
         setValue(DOM.pdfPageSize(), data.pdf_page_size || 'a4');
@@ -768,9 +766,6 @@ async function sendSetting(key, value) {
             if (key === 'smtp_enabled' || key === 'smtp_host' || key === 'smtp_from') {
                 updateSmtpUiFromDom();
             }
-            if (key === 'show_utc_times') {
-                syncUtcControls();
-            }
             return true;
         } else {
             const error = new Error('Failed to save setting');
@@ -824,13 +819,6 @@ async function applyDetectedPublicHostname() {
         notify('warning', 'Notification links use https://' + detected + ' without a port. This page is opened via '
             + window.location.origin + ', so check that the link works.');
     }
-}
-
-function syncUtcControls() {
-    const enabled = Boolean(DOM.showUtcTimes()?.checked);
-    [DOM.useUtcDashboard(), DOM.useUtcEmail(), DOM.useUtcSignal(), DOM.useUtcPdf()].forEach((el) => {
-        if (el) el.disabled = !enabled;
-    });
 }
 
 function formatDurationSeconds(value) {

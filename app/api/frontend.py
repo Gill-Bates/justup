@@ -705,7 +705,6 @@ def fragment_settings_general(request: Request, conn=Depends(get_conn)):
         return user
 
     general_data = {
-        "show_utc_times": bool(sqlite_db.get_setting(conn, SettingKeys.SHOW_UTC_TIMES, False)),
         "use_utc_dashboard": bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_DASHBOARD, False)),
         "use_utc_email": bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_EMAIL, False)),
         "use_utc_signal": bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_SIGNAL, False)),

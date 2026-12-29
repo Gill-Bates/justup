@@ -623,8 +623,7 @@ RUN printf '%s\n' "${VCS_REF:-dev}" > /src/BUILD_INFO
 # Normalise to world-readable, owner-writable-only.
 RUN chmod -R u=rwX,go=rX /src/app
 
-# Country flags load at runtime from a public CDN (flag-icons on jsDelivr),
-# so no flag SVGs are baked into the image; see fragments/traceroute_map.html.
+# Country flags are served locally from the compiled gillbates-country-flags package at /flags.
 
 # Copy app metadata files (for auditability / license compliance, not used at runtime)
 COPY LICENSE CHANGELOG.md /app/

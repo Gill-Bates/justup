@@ -22,19 +22,17 @@ saving, tests, backups and deletion have their own buttons.
 
 ### Display
 
-**Show UTC times** is the master switch (off by default) that enables UTC timestamp overrides for
-individual outputs. While it is off, the four subordinate switches are disabled and cannot be
-changed:
+Each **UTC timestamps** switch toggles UTC output independently (all off by default):
 
 | Switch | Output | Default |
 | --- | --- | --- |
-| **Show dashboard times in UTC** | Dashboard and target detail views | Off |
-| **E-Mails: Show Timestamps in UTC** | Outgoing alert emails | Off |
-| **Signal: Show Timestamps in UTC** | Outgoing Signal alerts | Off |
-| **PDF: Show Timestamps in UTC** | Generated PDF reports | Off |
+| **Dashboard** | Dashboard and target detail views | Off |
+| **Email** | Outgoing alert emails | Off |
+| **Signal** | Outgoing Signal alerts | Off |
+| **PDF** | Generated PDF reports | Off |
 
-Stored timestamps remain unchanged. When **Show UTC times** is off, outputs use the browser or
-server local time zone.
+Stored timestamps remain unchanged. When a switch is off, that output uses the browser or server
+local time zone.
 
 ### Instance
 

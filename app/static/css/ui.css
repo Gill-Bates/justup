@@ -527,6 +527,27 @@ textarea.smtp-editor-frame {
 	}
 }
 
+.settings-subgroup {
+	min-width: 0;
+	padding: 0;
+	margin: 0;
+	border: 0;
+}
+
+.settings-subgroup__legend {
+	float: none;
+	width: auto;
+	padding: 0;
+	margin-bottom: 0.5rem;
+	font-size: 1rem;
+	line-height: inherit;
+	color: inherit;
+}
+
+.settings-subgroup__grid {
+	gap: 0.5rem 1.5rem;
+}
+
 /* Touch devices: larger switch rows and buttons inside settings cards. */
 @media (pointer: coarse) {
 	.settings-card .form-switch {

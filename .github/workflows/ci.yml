@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 #
 # CI runs lightweight checks on branches/PRs and builds native wheels, full pytest and browser
-# matrices only for v* tags, docker-build.yml (workflow_call) or workflow_dispatch (run-full).
-# Actions caching stays disabled because this workflow also runs for release tags; docs-build.yml
+# matrices only for docker-build.yml (workflow_call) or workflow_dispatch (run-full).
+# Actions caching stays disabled because this workflow runs inside release tags; docs-build.yml
 # owns site deployment.
 #
 
@@ -15,8 +15,6 @@ on:
   push:
     branches:
       - "**"
-    tags:
-      - "v*"
   pull_request:
     branches:
       - main
@@ -82,8 +80,8 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          printf '%s\n' '::warning::Development run validates static checks, linting and dependency-free tests only. Native gillbates wheels, full pytest and browser matrices run on v* tags, workflow_call or workflow_dispatch (run-full=true).'
-          printf '%s\n' 'Development coverage gap: native gillbates-* wheels, the full pytest suite and Chromium/WebKit browser matrices did NOT run on this branch push. Run them via a v* tag, docker-build.yml (workflow_call) or manual workflow_dispatch with run-full=true.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' '::warning::Development run validates static checks, linting and dependency-free tests only. Native gillbates wheels, full pytest and browser matrices run via docker-build.yml (workflow_call) or workflow_dispatch (run-full=true).'
+          printf '%s\n' 'Development coverage gap: native gillbates-* wheels, the full pytest suite and Chromium/WebKit browser matrices did NOT run on this branch push. Run them via a release tag (docker-build.yml workflow_call) or manual workflow_dispatch with run-full=true.' >> "$GITHUB_STEP_SUMMARY"
 
   # The gillbates-* wheels are built here once per run and architecture, in the base image family
   # of the runtime image. The test jobs install them and docker-build.yml builds its images from

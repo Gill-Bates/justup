@@ -106,7 +106,6 @@ def _load(conn) -> Settings:
     return Settings(
         signal_enabled=bool(sqlite_db.get_setting(conn, SettingKeys.SIGNAL_CHANNEL_ENABLED, False)),
         geoip_auto_update=bool(sqlite_db.get_setting(conn, SettingKeys.GEOIP_AUTO_UPDATE, DEFAULT_GEOIP_AUTO_UPDATE)),
-        show_utc_times=bool(sqlite_db.get_setting(conn, SettingKeys.SHOW_UTC_TIMES, False)),
         use_utc_dashboard=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_DASHBOARD, False)),
         use_utc_email=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_EMAIL, False)),
         use_utc_signal=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_SIGNAL, False)),
@@ -174,7 +173,6 @@ def update_settings(payload: SettingsUpdate, conn=Depends(get_conn), _admin=Depe
                 SettingKeys.PDF_PAGE_SIZE,
                 SettingKeys.PDF_EXPORT_ENABLED,
                 SettingKeys.SIGNAL_CHANNEL_ENABLED,
-                SettingKeys.SHOW_UTC_TIMES,
                 SettingKeys.USE_UTC_DASHBOARD,
                 SettingKeys.USE_UTC_EMAIL,
                 SettingKeys.USE_UTC_SIGNAL,

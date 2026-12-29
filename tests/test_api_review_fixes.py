@@ -1673,8 +1673,13 @@ def test_queue_event_links_keep_admin_authorization(conn, tmp_path, admin):
     database = Path(conn.execute("PRAGMA database_list").fetchone()[2])
     tid = _target(conn, "Queue event")
     sqlite_db.create_alert(
-        conn, alert_id="queue-event", target_id=tid, target_name="Queue event", failed_service="PING",
-        started_at=datetime.now(UTC), recipients_notified=[],
+        conn,
+        alert_id="queue-event",
+        target_id=tid,
+        target_name="Queue event",
+        failed_service="PING",
+        started_at=datetime.now(UTC),
+        recipients_notified=[],
     )
     rid = sqlite_db.create_recipient(conn, name="Synthetic receiver", email="queue@example.invalid")
     spooler = NotificationSpooler(lambda: sqlite_db.connect(database))

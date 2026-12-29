@@ -114,8 +114,16 @@ _SHARED_PACKAGE_URL = re.compile(
 )
 
 
+def _optional_dependencies() -> dict[str, list[Requirement]]:
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return {
+        extra: [Requirement(d) for d in deps]
+        for extra, deps in data["project"].get("optional-dependencies", {}).items()
+    }
+
+
 def test_no_direct_dependency_is_a_url_or_vcs_requirement():
-    for dep in _direct_dependencies():
+    for dep in [*_direct_dependencies(), *(d for deps in _optional_dependencies().values() for d in deps)]:
         if dep.url is None:
             continue
         match = _SHARED_PACKAGE_URL.fullmatch(dep.url)

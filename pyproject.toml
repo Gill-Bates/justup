@@ -11,7 +11,7 @@ license = "MPL-2.0"
 license-files = ["LICENSE"]
 # Private packages ship as compiled wheels; uv.lock records the source commits behind their release tags.
 dependencies = [
-    "gillbates-auth-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-auth-toolkit-v0.3.4#subdirectory=packages/auth-toolkit",
+    "gillbates-auth-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-auth-toolkit-v0.3.5#subdirectory=packages/auth-toolkit",
     "gillbates-country-flags @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-country-flags-v0.6.3#subdirectory=packages/country-flags",
     "gillbates-github-release-checker @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-github-release-checker-v0.3.5#subdirectory=packages/github-release-checker",
     "gillbates-geoip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-geoip-v0.17.0#subdirectory=packages/geoip",
@@ -19,7 +19,7 @@ dependencies = [
     "gillbates-public-ip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-public-ip-v0.14.2#subdirectory=packages/public-ip",
     "gillbates-shutdown-handler @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-shutdown-handler-v0.15.3#subdirectory=packages/shutdown-handler",
     "gillbates-sqlite-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-sqlite-toolkit-v0.6.5#subdirectory=packages/sqlite-toolkit",
-    "gillbates-tsdb-sqlite @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-tsdb-sqlite-v0.2.7#subdirectory=packages/tsdb-sqlite",
+    "gillbates-tsdb-sqlite @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-tsdb-sqlite-v0.2.8#subdirectory=packages/tsdb-sqlite",
     "gillbates-watchdog @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-watchdog-v0.2.1#subdirectory=packages/watchdog",
     "cryptography==51.0.1",
     "defusedxml==0.7.1",
@@ -42,7 +42,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ci = [
-    "gillbates-ci-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@d09670e4070074b091b5705cd261a06a12eae980#subdirectory=packages/ci-toolkit",
+    "gillbates-ci-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-ci-toolkit-v0.1.1#subdirectory=packages/ci-toolkit",
 ]
 # Development toolchain. Pinned on purpose: none of it ships in an image, so
 # "latest is greatest" does not apply here - a ruff release that changes its
@@ -206,9 +206,3 @@ extend-immutable-calls = [
 quote-style = "double"
 indent-style = "space"
 line-ending = "lf"
-
-[tool.uv]
-# auth-toolkit 0.3.4 and tsdb-sqlite 0.2.7 still pin sqlite-toolkit v0.6.4; keep one resolved version.
-override-dependencies = [
-    "gillbates-sqlite-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-sqlite-toolkit-v0.6.5#subdirectory=packages/sqlite-toolkit",
-]

@@ -88,6 +88,4 @@ For Compose, reverse proxies, configuration, backups, and operations, see the
 
 Licensed under the [Mozilla Public License 2.0](LICENSE). The Docker image also contains proprietary
 `gillbates-*` libraries as compiled modules: personal, non-commercial use as part of the image is allowed,
-any commercial use needs prior written permission from the copyright holder. The Docker image also contains proprietary
-`gillbates-*` libraries as compiled modules: personal, non-commercial use as part of the image is allowed,
 any commercial use needs prior written permission from the copyright holder.
