@@ -13,8 +13,9 @@ import sqlite3
 from contextlib import nullcontext
 from typing import Any
 
+from ...services import event_bus
 from ...utils.time import utcnow
-from .connection import transaction
+from .connection import run_after_commit, transaction
 
 # Marker for in-flight rows whose recipient was deleted; 0 is reserved for system/test senders.
 DELETED_RECIPIENT_ID = -1
@@ -152,6 +153,8 @@ def cancel_pending_notifications(conn: sqlite3.Connection, recipient_id: int) ->
         "UPDATE notification_queue SET recipient_id = ? WHERE recipient_id = ? AND status = 'processing'",
         (DELETED_RECIPIENT_ID, recipient_id),
     )
+    if cancelled > 0:
+        run_after_commit(conn, event_bus.notify_queue_changed)
     return cancelled
 
 

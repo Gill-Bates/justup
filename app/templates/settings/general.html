@@ -7,9 +7,31 @@
 				</div>
 				<div class="card-body settings-compact">
 					<div class="form-check form-switch ju-switch">
-						<input type="checkbox" class="form-check-input" role="switch" name="use_utc_dashboard"
-							id="use_utc_dashboard" {% if settings.use_utc_dashboard %}checked{% endif %}>
-						<label class="form-check-label" for="use_utc_dashboard">Show dashboard times in UTC</label>
+						<input type="checkbox" class="form-check-input" role="switch" name="show_utc_times"
+							id="show_utc_times" {% if settings.show_utc_times %}checked{% endif %}>
+						<label class="form-check-label" for="show_utc_times">Show UTC times</label>
+					</div>
+					<div class="ms-4 d-flex flex-column gap-2" id="utc-sub-options">
+						<div class="form-check form-switch ju-switch">
+							<input type="checkbox" class="form-check-input" role="switch" name="use_utc_dashboard"
+								id="use_utc_dashboard" {% if settings.use_utc_dashboard %}checked{% endif %}{% if not settings.show_utc_times %} disabled{% endif %}>
+							<label class="form-check-label" for="use_utc_dashboard">Show dashboard times in UTC</label>
+						</div>
+						<div class="form-check form-switch ju-switch">
+							<input type="checkbox" class="form-check-input" role="switch" name="use_utc_email"
+								id="use_utc_email" {% if settings.use_utc_email %}checked{% endif %}{% if not settings.show_utc_times %} disabled{% endif %}>
+							<label class="form-check-label" for="use_utc_email">E-Mails: Show Timestamps in UTC</label>
+						</div>
+						<div class="form-check form-switch ju-switch">
+							<input type="checkbox" class="form-check-input" role="switch" name="use_utc_signal"
+								id="use_utc_signal" {% if settings.use_utc_signal %}checked{% endif %}{% if not settings.show_utc_times %} disabled{% endif %}>
+							<label class="form-check-label" for="use_utc_signal">Signal: Show Timestamps in UTC</label>
+						</div>
+						<div class="form-check form-switch ju-switch">
+							<input type="checkbox" class="form-check-input" role="switch" name="use_utc_pdf"
+								id="use_utc_pdf" {% if settings.use_utc_pdf %}checked{% endif %}{% if not settings.show_utc_times %} disabled{% endif %}>
+							<label class="form-check-label" for="use_utc_pdf">PDF: Show Timestamps in UTC</label>
+						</div>
 					</div>
 				</div>
 			</section>

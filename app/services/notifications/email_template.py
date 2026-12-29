@@ -739,26 +739,34 @@ def _to_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
-def _format_timestamp(ts: str | datetime | None, fallback: str = "N/A") -> str:
+def _format_timestamp(ts: str | datetime | None, fallback: str = "N/A", *, use_utc: bool = True) -> str:
     """
-    Format a timestamp string or datetime to consistent UTC format.
+    Format a timestamp string or datetime in UTC or server local time.
 
     Args:
             ts: ISO timestamp string, datetime object, or None
             fallback: Value to return if ts is None or unparseable
+            use_utc: True to render UTC, False to render local system timezone
 
     Returns:
-            Formatted timestamp string (YYYY-MM-DD HH:MM:SS UTC)
+            Formatted timestamp string
     """
     if ts is None:
         return fallback
 
+    def _fmt(dt: datetime) -> str:
+        aware = _to_utc(dt)
+        if use_utc:
+            return aware.strftime("%Y-%m-%d %H:%M:%S UTC")
+        local = aware.replace(tzinfo=UTC).astimezone() if aware.tzinfo is None else aware.astimezone()
+        return local.strftime("%Y-%m-%d %H:%M:%S %Z")
+
     if isinstance(ts, datetime):
-        return _to_utc(ts).strftime("%Y-%m-%d %H:%M:%S UTC")
+        return _fmt(ts)
 
     if isinstance(ts, str):
         try:
-            return _to_utc(datetime.fromisoformat(ts)).strftime("%Y-%m-%d %H:%M:%S UTC")
+            return _fmt(datetime.fromisoformat(ts))
         except ValueError, AttributeError:
             return ts  # Return raw string if unparseable
 
@@ -943,7 +951,9 @@ def resolve_sla_values(
     return threshold, actual
 
 
-def build_alert_context(alert_data: dict[str, Any], target_data: dict[str, Any]) -> dict[str, Any]:
+def build_alert_context(
+    alert_data: dict[str, Any], target_data: dict[str, Any], *, use_utc: bool = True
+) -> dict[str, Any]:
     """
     Build template context from alert and target data.
 
@@ -984,8 +994,8 @@ def build_alert_context(alert_data: dict[str, Any], target_data: dict[str, Any])
     else:
         duration = "N/A"
 
-    started_at = _format_timestamp(started_at_raw)
-    resolved_at = _format_timestamp(resolved_at_raw, fallback="Ongoing")
+    started_at = _format_timestamp(started_at_raw, use_utc=use_utc)
+    resolved_at = _format_timestamp(resolved_at_raw, fallback="Ongoing", use_utc=use_utc)
 
     downtime_minutes = alert_data.get("downtime_minutes", 0) or 0
     downtime_human = format_duration(downtime_minutes * 60) if downtime_minutes > 0 else "None"

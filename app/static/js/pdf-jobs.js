@@ -261,9 +261,37 @@
 	loadDeferred();
 	flushDeferred();
 
+	function applyJobEvent(event) {
+		var data = event && event.data;
+		if (!data || !data.job_id) return;
+		var job = getPendingJobs().find(function (j) { return j.jobId === data.job_id; });
+		if (!job) return;
+		job.attempts = 0;
+		job.nextAt = 0;
+		if (data.status === 'completed') {
+			finish(job, true);
+			autoDownload(job.jobId);
+		} else if (data.status === 'failed') {
+			fail(job, 'PDF generation failed: ' + (data.error || 'Unknown error'));
+		}
+	}
+
 	document.addEventListener('visibilitychange', flushDeferred);
+	var live = window.JustUpLive && window.JustUpLive.client;
+	if (live && typeof live.subscribe === 'function') {
+		live.subscribe(['pdf.job.updated'], function (events) {
+			events.forEach(applyJobEvent);
+		}, {
+			coalesceMs: 100,
+			resync: function () {
+				if (document.visibilityState !== 'hidden' && getPendingJobs().length > 0) pollAllJobs();
+			},
+		});
+	}
 	setInterval(function () {
 		if (document.visibilityState === 'hidden') return;
+		// Push-driven while SSE is healthy; polling runs only as fallback.
+		if (live && typeof live.state === 'function' && live.state() === 'connected') return;
 		pollAllJobs();
 	}, POLL_INTERVAL_MS);
 

@@ -32,7 +32,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Full commit history (no blobs) for the main-ancestry check below.
@@ -46,7 +46,7 @@ jobs:
 
       # Pinned so tomllib (below) does not depend on the runner's system Python.
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
@@ -124,7 +124,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -135,7 +135,7 @@ jobs:
 
       # Pinned so tomllib (below) does not depend on the runner's system Python.
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
@@ -236,7 +236,7 @@ jobs:
           cp "${verify_dir}/nmap-${nmap_version}.tar.bz2" "${verify_dir}/nmap-${nmap_version}.tar.bz2.asc" \
             "${verify_dir}/nmap_gpgkeys.txt" "${RUNNER_TEMP}/nmap-source/"
       - name: Upload verified Nmap source archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nmap-source
           path: ${{ runner.temp }}/nmap-source/
@@ -303,7 +303,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -330,13 +330,13 @@ jobs:
           df -h /
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cache-binary: false
 
       # The gillbates wheels the CI gate of this run built and tested for this architecture.
       - name: Download wheels
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wheels-${{ matrix.arch }}
           path: ${{ runner.temp }}/wheels
@@ -540,7 +540,7 @@ jobs:
           fi
 
       - name: Upload Nmap provenance (${{ matrix.arch }})
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nmap-provenance-${{ matrix.arch }}
           path: nmap-provenance-${{ matrix.arch }}.txt
@@ -567,7 +567,7 @@ jobs:
 
       - name: Upload Nmap SBOM and NVD report (${{ matrix.arch }})
         if: ${{ !cancelled() && hashFiles(format('nmap-sbom-{0}.cdx.json', matrix.arch)) != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nmap-nvd-${{ matrix.arch }}
           path: |
@@ -671,7 +671,7 @@ jobs:
           cat "toolchain/${IMAGE_SUFFIX}.txt"
 
       - name: Upload toolchain versions (${{ matrix.arch }})
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: toolchain-${{ matrix.image_suffix }}
           path: toolchain/${{ matrix.image_suffix }}.txt
@@ -741,7 +741,7 @@ jobs:
 
       - name: Upload Trivy findings (${{ matrix.arch }})
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-findings-${{ matrix.image_suffix }}
           path: trivy-${{ matrix.image_suffix }}.json
@@ -751,7 +751,7 @@ jobs:
       # The verified Nmap source archive that becomes a release asset must be prepared and equal the
       # archive this image was built from before any registry write; otherwise nothing is pushed.
       - name: Download verified Nmap source archive
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nmap-source
           path: nmap-source/
@@ -775,7 +775,7 @@ jobs:
         run: python3 tools/pipeline-release-image.py export
 
       - name: Upload checked image
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checked-image-${{ matrix.arch }}
           path: ${{ runner.temp }}/checked-image/
@@ -802,7 +802,7 @@ jobs:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Bootstrap pipeline runner
@@ -810,7 +810,7 @@ jobs:
           CI_REQUIRED_TOOLS: git docker
         run: python3 tools/pipeline_common.py
       - name: Download checked image
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: checked-image-${{ matrix.arch }}
           path: ${{ runner.temp }}/checked-image
@@ -844,7 +844,7 @@ jobs:
         run: docker logout docker.io
 
       - name: Upload image digest (${{ matrix.arch }})
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-digest-${{ matrix.image_suffix }}
           path: ${{ runner.temp }}/digests/${{ matrix.image_suffix }}
@@ -873,7 +873,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -884,12 +884,12 @@ jobs:
         run: python3 tools/pipeline_common.py
 
       - name: Set up Python for release gates
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
       - name: Set up Docker Buildx for CI tooling
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cache-binary: false
 
@@ -919,14 +919,14 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Download image digests
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: image-digest-*
           path: digests/
           merge-multiple: true
 
       - name: Download toolchain versions
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: toolchain-*
           path: toolchain/
@@ -1123,7 +1123,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -1177,7 +1177,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -1265,7 +1265,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -1276,7 +1276,7 @@ jobs:
         run: python3 tools/pipeline_common.py
 
       - name: Download Trivy findings
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: trivy-findings-*
           path: trivy-reports/
@@ -1284,28 +1284,28 @@ jobs:
 
       # Per-release record of the installed dependency set (also attached to the release).
       - name: Download toolchain versions
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: toolchain-*
           path: toolchain/
           merge-multiple: true
 
       - name: Download Nmap provenance
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: nmap-provenance-*
           path: nmap-provenance/
           merge-multiple: true
 
       - name: Download Nmap SBOM and NVD reports
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: nmap-nvd-*
           path: nmap-nvd/
           merge-multiple: true
 
       - name: Download verified Nmap source archive
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nmap-source
           path: nmap-source/

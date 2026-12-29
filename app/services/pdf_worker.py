@@ -137,9 +137,32 @@ def _export_enabled(db_connector: Callable, db_path: Path) -> bool:
 def _update_job_status(db_connector: Callable, db_path: Path, job_id: str, **fields) -> None:
     """Write one job-status update on a short-lived connection (blocking; call it off the event loop)."""
     from ..db import sqlite as sqlite_db
+    from . import event_bus
 
     with _db_connection(db_connector, db_path) as conn:
         sqlite_db.update_report_job(conn, job_id, **fields)
+        status = fields.get("status")
+        if status in ("completed", "failed"):
+            row = sqlite_db.get_report_job(conn, job_id)
+            user_id = row["user_id"] if row is not None and row["user_id"] is not None else None
+        else:
+            user_id = None
+
+    if status in ("completed", "failed") and user_id is not None:
+        raw_error = fields.get("error")
+        public_error = raw_error if raw_error == PDF_DISABLED_ERROR else "PDF generation failed"
+        event_bus.publish(
+            "pdf.job.updated",
+            {
+                "job_id": job_id,
+                "status": status,
+                "progress": fields.get("progress"),
+                "filename": fields.get("filename"),
+                "error": public_error if status == "failed" else None,
+            },
+            user_ids=[int(user_id)],
+            admins_too=True,
+        )
 
 
 def _run_in_maintenance_section(generation: int, callback: Callable, *args, **kwargs):

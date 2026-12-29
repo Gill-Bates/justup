@@ -21,7 +21,7 @@ import contextlib
 import logging
 import threading
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,6 +33,9 @@ EVENT_TYPES = frozenset(
         "target.status",
         "alert.changed",
         "notification.changed",
+        "pdf.job.updated",
+        "quality.updated",
+        "queue.snapshot",
         "target.changed",
         "system.heartbeat",
         "system.resync",
@@ -146,16 +149,22 @@ class EventBus:
     def subscriber_count(self) -> int:
         return len(self._subs)
 
+    def has_admin_subscribers(self) -> bool:
+        with self._lock:
+            return any(sub.is_admin for sub in self._subs)
+
     def subscribe(self, user_id: int, is_admin: bool) -> Subscription | None:
         """Register a client (event loop thread). ``None`` when the bus is closed or full."""
         if self._closed or self._loop is None or len(self._subs) >= self._max_subscribers:
             return None
         sub = Subscription(self, user_id, is_admin, self._queue_size)
-        self._subs.add(sub)
+        with self._lock:
+            self._subs.add(sub)
         return sub
 
     def _remove(self, sub: Subscription) -> None:
-        self._subs.discard(sub)
+        with self._lock:
+            self._subs.discard(sub)
 
     def publish(self, event: LiveEvent) -> None:
         """Queue ``event`` for delivery. Thread-safe, non-blocking, never raises."""
@@ -202,17 +211,56 @@ class EventBus:
 
     def _close_now(self) -> None:
         self._closed = True
-        for sub in list(self._subs):
+        with self._lock:
+            subs = list(self._subs)
+            self._subs.clear()
+        for sub in subs:
             sub._close()  # noqa: SLF001 - same module
-        self._subs.clear()
 
 
 _current: EventBus | None = None
+_queue_snapshot_provider: Callable[[], dict[str, Any] | None] | None = None
 
 
 def set_current_bus(bus: EventBus | None) -> None:
     global _current
     _current = bus
+
+
+def set_queue_snapshot_provider(provider: Callable[[], dict[str, Any] | None] | None) -> None:
+    global _queue_snapshot_provider
+    _queue_snapshot_provider = provider
+
+
+def get_queue_snapshot() -> dict[str, Any] | None:
+    """Return the latest authoritative queue snapshot, or ``None`` if unavailable."""
+    provider = _queue_snapshot_provider
+    if provider is None:
+        return None
+    try:
+        return provider()
+    except Exception:  # noqa: BLE001 - SSE snapshot errors must never break callers
+        _log.debug("Queue snapshot fetch failed", exc_info=True)
+        return None
+
+
+def has_admin_subscribers() -> bool:
+    bus = _current
+    return bus is not None and bus.has_admin_subscribers()
+
+
+def has_subscribers() -> bool:
+    bus = _current
+    return bus is not None and bus.subscriber_count > 0
+
+
+def notify_queue_changed() -> None:
+    """Push a fresh queue snapshot to admin SSE subscribers when any are connected."""
+    if not has_admin_subscribers():
+        return
+    snapshot = get_queue_snapshot()
+    if snapshot is not None:
+        publish("queue.snapshot", snapshot, admin_only=True)
 
 
 def publish(

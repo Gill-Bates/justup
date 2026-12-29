@@ -1678,7 +1678,9 @@ def test_queue_event_links_keep_admin_authorization(conn, tmp_path, admin):
     )
     rid = sqlite_db.create_recipient(conn, name="Synthetic receiver", email="queue@example.invalid")
     spooler = NotificationSpooler(lambda: sqlite_db.connect(database))
-    spooler.enqueue("alert", "email", rid, "Synthetic receiver", "queue@example.invalid", {"alert_id": "queue-event"}, target_id=tid)
+    spooler.enqueue(
+        "alert", "email", rid, "Synthetic receiver", "queue@example.invalid", {"alert_id": "queue-event"}, target_id=tid
+    )
     client = _client(conn, settings.router, user=_mk_user(conn, "queue-user", admin=admin))
     client.app.state.db_path = database
     client.app.state.tsdb_dir = tmp_path / "tsdb"

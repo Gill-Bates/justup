@@ -28,6 +28,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..db import sqlite as sqlite_db
 from ..models.users import hash_token
+from ..services import event_bus
 from ..services.event_bus import EventBus, Subscription
 from ..utils.auth_helpers import (
     _extract_bearer_token,
@@ -122,6 +123,7 @@ async def stream_frames(
     heartbeat_seconds: float = HEARTBEAT_SECONDS,
     recheck_seconds: float = SESSION_RECHECK_SECONDS,
     clock: Callable[[], float] = time.monotonic,
+    initial_queue_snapshot: Callable[[], Awaitable[dict | None]] | None = None,
 ) -> AsyncIterator[str]:
     """Yield SSE frames until the bus closes, the client goes away or the session is no longer valid."""
     version = get_version()
@@ -130,6 +132,10 @@ async def stream_frames(
         return format_frame("system.heartbeat", {"ts": int(time.time()), "version": version})
 
     yield f"retry: {RECONNECT_HINT_MS}\n\n" + heartbeat()
+    if initial_queue_snapshot is not None:
+        snapshot = await initial_queue_snapshot()
+        if snapshot is not None:
+            yield format_frame("queue.snapshot", snapshot)
     last_sent = last_check = clock()
     try:
         while True:
@@ -153,6 +159,10 @@ async def stream_frames(
             if event is not None:
                 last_sent = now
                 yield format_frame(event.type, event.data)
+                if event.type == "system.resync" and initial_queue_snapshot is not None:
+                    snapshot = await initial_queue_snapshot()
+                    if snapshot is not None:
+                        yield format_frame("queue.snapshot", snapshot)
             elif now - last_sent >= heartbeat_seconds:
                 last_sent = now
                 yield heartbeat()
@@ -181,8 +191,17 @@ async def events(request: Request):
     async def session_valid() -> bool:
         return await asyncio.to_thread(revalidate, db_path, session)
 
+    async def queue_snapshot() -> dict | None:
+        return await asyncio.to_thread(event_bus.get_queue_snapshot)
+
     return StreamingResponse(
-        stream_frames(sub, session_valid, heartbeat_seconds=HEARTBEAT_SECONDS, recheck_seconds=SESSION_RECHECK_SECONDS),
+        stream_frames(
+            sub,
+            session_valid,
+            heartbeat_seconds=HEARTBEAT_SECONDS,
+            recheck_seconds=SESSION_RECHECK_SECONDS,
+            initial_queue_snapshot=queue_snapshot if session.is_admin else None,
+        ),
         media_type="text/event-stream",
         headers=_HEADERS,
     )

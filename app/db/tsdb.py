@@ -288,23 +288,35 @@ def delete_target(tsdb_dir: Path, target_id: int, *, drained: bool = False) -> b
         return False
 
 
-def snapshot_tsdb(tsdb_dir: Path, dest: Path) -> int:
+def snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None = None) -> int:
     """Back up each target with the native verified backup API; failures propagate."""
     with file_user(tsdb_dir):
-        return _snapshot_tsdb(tsdb_dir, dest)
+        return _snapshot_tsdb(tsdb_dir, dest, max_age_days=max_age_days)
 
 
-def _snapshot_tsdb(tsdb_dir: Path, dest: Path) -> int:
+def _snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None = None) -> int:
     dest.mkdir(parents=True, exist_ok=True)
     copied = 0
     if not _exists(tsdb_dir):
         return copied
+    retention = None
+    if max_age_days is not None:
+        if max_age_days <= 0:
+            raise ValueError("max_age_days must be positive")
+        age_us = max_age_days * _DAY_US
+        retention = RetentionPolicy(
+            raw_max_age_us=age_us,
+            rollup_max_age_us=tuple((width, age_us) for width in _OPTIONS.rollup_widths_us),
+        )
     for source in sorted(tsdb_dir.iterdir()):
         if re.fullmatch(r"target-[1-9][0-9]*\.db", source.name) is None:
             continue
         destination = dest / source.name
         with open_store(source, options=_OPTIONS, read_only=True, create=False) as store:
-            store.backup(destination)
+            if retention is None:
+                store.backup(destination)
+            else:
+                store.backup(destination, retention=retention)
         # Native backups use DELETE mode; reopening the new copy makes it readable by WAL-only stores.
         with open_store(destination, options=_OPTIONS, create=False):
             pass

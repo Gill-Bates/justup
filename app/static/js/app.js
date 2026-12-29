@@ -438,6 +438,18 @@
 				window.addEventListener('resize', scheduleTargetFit);
 				document.addEventListener('dashboard:layout-applied', scheduleTargetFit);
 
+				function renderQualityData(data) {
+					var view = window.QualityState.describe(data);
+					scoreEl.textContent = view.scoreText;
+					scoreEl.className = view.scoreClass;
+					badgeEl.innerHTML = window.JuStatusDot.html(view.badgeTone, view.badgeText);
+					badgeEl.removeAttribute('aria-busy');
+					labelEl.textContent = view.label;
+					consecutiveFailures = 0;
+					renderTargets(data);
+					scheduleTargetFit();
+				}
+
 				async function loadQuality() {
 					if (typeof window.apiFetch !== 'function' || !window.QualityState || loadingQuality) return;
 					loadingQuality = true;
@@ -450,17 +462,7 @@
 							if (consecutiveFailures >= failureLimit) showQualityUnavailable();
 							return;
 						}
-						var data = await resp.json();
-
-						var view = window.QualityState.describe(data);
-						scoreEl.textContent = view.scoreText;
-						scoreEl.className = view.scoreClass;
-						badgeEl.innerHTML = window.JuStatusDot.html(view.badgeTone, view.badgeText);
-						badgeEl.removeAttribute('aria-busy');
-						labelEl.textContent = view.label;
-						consecutiveFailures = 0;
-						renderTargets(data);
-						scheduleTargetFit();
+						renderQualityData(await resp.json());
 					} catch (e) {
 						consecutiveFailures++;
 						if (consecutiveFailures >= failureLimit) showQualityUnavailable();
@@ -483,27 +485,49 @@
 
 				loadQuality();
 				if (card) {
-					// Poll only while the widget is shown in a visible tab; stop once the card is gone.
-					var refreshIfShown = function () {
+					// Push-driven while SSE is connected; 30s interval runs only as fallback.
+					var live = window.JustUpLive && window.JustUpLive.client;
+					var unsubscribeQuality = live && typeof live.subscribe === 'function'
+						? live.subscribe(['quality.updated'], function (events) {
+							if (!card.isConnected) {
+								if (unsubscribeQuality) { unsubscribeQuality(); unsubscribeQuality = null; }
+								return;
+							}
+							var latest = events && events[events.length - 1];
+							if (latest && latest.data && window.QualityState) renderQualityData(latest.data);
+						}, {
+							coalesceMs: 500,
+							resync: function () {
+								if (card.isConnected && !document.hidden && !card.closest('.d-none')) loadQuality();
+							},
+						})
+						: null;
+					var onShow = function () {
 						if (!card.isConnected) {
 							window.clearInterval(card._qualityPollInterval);
-							document.removeEventListener('visibilitychange', refreshIfShown);
-							document.removeEventListener('dashboard:widget-shown', refreshIfShown);
-							document.body.removeEventListener('dashboard-refresh', refreshIfShown);
+							if (unsubscribeQuality) { unsubscribeQuality(); unsubscribeQuality = null; }
+							document.removeEventListener('visibilitychange', onShow);
+							document.removeEventListener('dashboard:widget-shown', onShow);
+							document.body.removeEventListener('dashboard-refresh', onShow);
 							document.removeEventListener('dashboard:layout-applied', scheduleTargetFit);
 							window.removeEventListener('resize', scheduleTargetFit);
 							if (targetsObserver) targetsObserver.disconnect();
 							if (layoutFrame) window.cancelAnimationFrame(layoutFrame);
 							return;
 						}
+						if (!document.hidden && !card.closest('.d-none')) loadQuality();
+					};
+					var refreshIfShown = function () {
+						if (!card.isConnected) { onShow(); return; }
 						if (document.hidden || card.closest('.d-none')) return;
+						if (live && typeof live.state === 'function' && live.state() === 'connected') return;
 						loadQuality();
 					};
 					card._qualityPollInterval = window.setInterval(refreshIfShown, 30000);
 					// Reload immediately when the tab or the widget becomes visible again.
-					document.addEventListener('visibilitychange', refreshIfShown);
-					document.addEventListener('dashboard:widget-shown', refreshIfShown);
-					document.body.addEventListener('dashboard-refresh', refreshIfShown);
+					document.addEventListener('visibilitychange', onShow);
+					document.addEventListener('dashboard:widget-shown', onShow);
+					document.body.addEventListener('dashboard-refresh', onShow);
 				}
 			}
 

@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from ..services import event_bus
 from ..utils.time import utcnow
 from . import sqlite as sqlite_db
 
@@ -107,9 +108,12 @@ def prune_notification_queue(
 ) -> tuple[int, bool]:
     """Delete sent/failed queue entries older than ``days`` (pending/processing rows are never touched)."""
     cutoff = ((now or utcnow()) - timedelta(days=days)).isoformat()
-    return delete_in_batches(
+    total, complete = delete_in_batches(
         conn, "notification_queue", "status IN ('sent', 'failed') AND updated_at < ?", (cutoff,), deadline=deadline
     )
+    if total > 0:
+        event_bus.notify_queue_changed()
+    return total, complete
 
 
 @dataclass

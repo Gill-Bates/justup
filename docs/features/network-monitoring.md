@@ -183,8 +183,7 @@ container routing rather than relying on your browser's connection.
 ## Docker image and Nmap version
 
 The standard justUp! image includes Nmap. Use a new justUp! image to update the
-bundled version; see [Docker](../getting-started/docker.md). For source and release
-details, see [Release image](../development/release-image.md).
+bundled version; see [Docker](../getting-started/docker.md).
 
 ## Linux capabilities
 
@@ -220,5 +219,4 @@ to distinguish a silent service from a firewall. See [uncertain UDP results](#un
 ## Nmap licence
 
 Nmap uses the [Nmap Public Source License (NPSL)](https://nmap.org/npsl/), separate
-from justUp!'s MPL-2.0 license. The image includes Nmap's license and notices;
-redistribution details are described in [Release image](../development/release-image.md).
+from justUp!'s MPL-2.0 license. The container image includes Nmap's license and notices.

@@ -487,3 +487,50 @@ def test_client_event_types_match_the_server_contract() -> None:
     assert match, "EVENT_TYPES list not found in live-events.js"
     client_types = set(re.findall(r"'([^']+)'", match.group(1)))
     assert client_types == set(event_bus.EVENT_TYPES) | {"system.auth-lost"}
+
+
+def test_queue_snapshot_reaches_only_admin_subscribers() -> None:
+    async def scenario():
+        bus = EventBus()
+        bus.start()
+        user_sub = bus.subscribe(1, False)
+        admin_sub = bus.subscribe(2, True)
+        event_bus.set_current_bus(bus)
+        event_bus.set_queue_snapshot_provider(lambda: {"pending": 1, "failed": 0, "log": {"entries": [], "total": 1}})
+        try:
+            assert bus.has_admin_subscribers() is True
+            event_bus.notify_queue_changed()
+            await asyncio.sleep(0.05)
+            return await user_sub.next(0.05), await admin_sub.next(0.2)
+        finally:
+            event_bus.set_queue_snapshot_provider(None)
+            event_bus.set_current_bus(None)
+
+    non_admin, admin = _run(scenario())
+    assert non_admin is None
+    assert admin is not None and admin.type == "queue.snapshot" and admin.data["pending"] == 1
+
+
+def test_stream_frames_emits_initial_queue_snapshot_when_provided() -> None:
+    async def scenario():
+        bus = EventBus()
+        bus.start()
+        sub = bus.subscribe(1, True)
+
+        async def ok() -> bool:
+            return True
+
+        async def snap() -> dict:
+            return {"pending": 2, "failed": 1, "log": {"entries": [], "total": 3, "complete": False}}
+
+        gen = events_api.stream_frames(sub, ok, initial_queue_snapshot=snap)
+        first = await anext(gen)
+        second = await anext(gen)
+        await gen.aclose()
+        return first, second
+
+    first, second = _run(scenario())
+    assert "system.heartbeat" in first
+    assert "event: queue.snapshot\n" in second
+    payload = json.loads(second.split("data: ", 1)[1].strip())
+    assert payload["pending"] == 2 and payload["failed"] == 1

@@ -22,8 +22,19 @@ saving, tests, backups and deletion have their own buttons.
 
 ### Display
 
-**Show dashboard times in UTC** switches dashboard times from local time to UTC. It is off by
-default. This control applies to the dashboard, not to separate email, Signal or PDF preferences.
+**Show UTC times** is the master switch (off by default) that enables UTC timestamp overrides for
+individual outputs. While it is off, the four subordinate switches are disabled and cannot be
+changed:
+
+| Switch | Output | Default |
+| --- | --- | --- |
+| **Show dashboard times in UTC** | Dashboard and target detail views | Off |
+| **E-Mails: Show Timestamps in UTC** | Outgoing alert emails | Off |
+| **Signal: Show Timestamps in UTC** | Outgoing Signal alerts | Off |
+| **PDF: Show Timestamps in UTC** | Generated PDF reports | Off |
+
+Stored timestamps remain unchanged. When **Show UTC times** is off, outputs use the browser or
+server local time zone.
 
 ### Instance
 
@@ -89,9 +100,11 @@ See [Public outbound IPs](../features/network-monitoring.md#public-outbound-ips)
 
 ## Delivery Queue
 
-Open **Settings > Delivery Queue** to inspect outbound email and Signal handoffs. Filter the
-**Delivery Queue Log** by **Status** and **Channel**, and use pagination for older entries.
-**Refresh** requests current statistics and log entries.
+Open **Settings > Delivery Queue** to inspect outbound email and Signal handoffs. Queue
+statistics, the **Flush queue** availability and recent log entries update live over the
+authenticated Server-Sent Events stream while connected; if the stream is interrupted, the status
+line notes that displayed data may be stale. Filter the **Delivery Queue Log** by **Status** and
+**Channel**, and use pagination for older entries.
 
 **Flush queue** deletes pending and failed entries after confirmation. It stays disabled while
 the queue state is unknown, when there are no entries to flush, and while a flush is running.

@@ -1750,7 +1750,7 @@ textarea.smtp-editor-frame {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	grid-template-areas:
-		"title refresh"
+		"title title"
 		"filters filters"
 		"actions actions";
 	align-items: center;
@@ -1764,10 +1764,6 @@ textarea.smtp-editor-frame {
 	align-items: baseline;
 	column-gap: 0.5rem;
 	min-width: 0;
-}
-
-.spooler-toolbar__refresh {
-	grid-area: refresh;
 }
 
 .spooler-toolbar__filters {
@@ -1791,7 +1787,7 @@ textarea.smtp-editor-frame {
 @container spooler-toolbar (width >=40rem) {
 	.spooler-toolbar__grid {
 		grid-template-areas:
-			"title refresh"
+			"title title"
 			"filters actions";
 		align-items: end;
 	}

@@ -176,9 +176,29 @@ def is_auth_required(conn: sqlite3.Connection) -> bool:
     return not is_auth_disabled(conn)
 
 
+def show_utc_times(conn: sqlite3.Connection) -> bool:
+    """Master switch controlling whether any UTC timestamp override is active."""
+    return bool(get_setting_cached(conn, SettingKeys.SHOW_UTC_TIMES, False))
+
+
 def use_utc_dashboard(conn: sqlite3.Connection) -> bool:
-    """Check if dashboard should use UTC times."""
-    return bool(get_setting_cached(conn, SettingKeys.USE_UTC_DASHBOARD, False))
+    """Check if dashboard should use UTC times (requires master switch)."""
+    return show_utc_times(conn) and bool(get_setting_cached(conn, SettingKeys.USE_UTC_DASHBOARD, False))
+
+
+def use_utc_email(conn: sqlite3.Connection) -> bool:
+    """Check if email timestamps should be forced to UTC (requires master switch)."""
+    return show_utc_times(conn) and bool(get_setting_cached(conn, SettingKeys.USE_UTC_EMAIL, False))
+
+
+def use_utc_signal(conn: sqlite3.Connection) -> bool:
+    """Check if Signal timestamps should be forced to UTC (requires master switch)."""
+    return show_utc_times(conn) and bool(get_setting_cached(conn, SettingKeys.USE_UTC_SIGNAL, False))
+
+
+def use_utc_pdf(conn: sqlite3.Connection) -> bool:
+    """Check if PDF timestamps should be forced to UTC (requires master switch)."""
+    return show_utc_times(conn) and bool(get_setting_cached(conn, SettingKeys.USE_UTC_PDF, False))
 
 
 def is_pdf_export_enabled(conn: sqlite3.Connection) -> bool:

@@ -38,7 +38,11 @@ class Settings(BaseModel):
     """Full settings payload returned by the settings API."""
 
     signal_enabled: bool = Field(default=False, description="Global on/off switch for Signal alerting")
+    show_utc_times: bool = False
     use_utc_dashboard: bool = False
+    use_utc_email: bool = False
+    use_utc_signal: bool = False
+    use_utc_pdf: bool = False
     geoip_auto_update: bool = Field(default=True, description="Auto-update GeoLite2 database on startup")
     theme: str = Field(default="system", pattern=_THEME_PATTERN, description="UI theme")
     last_backup_at: str | None = Field(default=None, description="ISO timestamp of last backup")
@@ -99,7 +103,11 @@ class SettingsUpdate(BaseModel):
         pattern=E164_PATTERN,
         description="Signal sender phone number (E.164 format)",
     )
+    show_utc_times: bool | None = None
     use_utc_dashboard: bool | None = None
+    use_utc_email: bool | None = None
+    use_utc_signal: bool | None = None
+    use_utc_pdf: bool | None = None
     geoip_auto_update: bool | None = None
     theme: str | None = Field(default=None, pattern=_THEME_PATTERN)
     public_hostname: str | None = Field(default=None, max_length=300)  # validated in the PATCH handler

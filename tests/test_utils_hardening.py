@@ -216,9 +216,21 @@ class TestSettingsCacheConvenienceHelpers:
     def test_stored_values_win_including_explicit_false(self, conn):
         sqlite_db.set_setting(conn, "auth_disabled", True)
         sqlite_db.set_setting(conn, "use_utc_dashboard", True)
+        sqlite_db.set_setting(conn, "use_utc_email", True)
+        sqlite_db.set_setting(conn, "use_utc_signal", True)
+        sqlite_db.set_setting(conn, "use_utc_pdf", True)
         sqlite_db.set_setting(conn, "pdf_page_size", "LETTER")
         assert settings_cache.is_auth_disabled(conn) is True
+        # Master OFF disables every subordinate UTC override.
+        assert settings_cache.use_utc_dashboard(conn) is False
+        assert settings_cache.use_utc_email(conn) is False
+        assert settings_cache.use_utc_signal(conn) is False
+        assert settings_cache.use_utc_pdf(conn) is False
+        sqlite_db.set_setting(conn, "show_utc_times", True)
         assert settings_cache.use_utc_dashboard(conn) is True
+        assert settings_cache.use_utc_email(conn) is True
+        assert settings_cache.use_utc_signal(conn) is True
+        assert settings_cache.use_utc_pdf(conn) is True
         assert settings_cache.get_pdf_page_size(conn) == "letter"
 
     def test_empty_page_size_falls_back_to_the_default(self, conn):
@@ -233,6 +245,7 @@ class TestSettingsCacheConvenienceHelpers:
         ],
     )
     def test_cached_helpers_serve_the_cache_until_invalidated(self, conn, monkeypatch, key, helper, first, second):
+        sqlite_db.set_setting(conn, "show_utc_times", True)
         sqlite_db.set_setting(conn, key, first)
         assert helper(conn) == first
         real_invalidate = settings_cache.invalidate_settings_cache

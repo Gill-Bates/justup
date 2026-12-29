@@ -149,7 +149,11 @@ class SettingKeys(StrEnum):
     GEOIP_AUTO_UPDATE = "geoip_auto_update"
 
     # UI Preferences
+    SHOW_UTC_TIMES = "show_utc_times"
     USE_UTC_DASHBOARD = "use_utc_dashboard"
+    USE_UTC_EMAIL = "use_utc_email"
+    USE_UTC_SIGNAL = "use_utc_signal"
+    USE_UTC_PDF = "use_utc_pdf"
     THEME = "theme"
     PDF_PAGE_SIZE = "pdf_page_size"
     PDF_EXPORT_ENABLED = "pdf_export_enabled"

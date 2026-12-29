@@ -55,6 +55,7 @@ from ...utils import maintenance
 from ...utils.public_url import target_path
 from ...utils.time import assume_utc
 from ...utils.time import utcnow as _utcnow
+from .. import event_bus
 from .delivery_policy import (
     CHANNEL_POLICIES,
     MAX_COOLDOWN_SECONDS,
@@ -573,8 +574,45 @@ class NotificationSpooler:
             queue_id,
             next_retry.strftime("%H:%M:%S"),
         )
+        self._publish_queue_snapshot()
 
         return queue_id
+
+    QUEUE_SNAPSHOT_LIMIT = 200
+
+    def get_queue_snapshot(self) -> dict[str, Any]:
+        """Build the authoritative admin queue snapshot pushed over SSE."""
+        detailed = self.get_queue_stats_detailed()
+        log = self.get_log(limit=self.QUEUE_SNAPSHOT_LIMIT, offset=0)
+        return {
+            "pending": detailed["by_status"].get("pending", 0),
+            "processing": detailed["by_status"].get("processing", 0),
+            "sent": detailed["by_status"].get("sent", 0),
+            "failed": detailed["by_status"].get("failed", 0),
+            "failed_recent": detailed["failed_recent"],
+            "by_status": detailed["by_status"],
+            "channels": detailed["channels"],
+            "cooldowns": detailed["cooldowns"],
+            "oldest_pending": detailed["oldest_pending"],
+            "max_retry_count": detailed["max_retry_count"],
+            "next_retry_at": detailed["next_retry_at"],
+            "stuck_processing": detailed["stuck_processing"],
+            "processing_timeout_seconds": detailed["processing_timeout_seconds"],
+            "log": {
+                "entries": log["entries"],
+                "total": log["total"],
+                "limit": self.QUEUE_SNAPSHOT_LIMIT,
+                "complete": log["total"] <= len(log["entries"]),
+            },
+        }
+
+    def _publish_queue_snapshot(self) -> None:
+        if not event_bus.has_admin_subscribers():
+            return
+        try:
+            event_bus.publish("queue.snapshot", self.get_queue_snapshot(), admin_only=True)
+        except Exception:  # noqa: BLE001 - SSE push must never disrupt queue persistence
+            _log.debug("Queue snapshot publish failed", exc_info=True)
 
     def get_queue_stats_detailed(self) -> dict[str, Any]:
         """
@@ -788,6 +826,7 @@ class NotificationSpooler:
 
         if deleted > 0:
             _log.info("Flushed %d pending/failed notifications from queue", deleted)
+            self._publish_queue_snapshot()
 
         return deleted
 
@@ -807,6 +846,7 @@ class NotificationSpooler:
 
         if deleted > 0:
             _log.info("Cleared %d sent notifications from log", deleted)
+            self._publish_queue_snapshot()
 
         return deleted
 
@@ -1002,6 +1042,8 @@ class NotificationSpooler:
                     # The timeout mechanism recovers the item later.
                     _log.warning("Could not release queued item %d: %s", row[0], release_exc)
 
+        if all_items:
+            self._publish_queue_snapshot()
         return all_items
 
     @staticmethod
@@ -1063,7 +1105,7 @@ class NotificationSpooler:
         """
         now = _utcnow()
         with self._db_conn(immediate=True) as conn:
-            conn.execute(
+            cur = conn.execute(
                 """
                 UPDATE notification_queue
                 SET status = ?, updated_at = ?
@@ -1071,6 +1113,9 @@ class NotificationSpooler:
                 """,
                 (QueueStatus.PROCESSING.value, now.isoformat(), queue_id),
             )
+            changed = bool(cur.rowcount)
+        if changed:
+            self._publish_queue_snapshot()
 
     def mark_sent(self, queue_id: int) -> None:
         """Mark a notification as successfully sent."""
@@ -1091,8 +1136,11 @@ class NotificationSpooler:
                     QueueStatus.PROCESSING.value,
                 ),
             )
-            if cur.rowcount:
+            changed = bool(cur.rowcount)
+            if changed:
                 self._record_delivery(conn, queue_id, sent=True)
+        if changed:
+            self._publish_queue_snapshot()
         _log.info("Notification %d sent successfully", queue_id)
 
     def renew_lease(self, queue_id: int, held_stamp: str) -> str | None:
@@ -1117,7 +1165,10 @@ class NotificationSpooler:
                 "UPDATE notification_queue SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
                 (QueueStatus.PENDING.value, _utcnow().isoformat(), queue_id, QueueStatus.PROCESSING.value),
             )
-            return bool(cur.rowcount)
+            released = bool(cur.rowcount)
+        if released:
+            self._publish_queue_snapshot()
+        return released
 
     def mark_retry(
         self,
@@ -1239,7 +1290,10 @@ class NotificationSpooler:
                 retry_count,
                 next_retry.strftime("%H:%M:%S"),
             )
-            return True
+            retried = True
+        if retried:
+            self._publish_queue_snapshot()
+        return retried
 
     def mark_failed_permanent(self, queue_id: int, error: str) -> None:
         """
@@ -1276,9 +1330,12 @@ class NotificationSpooler:
                     QueueStatus.PROCESSING.value,
                 ),
             )
-            if cur.rowcount:
+            changed = bool(cur.rowcount)
+            if changed:
                 self._record_delivery(conn, queue_id, sent=False)
 
+        if changed:
+            self._publish_queue_snapshot()
         _log.warning(
             "Notification %d marked as permanently failed (no retry): %s",
             queue_id,
@@ -1481,6 +1538,7 @@ class NotificationSpooler:
                 (key, until, reason[:200], now.isoformat()),
             )
         _log.warning("Send path %s paused until %s (provider limit)", channel_of_key(key), until)
+        self._publish_queue_snapshot()
 
     def _fail_deleted_recipient(self, conn: sqlite3.Connection, now: datetime) -> int:
         """Finalize unsent rows of a deleted recipient (recipient_id = DELETED_RECIPIENT_ID) as failed.
@@ -1814,6 +1872,7 @@ def get_spooler(db_conn_factory: Callable[[], sqlite3.Connection]) -> Notificati
             if _spooler is None:
                 try:
                     _spooler = NotificationSpooler(db_conn_factory)
+                    event_bus.set_queue_snapshot_provider(_spooler.get_queue_snapshot)
                 except Exception:
                     _spooler_last_failure = time.monotonic()
                     raise

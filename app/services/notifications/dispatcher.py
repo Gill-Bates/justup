@@ -215,6 +215,7 @@ class NotificationDispatcher:
         Returns:
                 Rendered Signal message text
         """
+        from ...utils.settings_cache import use_utc_signal
         from .email_template import build_alert_context, render_template
         from .signal_template import load_signal_templates
 
@@ -222,7 +223,7 @@ class NotificationDispatcher:
 
         target_data, alert_data, _ = self._alert_inputs(alert)
 
-        context = build_alert_context(alert_data, target_data)
+        context = build_alert_context(alert_data, target_data, use_utc=use_utc_signal(self.conn))
         return render_template(template, context, mode="plain_text")
 
     def _render_email_content(self, alert: AlertPayload) -> tuple[str, str]:
@@ -231,6 +232,7 @@ class NotificationDispatcher:
         Returns:
                 Tuple of (subject, html_body)
         """
+        from ...utils.settings_cache import use_utc_email
         from .email_template import (
             build_alert_context,
             load_email_templates,
@@ -253,7 +255,7 @@ class NotificationDispatcher:
         alert_data["sla_threshold"] = sla_threshold_float
         alert_data["sla_actual"] = sla_actual
 
-        context = build_alert_context(alert_data, target_data)
+        context = build_alert_context(alert_data, target_data, use_utc=use_utc_email(self.conn))
         subject = render_subject(subject_template, context)
         html_body = render_template(html_template, context)
         return subject, html_body

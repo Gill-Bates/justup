@@ -48,7 +48,11 @@ export const DOM = {
     settingsForm: () => _cache.settingsForm ??= document.getElementById('settings-form'),
     
     // General settings
+    showUtcTimes: () => _cache.showUtcTimes ??= document.getElementById('show_utc_times'),
     useUtcDashboard: () => _cache.useUtcDashboard ??= document.getElementById('use_utc_dashboard'),
+    useUtcEmail: () => _cache.useUtcEmail ??= document.getElementById('use_utc_email'),
+    useUtcSignal: () => _cache.useUtcSignal ??= document.getElementById('use_utc_signal'),
+    useUtcPdf: () => _cache.useUtcPdf ??= document.getElementById('use_utc_pdf'),
     geoipAutoUpdate: () => _cache.geoipAutoUpdate ??= document.getElementById('geoip_auto_update'),
     pdfExportEnabled: () => _cache.pdfExportEnabled ??= document.getElementById('pdf_export_enabled'),
     pdfPageSize: () => _cache.pdfPageSize ??= document.getElementById('pdf_page_size'),
@@ -66,6 +70,7 @@ export const DOM = {
     
     // Backup
     backupBtn: () => _cache.backupBtn ??= document.getElementById('backup-btn'),
+    backupScope: () => _cache.backupScope ??= document.getElementById('backup-scope'),
     restoreBtn: () => _cache.restoreBtn ??= document.getElementById('restore-btn'),
     restoreFile: () => _cache.restoreFile ??= document.getElementById('restore-file'),
     lastBackupInfo: () => _cache.lastBackupInfo ??= document.getElementById('last-backup-info'),

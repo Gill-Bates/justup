@@ -26,11 +26,35 @@ function makeEl(extra = {}) {
   };
 }
 
-function build() {
+function build({ withLive = false } = {}) {
   let dom = {};
   const intervals = new Map();
   let nextTimer = 1;
   const requests = [];
+  const liveSubs = [];
+  const stateListeners = [];
+  let liveState = "connected";
+  const live = {
+    state: () => liveState,
+    subscribe(types, handler, opts) {
+      const sub = { types, handler, opts, active: true };
+      liveSubs.push(sub);
+      return () => { sub.active = false; };
+    },
+    onState(fn) {
+      const entry = { fn, active: true };
+      stateListeners.push(entry);
+      return () => { entry.active = false; };
+    },
+    push(event) {
+      liveSubs.filter((s) => s.active && s.types.includes(event.type)).forEach((s) => s.handler([event]));
+    },
+    setState(next) {
+      liveState = next;
+      stateListeners.filter((s) => s.active).forEach((s) => s.fn(next));
+    },
+    activeCount: () => liveSubs.filter((s) => s.active).length + stateListeners.filter((s) => s.active).length,
+  };
   const ctx = vm.createContext({
     console: { error() {} },
     escapeHtml: (s) => String(s),
@@ -47,50 +71,84 @@ function build() {
     confirm: () => true,
     confirmAction: async () => true,
   });
+  if (withLive) ctx.JustUpLive = { client: live };
   ctx.window = ctx;
   vm.runInContext(statusBadgeSrc, ctx);
   ctx.document = { getElementById: (id) => dom[id] ?? null, querySelectorAll: () => [] };
   const fragment = () => {
     dom = {};
-    for (const id of ["spooler-stat-queue", "spooler-refresh-btn", "spooler-flush-btn",
+    for (const id of ["spooler-stat-queue", "spooler-flush-btn",
       "confirm-spooler-clear-log-btn", "spooler-filter-status", "spooler-filter-channel",
-      "spooler-log-body", "spooler-pagination", "spooler-log-info", "spooler-pane", "spooler-health-text"]) dom[id] = makeEl();
+      "spooler-log-body", "spooler-pagination", "spooler-log-info", "spooler-pane", "spooler-health-text",
+      "spooler-stat-failed", "spooler-stat-sent", "spooler-stat-processing", "spooler-health-dot"]) dom[id] = makeEl();
     return dom;
   };
-  return { ctx, fragment, intervals, requests, current: () => dom };
+  return { ctx, fragment, intervals, requests, live, current: () => dom };
 }
 
-test("repeated init on the same DOM keeps one listener set and one poller", () => {
-  const h = build();
+test("repeated init on the same DOM keeps one listener set and no poller", () => {
+  const h = build({ withLive: true });
   const dom = h.fragment();
   vm.runInContext(src, h.ctx);
   h.ctx._initSpoolerTab();
   h.ctx._initSpoolerTab();
   h.ctx._initSpoolerTab();
-  assert.equal(dom["spooler-refresh-btn"].count("click"), 1);
   assert.equal(dom["spooler-filter-status"].count("change"), 1);
-  assert.equal(h.intervals.size, 1);
+  assert.equal(h.intervals.size, 0);
+  assert.equal(h.live.activeCount(), 2);
 });
 
-test("a replaced fragment is rebound and the old poller is cleared", () => {
-  const h = build();
+test("a replaced fragment is rebound and unsubscribes the previous SSE listeners", () => {
+  const h = build({ withLive: true });
   h.fragment();
   vm.runInContext(src, h.ctx);
   h.ctx._initSpoolerTab();
+  assert.equal(h.live.activeCount(), 2);
   const fresh = h.fragment();
   h.ctx._initSpoolerTab();
-  assert.equal(fresh["spooler-refresh-btn"].count("click"), 1);
-  assert.equal(h.intervals.size, 1);
+  assert.equal(fresh["spooler-filter-status"].count("change"), 1);
+  assert.equal(h.intervals.size, 0);
+  assert.equal(h.live.activeCount(), 2);
 });
 
-test("the poller stops itself once the bound fragment is gone", () => {
-  const h = build();
+test("SSE subscription cleans up once the bound fragment is gone", () => {
+  const h = build({ withLive: true });
   const dom = h.fragment();
   vm.runInContext(src, h.ctx);
   h.ctx._initSpoolerTab();
+  assert.equal(h.live.activeCount(), 2);
   dom["spooler-stat-queue"].isConnected = false;
-  [...h.intervals.values()][0]();
-  assert.equal(h.intervals.size, 0);
+  h.live.push({ type: "queue.snapshot", data: { pending: 1, failed: 0 } });
+  assert.equal(h.live.activeCount(), 0);
+});
+
+test("pushed queue.snapshot updates stats, flush state, and filtered log without fetching", () => {
+  const h = build({ withLive: true });
+  const dom = h.fragment();
+  vm.runInContext(src, h.ctx);
+  const before = h.requests.length;
+  dom["spooler-filter-status"].value = "failed";
+  h.live.push({
+    type: "queue.snapshot",
+    data: {
+      pending: 0, failed: 1, sent: 2, processing: 0, failed_recent: 1, channels: {}, cooldowns: [],
+      log: {
+        total: 3, complete: true, limit: 200,
+        entries: [
+          { notification_type: "alert", status: "sent", channel_type: "email", recipient_address: "ok@example", retry_count: 0 },
+          { notification_type: "alert", status: "failed", channel_type: "signal", recipient_address: "bad@example", retry_count: 2 },
+        ],
+      },
+    },
+  });
+  assert.equal(h.requests.length, before);
+  assert.equal(dom["spooler-stat-failed"].textContent, "1");
+  assert.equal(dom["spooler-stat-sent"].textContent, "2");
+  assert.equal(dom["spooler-flush-btn"].disabled, false);
+  assert.match(dom["spooler-log-body"].innerHTML, /bad@example/);
+  assert.doesNotMatch(dom["spooler-log-body"].innerHTML, /ok@example/);
+  h.live.setState("reconnecting");
+  assert.match(dom["spooler-health-text"].textContent, /may be stale/);
 });
 
 test("an older log response never overwrites a newer one", async () => {
@@ -292,11 +350,11 @@ for (const data of [null, {}, { pending: -1, failed: 0 }, { pending: "1", failed
 
 test("a newer empty/error snapshot wins over an older pending response", async () => {
   const h = build(); const dom = h.fragment(); vm.runInContext(src, h.ctx);
-  const older = statsRequest(h); dom["spooler-refresh-btn"].fire("click");
+  const older = statsRequest(h); h.ctx._initSpoolerTab();
   statsRequest(h).resolve(statsReply(freshStats(0, 0))); await tick();
   older.resolve(statsReply(freshStats(2, 0))); await tick();
   assert.equal(dom["spooler-flush-btn"].disabled, true);
-  dom["spooler-refresh-btn"].fire("click"); statsRequest(h).resolve(statsReply({}, false)); await tick();
+  h.ctx._initSpoolerTab(); statsRequest(h).resolve(statsReply({}, false)); await tick();
   assert.equal(dom["spooler-health-text"].textContent, "Queue status unavailable");
 });
 
@@ -314,7 +372,7 @@ test("a vanished queue during confirmation cannot dispatch a deletion", async ()
   h.ctx.confirmAction = () => new Promise((resolve) => { confirm = resolve; });
   vm.runInContext(src, h.ctx); statsRequest(h).resolve(statsReply(freshStats(1, 0))); await tick();
   const action = dom["spooler-flush-btn"].fire("click"); await tick();
-  dom["spooler-refresh-btn"].fire("click"); statsRequest(h).resolve(statsReply(freshStats(0, 0))); await tick();
+  h.ctx._initSpoolerTab(); statsRequest(h).resolve(statsReply(freshStats(0, 0))); await tick();
   confirm(true); await tick();
   assert.equal(h.requests.some((request) => request.url.endsWith("/flush")), false);
   statsRequest(h).resolve(statsReply(freshStats(0, 0))); await action;
@@ -328,6 +386,6 @@ test("failed deletion keeps the button disabled until an authoritative recovery"
   h.requests.find((request) => request.url.endsWith("/flush")).resolve(statsReply({}, false)); await tick();
   statsRequest(h).reject(new TypeError("offline")); await action;
   assert.equal(dom["spooler-flush-btn"].disabled, true);
-  dom["spooler-refresh-btn"].fire("click"); statsRequest(h).resolve(statsReply(freshStats(0, 1))); await tick();
+  h.ctx._initSpoolerTab(); statsRequest(h).resolve(statsReply(freshStats(0, 1))); await tick();
   assert.equal(dom["spooler-flush-btn"].disabled, false);
 });

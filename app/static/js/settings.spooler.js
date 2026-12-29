@@ -25,7 +25,6 @@
 
 	let _currentPage = 0;
 	const PAGE_SIZE = 50;
-	let _autoRefreshTimer = null;
 	// DOM instance the listeners are bound to (HTMX may replace the fragment)
 	let _boundRoot = null;
 	// Latest loadLog() request: older responses must not overwrite newer ones
@@ -34,15 +33,118 @@
 	let _statsGeneration = 0;
 	let _flushable = false;
 	let _flushBusy = false;
+	let _unsubLive = null;
+	let _unsubState = null;
+	let _lastStats = null;
+	let _liveState = 'unknown';
 
 	function syncFlushButton() {
 		const button = document.getElementById('spooler-flush-btn');
 		if (button) button.disabled = _flushBusy || !_flushable;
 	}
 
+	function _isLiveDisconnected() {
+		return _liveState === 'reconnecting' || _liveState === 'fallback'
+			|| _liveState === 'offline' || _liveState === 'authentication-lost';
+	}
+
+	function _liveSuffix() {
+		if (_liveState === 'reconnecting') return ' — live updates interrupted, reconnecting (may be stale)';
+		if (_liveState === 'fallback') return ' — live updates unavailable (may be stale)';
+		if (_liveState === 'offline') return ' — server unreachable (status stale)';
+		if (_liveState === 'authentication-lost') return ' — session expired';
+		return '';
+	}
+
+	function _cleanupSubscriptions() {
+		if (typeof _unsubLive === 'function') { _unsubLive(); _unsubLive = null; }
+		if (typeof _unsubState === 'function') { _unsubState(); _unsubState = null; }
+	}
+
+	function _ensureActiveRoot() {
+		if (!_boundRoot || !_boundRoot.isConnected) {
+			_cleanupSubscriptions();
+			_boundRoot = null;
+			return false;
+		}
+		return true;
+	}
+
 	function unavailableStats(generation, root) {
 		if (generation !== _statsGeneration || root !== _boundRoot) return;
+		_lastStats = null;
 		_setText('spooler-health-text', 'Queue status unavailable');
+	}
+
+	function _validCounts(data) {
+		return Boolean(data && Number.isSafeInteger(data.pending) && data.pending >= 0
+			&& Number.isSafeInteger(data.failed) && data.failed >= 0);
+	}
+
+	function _applyStats(data) {
+		if (!_validCounts(data)) return false;
+		_lastStats = data;
+		_flushable = data.pending > 0 || data.failed > 0;
+		syncFlushButton();
+
+		_setText('spooler-stat-queue', data.pending || 0);
+		_setText('spooler-stat-failed', data.failed || 0);
+		_setText('spooler-stat-sent', data.sent || 0);
+		_setText('spooler-stat-processing', data.processing || 0);
+		_renderChannels(data.channels || {});
+		_renderHealth(data);
+		return true;
+	}
+
+	function _applySnapshot(snapshot) {
+		if (!_ensureActiveRoot()) return;
+		if (!_validCounts(snapshot)) return;
+		// Advance generation so an older in-flight initial HTTP fetch cannot overwrite newer SSE data.
+		++_statsGeneration;
+		_applyStats(snapshot);
+		const log = snapshot.log;
+		if (!log || !Array.isArray(log.entries)) return;
+		const statusEl = document.getElementById('spooler-filter-status');
+		const channelEl = document.getElementById('spooler-filter-channel');
+		if (!statusEl || !channelEl) return;
+
+		const statusVal = statusEl.value;
+		const channelVal = channelEl.value;
+		const filtered = Boolean(statusVal || channelVal);
+		const complete = log.complete === true || log.total <= log.entries.length;
+		const matching = log.entries.filter(function (entry) {
+			if (statusVal && entry.status !== statusVal) return false;
+			if (channelVal && entry.channel_type !== channelVal) return false;
+			return true;
+		});
+		const total = complete ? matching.length : Number.isSafeInteger(log.total) ? log.total : matching.length;
+		const maxPage = Math.max(0, Math.ceil(matching.length / PAGE_SIZE) - 1);
+		if (complete && _currentPage > maxPage) _currentPage = maxPage;
+		const offset = _currentPage * PAGE_SIZE;
+		if (!complete && offset >= matching.length) {
+			// Newer pushed window does not cover this deeper page; keep visible rows and mark partial state.
+			_setText('spooler-log-info', `(${total} entries; newest ${log.entries.length} live)`);
+			return;
+		}
+		++_logGeneration;
+		if (_logAbort) { _logAbort.abort(); _logAbort = null; }
+		_renderLogTable(matching.slice(offset, offset + PAGE_SIZE), filtered);
+		_renderPagination(complete ? matching.length : total);
+		_setText(
+			'spooler-log-info',
+			total > 0 ? (complete ? `(${total} entries)` : `(${total} entries; newest ${log.entries.length} live)`) : '',
+		);
+	}
+
+	function _onLiveState(next) {
+		if (!_ensureActiveRoot()) return;
+		_liveState = next;
+		if (_isLiveDisconnected()) {
+			if (_lastStats) _renderHealth(_lastStats);
+			else _setText('spooler-health-text', 'Queue status unavailable' + _liveSuffix());
+		} else if (_lastStats) {
+			_renderHealth(_lastStats);
+		}
 	}
 
 	// ── Stats Tiles ───────────────────────────────────────────────────────
@@ -59,20 +161,9 @@
 			if (!res.ok) { unavailableStats(generation, root); return; }
 			const data = await res.json();
 			if (generation !== _statsGeneration || root !== _boundRoot) return;
-			if (!data || !Number.isSafeInteger(data.pending) || data.pending < 0
-				|| !Number.isSafeInteger(data.failed) || data.failed < 0) {
+			if (!_applyStats(data)) {
 				unavailableStats(generation, root);
-				return;
 			}
-			_flushable = data.pending > 0 || data.failed > 0;
-			syncFlushButton();
-
-			_setText('spooler-stat-queue', data.pending || 0);
-			_setText('spooler-stat-failed', data.failed || 0);
-			_setText('spooler-stat-sent', data.sent || 0);
-			_setText('spooler-stat-processing', data.processing || 0);
-			_renderChannels(data.channels || {});
-			_renderHealth(data);
 		} catch (err) {
 			unavailableStats(generation, root);
 			console.error('Spooler stats error:', err);
@@ -93,9 +184,10 @@
 
 	function _renderHealth(data) {
 		const state = _healthState(data);
+		const disconnected = _isLiveDisconnected();
 		const dot = document.getElementById('spooler-health-dot');
-		if (dot) dot.className = window.JuStatusDot.classes(state.tone);
-		_setText('spooler-health-text', state.text);
+		if (dot) dot.className = window.JuStatusDot.classes(disconnected ? 'warning' : state.tone);
+		_setText('spooler-health-text', state.text + _liveSuffix());
 	}
 
 	function _renderChannels(channels) {
@@ -369,20 +461,11 @@
 			return;
 		}
 		_boundRoot = root;
-		if (_autoRefreshTimer !== null) {
-			clearInterval(_autoRefreshTimer);
-			_autoRefreshTimer = null;
-		}
+		_cleanupSubscriptions();
+		_lastStats = null;
+		_liveState = 'unknown';
 		loadStats();
 		loadLog();
-
-		const refreshBtn = document.getElementById('spooler-refresh-btn');
-		if (refreshBtn) {
-			refreshBtn.addEventListener('click', function () {
-				loadStats();
-				loadLog();
-			});
-		}
 
 		const flushBtn = document.getElementById('spooler-flush-btn');
 		if (flushBtn) {
@@ -399,31 +482,38 @@
 		if (statusFilter) statusFilter.addEventListener('change', function () { _currentPage = 0; loadLog(); });
 		if (channelFilter) channelFilter.addEventListener('change', function () { _currentPage = 0; loadLog(); });
 
-		// Auto-refresh every 30s
-		_autoRefreshTimer = setInterval(function () {
-			// Stop when the bound fragment was replaced or removed
-			if (!_boundRoot || !_boundRoot.isConnected) {
-				clearInterval(_autoRefreshTimer);
-				_autoRefreshTimer = null;
-				_boundRoot = null;
-				return;
+		const live = window.JustUpLive && window.JustUpLive.client;
+		if (live && typeof live.subscribe === 'function') {
+			_liveState = typeof live.state === 'function' ? live.state() : 'unknown';
+			_unsubLive = live.subscribe(['queue.snapshot'], function (events) {
+				if (!_ensureActiveRoot() || !Array.isArray(events) || events.length === 0) return;
+				const latest = events[events.length - 1];
+				if (latest && latest.data) _applySnapshot(latest.data);
+			}, {
+				coalesceMs: 100,
+				resync: function () {
+					if (!_ensureActiveRoot()) return;
+					loadStats();
+					loadLog();
+				},
+			});
+			if (typeof live.onState === 'function') {
+				_unsubState = live.onState(_onLiveState);
 			}
-			// Only refresh if the spooler tab is visible
-			const pane = document.getElementById('spooler-pane');
-			if (pane && pane.classList.contains('active')) {
-				loadStats();
-			}
-		}, 30000);
-
-		// Expose for external refresh
-		window._refreshSpoolerStats = function () { loadStats(); loadLog(); };
+		}
 	}
 
 	// Entry point: run init when spooler pane is revealed via HTMX
 	// The HTMX after-settle event calls window._initSpoolerTab()
 	window._initSpoolerTab = init;
 	// Test hook: pure state helpers
-	window._spoolerInternals = { healthState: _healthState, statusBadge: _statusBadge, channelIcon: _channelIcon };
+	window._spoolerInternals = {
+		healthState: _healthState,
+		statusBadge: _statusBadge,
+		channelIcon: _channelIcon,
+		applySnapshot: _applySnapshot,
+		setLiveState: _onLiveState,
+	};
 
 	// Also try immediate init if already in DOM (e.g. direct page load)
 	if (document.getElementById('spooler-stat-queue')) {

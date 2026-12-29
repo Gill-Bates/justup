@@ -34,7 +34,7 @@ from ..utils.constants import VALID_PDF_PAGE_SIZES
 from ..utils.deps import get_conn, get_tsdb_dir
 from ..utils.rate_limit import RATE_LIMIT_PDF, rate_limit
 from ..utils.report_metrics import collect_report_inputs, fetch_metric_data, report_filename
-from ..utils.settings_cache import is_pdf_export_enabled
+from ..utils.settings_cache import is_pdf_export_enabled, use_utc_pdf
 from ..utils.time import parse_utc, utcnow
 from .auth import get_current_user
 
@@ -176,6 +176,9 @@ async def get_target_pdf_report(
     tsdb_dir = get_tsdb_dir(request)
 
     from_date, to_date = _validate_report_range(since, until)
+    target_tz = UTC if use_utc_pdf(conn) else datetime.now().astimezone().tzinfo
+    from_date = from_date.astimezone(target_tz)
+    to_date = to_date.astimezone(target_tz)
 
     page_size = _validate_page_size(page_size)
 
@@ -245,6 +248,9 @@ async def request_pdf_report(
     db_path = Path(request.app.state.db_path)
 
     from_date, to_date = _validate_report_range(since, until)
+    target_tz = UTC if use_utc_pdf(conn) else datetime.now().astimezone().tzinfo
+    from_date = from_date.astimezone(target_tz)
+    to_date = to_date.astimezone(target_tz)
 
     page_size = _validate_page_size(page_size)
 

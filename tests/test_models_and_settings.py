@@ -168,7 +168,11 @@ def test_general_settings_have_unique_form_ids_and_keep_all_fields():
     assert 'id="general-settings-form"' in html
 
     expected_fields = {
+        "show_utc_times",
         "use_utc_dashboard",
+        "use_utc_email",
+        "use_utc_signal",
+        "use_utc_pdf",
         "pdf_page_size",
         "pdf_export_enabled",
         "geoip_auto_update",

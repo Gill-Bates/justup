@@ -790,6 +790,24 @@ class MonitorScheduler:
                     conn.commit()
 
             await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), store_probe))
+            from ..services import event_bus
+
+            if event_bus.has_subscribers():
+                from ..api.quality import _target_details
+                from .quality_probe import get_quality_targets
+
+                targets = get_quality_targets()
+                event_bus.publish(
+                    "quality.updated",
+                    {
+                        "score": result.score,
+                        "state": result.state,
+                        "updated_at": now.isoformat(),
+                        "note": "Quality score is based on recent probe runs",
+                        "targets": targets,
+                        "target_details": await asyncio.to_thread(_target_details, targets),
+                    },
+                )
             with maintenance.work_section(generation):
                 old_state = self._quality_state
                 self._quality_state = result.state  # result.state is already a string

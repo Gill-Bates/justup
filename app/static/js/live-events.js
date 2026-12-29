@@ -26,7 +26,8 @@
 	var MAX_BACKOFF_MS = 30000;
 	var EVENT_TYPES = [
 		'target.measurement', 'target.status', 'alert.changed', 'notification.changed',
-		'target.changed', 'system.heartbeat', 'system.resync', 'system.auth-lost'
+		'pdf.job.updated', 'quality.updated', 'queue.snapshot', 'target.changed',
+		'system.heartbeat', 'system.resync', 'system.auth-lost'
 	];
 
 	// Maps an event to the DOM events that HTMX elements listen for (hx-trigger "... from:body").

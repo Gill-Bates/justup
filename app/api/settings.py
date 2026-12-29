@@ -106,7 +106,11 @@ def _load(conn) -> Settings:
     return Settings(
         signal_enabled=bool(sqlite_db.get_setting(conn, SettingKeys.SIGNAL_CHANNEL_ENABLED, False)),
         geoip_auto_update=bool(sqlite_db.get_setting(conn, SettingKeys.GEOIP_AUTO_UPDATE, DEFAULT_GEOIP_AUTO_UPDATE)),
+        show_utc_times=bool(sqlite_db.get_setting(conn, SettingKeys.SHOW_UTC_TIMES, False)),
         use_utc_dashboard=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_DASHBOARD, False)),
+        use_utc_email=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_EMAIL, False)),
+        use_utc_signal=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_SIGNAL, False)),
+        use_utc_pdf=bool(sqlite_db.get_setting(conn, SettingKeys.USE_UTC_PDF, False)),
         last_backup_at=sqlite_db.get_setting(conn, SettingKeys.LAST_BACKUP_AT, None),
         public_hostname=get_public_hostname(conn),
         auth_disabled=bool(sqlite_db.get_setting(conn, SettingKeys.AUTH_DISABLED, False)),
@@ -170,7 +174,11 @@ def update_settings(payload: SettingsUpdate, conn=Depends(get_conn), _admin=Depe
                 SettingKeys.PDF_PAGE_SIZE,
                 SettingKeys.PDF_EXPORT_ENABLED,
                 SettingKeys.SIGNAL_CHANNEL_ENABLED,
+                SettingKeys.SHOW_UTC_TIMES,
                 SettingKeys.USE_UTC_DASHBOARD,
+                SettingKeys.USE_UTC_EMAIL,
+                SettingKeys.USE_UTC_SIGNAL,
+                SettingKeys.USE_UTC_PDF,
                 SettingKeys.GEOIP_AUTO_UPDATE,
             }
             and value is None
@@ -655,7 +663,12 @@ async def get_db_health(request: Request, quick_check: bool = False, _admin=Depe
 
 
 @router.post("/backup", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
-def create_backup(request: Request, conn=Depends(get_conn), _admin=Depends(require_admin)):
+def create_backup(
+    request: Request,
+    scope: Literal["settings", "settings_metrics_7d", "all"] = Query(default="all"),
+    conn=Depends(get_conn),
+    _admin=Depends(require_admin),
+):
     """
     Create a backup of the data/ directory.
 
@@ -673,7 +686,16 @@ def create_backup(request: Request, conn=Depends(get_conn), _admin=Depends(requi
     if not data_dir.exists():
         raise HTTPException(status_code=404, detail="Data directory not found")
 
-    _log.info("Creating backup of %s", data_dir)
+    _log.info("Creating backup of %s (scope=%s)", data_dir, scope)
+    if scope == "settings":
+        selected_dirs = ("sqlite",)
+        tsdb_max_age_days = None
+    elif scope == "settings_metrics_7d":
+        selected_dirs = ("sqlite", "tsdb")
+        tsdb_max_age_days = 7
+    else:
+        selected_dirs = BACKUP_DIRECTORIES
+        tsdb_max_age_days = None
 
     # Create tarball in a temp file (avoids OOM on large backups).
     # mkstemp only reserves a unique path here; the file is written below via
@@ -690,9 +712,9 @@ def create_backup(request: Request, conn=Depends(get_conn), _admin=Depends(requi
             tarfile.open(tmp_path, mode="w:bz2") as tar,
         ):
             sqlite_snapshot: Path | None = None
-            # Only backup specific directories (sqlite, tsdb, pdf_reports)
+            # Only backup selected directories (sqlite, optional tsdb/pdf_reports)
             # Other files like GeoLite2-City.mmdb are excluded
-            for subdir in BACKUP_DIRECTORIES:
+            for subdir in selected_dirs:
                 subdir_path = data_dir / subdir
                 if not subdir_path.exists():
                     if subdir == "sqlite":
@@ -705,7 +727,7 @@ def create_backup(request: Request, conn=Depends(get_conn), _admin=Depends(requi
                     sqlite_snapshot = snapshot / "justup.db"
                 elif subdir == "tsdb":
                     snapshot = Path(snapshot_root) / "tsdb"
-                    tsdb_db.snapshot_tsdb(subdir_path, snapshot)
+                    tsdb_db.snapshot_tsdb(subdir_path, snapshot, max_age_days=tsdb_max_age_days)
                     subdir_path = snapshot
                 elif subdir == "pdf_reports":
                     snapshot = Path(snapshot_root) / "pdf_reports"

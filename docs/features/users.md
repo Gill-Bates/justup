@@ -11,7 +11,7 @@ Manage access to your instance under **Settings > Users**. You need an administr
 | **Admin** | Manage targets, groups, recipients, users, settings, backups and Signal. |
 
 Keep **Require Authentication** enabled so these permissions apply. See
-[Access & Sessions](../configuration/settings.md#access--sessions).
+[Access & Sessions](../configuration/settings.md#access-sessions).
 
 ## User management
 

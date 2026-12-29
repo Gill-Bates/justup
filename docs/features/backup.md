@@ -6,11 +6,14 @@ administrator account and, for a restore, your administrator password.
 ## Backup
 
 1. Open **Settings > Backup**.
-2. Select **Download Backup** and wait for the download to finish.
-3. Store the archive in an access-protected location without changing its filename.
+2. Choose **Backup content**:
+   - **Backup Settings only**: configuration, users, targets, alerts and notifications (no metrics or PDF reports).
+   - **Backup Settings + Metrics last 7 Days**: configuration plus measurement history from the last 7 days (no PDF reports).
+   - **Backup Everything** (default): configuration, complete measurement history and generated PDF reports.
+3. Select **Download Backup** and wait for the download to finish.
+4. Store the archive in an access-protected location without changing its filename.
 
-The archive includes settings, users, targets, alerts, notifications, measurements and generated
-PDF reports. Monitoring continues while the backup is created. Each database is copied consistently,
+Monitoring continues while the backup is created. Each included database is copied consistently,
 but the databases are not all captured at exactly the same instant.
 
 !!! warning "Do not rename the backup file"

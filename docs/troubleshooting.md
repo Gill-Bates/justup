@@ -87,9 +87,10 @@ and storage problems need an instance administrator with access to the container
     [Reverse proxy](configuration/reverse-proxy.md).
 
 ??? question "Delivery Queue Log looks out of date"
-    Use **Refresh** under **Settings > Delivery Queue**. Statistics refresh automatically while
-    the tab is visible, but use Refresh to request the current log as well. Check **Status** and
-    **Channel** filters if an expected entry is missing.
+    Queue statistics and recent log entries update live over the event stream while connected.
+    If the status line says live updates are interrupted or unavailable, reload the page and ask
+    the instance administrator to check the proxy's event-stream buffering and timeouts. Check
+    **Status** and **Channel** filters if an expected entry is missing.
 
 ??? question "Server offline overlay or redirect to sign-in"
     Check your connection and whether the instance is running. The offline overlay closes

@@ -46,26 +46,26 @@ for (const width of [320, 1280]) {
 				request.resolve({ ok: true, json: async () => ({ pending, failed, sent: 99, processing: 2, channels: {} }) });
 			}, { pending, failed });
 			await expect(button).toBeDisabled(); await settle(0, 0); await expect(button).toBeDisabled();
-			await page.getByRole("button", { name: "Refresh", exact: true }).click();
-			await settle(1, 0); await expect(button).toBeEnabled();
+			await page.evaluate(() => window._spoolerInternals.applySnapshot({ pending: 1, failed: 0, sent: 99, processing: 2, channels: {} }));
+			await expect(button).toBeEnabled();
 			await button.click(); await expect(button).toBeDisabled();
 			const dialog = page.locator("#ju-confirm-modal");
 			await expect(dialog).toBeVisible();
 			assert.equal(await page.evaluate(() => window.requests.some(entry => entry.url.endsWith("/flush"))), false);
 			await dialog.getByRole("button", { name: "Cancel", exact: true }).last().click();
 			await expect(dialog).toBeHidden();
-			await page.waitForFunction(() => window.requests.filter(entry => entry.url.endsWith("/stats")).length === 3);
+			await page.waitForFunction(() => window.requests.filter(entry => entry.url.endsWith("/stats")).length === 2);
 			await settle(1, 0); await expect(button).toBeEnabled();
 			await button.click(); await expect(dialog).toBeVisible();
 			await dialog.getByRole("button", { name: "Delete all", exact: true }).click();
 			await page.waitForFunction(() => window.requests.some((entry) => entry.url.endsWith("/flush")));
 			await page.evaluate(() => window.requests.find((entry) => entry.url.endsWith("/flush"))
 				.resolve({ ok: true, json: async () => ({ deleted: 1 }) }));
-			await page.waitForFunction(() => window.requests.filter((entry) => entry.url.endsWith("/stats")).length === 4);
+			await page.waitForFunction(() => window.requests.filter((entry) => entry.url.endsWith("/stats")).length === 3);
 			await expect(button).toBeDisabled(); await settle(0, 0); await expect(button).toBeDisabled();
-			await page.getByRole("button", { name: "Refresh", exact: true }).click();
-			await settle(0, 1); await expect(button).toBeEnabled();
-			await page.getByRole("button", { name: "Refresh", exact: true }).click();
+			await page.evaluate(() => window._spoolerInternals.applySnapshot({ pending: 0, failed: 1, sent: 99, processing: 2, channels: {} }));
+			await expect(button).toBeEnabled();
+			await page.evaluate(() => window._initSpoolerTab());
 			await expect(button).toBeDisabled();
 			await page.evaluate(() => window.requests.filter((entry) => entry.url.endsWith("/stats")).at(-1)
 				.resolve({ ok: false }));
@@ -176,12 +176,12 @@ for (const viewport of TOOLBAR_VIEWPORTS) {
 			try {
 				await openSpooler(page, app, theme, { entries: ENTRIES, total: 3 });
 				const toolbar = page.locator(".spooler-toolbar");
-				const refresh = toolbar.getByRole("button", { name: "Refresh", exact: true });
 				const clear = toolbar.getByRole("button", { name: "Clear log", exact: true });
 				const flush = toolbar.getByRole("button", { name: "Flush queue", exact: true });
 				const status = toolbar.getByLabel("Status", { exact: true });
 				const channel = toolbar.getByLabel("Channel", { exact: true });
-				for (const control of [refresh, clear, flush, status, channel]) await control.scrollIntoViewIfNeeded();
+				assert.equal(await toolbar.locator("#spooler-refresh-btn").count(), 0, "Refresh button is removed");
+				for (const control of [clear, flush, status, channel]) await control.scrollIntoViewIfNeeded();
 				const m = await page.evaluate(() => {
 					const box = (selector) => {
 						const r = document.querySelector(selector).getBoundingClientRect();
@@ -195,7 +195,6 @@ for (const viewport of TOOLBAR_VIEWPORTS) {
 						toolbarWidth: t.clientWidth,
 						title: box(".spooler-toolbar h2"),
 						titleLines: Math.round(document.querySelector(".spooler-toolbar h2").getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector(".spooler-toolbar h2")).lineHeight)),
-						refresh: box("#spooler-refresh-btn"),
 						status: box("#spooler-filter-status"),
 						channel: box("#spooler-filter-channel"),
 						clear: box("#spooler-clear-log-btn"),
@@ -206,7 +205,7 @@ for (const viewport of TOOLBAR_VIEWPORTS) {
 				assert.equal(m.pageOverflow, false, "the page scrolls horizontally");
 				assert.equal(m.toolbarOverflow, false, "the toolbar overflows its container");
 				assert.equal(m.titleLines, 1, "the title stays on one line");
-				const controls = ["title", "refresh", "status", "channel", "clear", "flush"];
+				const controls = ["title", "status", "channel", "clear", "flush"];
 				for (let i = 0; i < controls.length; i += 1) {
 					for (let j = i + 1; j < controls.length; j += 1) {
 						const a = m[controls[i]];
@@ -220,14 +219,12 @@ for (const viewport of TOOLBAR_VIEWPORTS) {
 				assert.ok(m.status.width >= 100, `the Status filter is usable (${m.status.width}px)`);
 				if (m.toolbarWidth < 640) {
 					assert.ok(m.title.bottom <= m.status.top + 1 && m.status.bottom <= m.clear.top + 1, "narrow: title row, filter row, action row");
-					assert.ok(Math.abs(m.refresh.right - m.channel.right) <= 1, "narrow: Refresh ends at the right edge of the filters");
 					assert.ok(Math.abs(m.flush.right - m.channel.right) <= 1, "narrow: the actions are right-aligned");
-					assert.ok(Math.abs(m.refresh.top - m.title.top) < m.title.height + 12, "narrow: Refresh sits in the title row");
 				} else {
 					assert.ok(Math.abs(m.status.top - m.clear.top) <= 12 || m.status.bottom > m.clear.top, "wide: filters and actions share a row");
 					assert.ok(m.clear.left > m.channel.right, "wide: the actions are separate from the filters");
 				}
-				assert.equal(m.refresh.height >= 24 && m.clear.height >= 24 && m.flush.height >= 24, true, "targets are at least 24 px high");
+				assert.equal(m.clear.height >= 24 && m.flush.height >= 24, true, "targets are at least 24 px high");
 				await status.selectOption("failed");
 				await channel.selectOption("email");
 				assert.equal(await status.inputValue(), "failed");
@@ -269,7 +266,7 @@ for (const viewport of TOOLBAR_VIEWPORTS) {
 	}
 }
 
-test("delivery queue log toolbar actions keep filters, refresh and confirmations @spooler-log", async ({ browser, app, adminState }) => {
+test("delivery queue log toolbar actions keep filters, live updates and confirmations @spooler-log", async ({ browser, app, adminState }) => {
 	const context = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: adminState });
 	const page = await context.newPage();
 	const requests = [];
@@ -285,11 +282,16 @@ test("delivery queue log toolbar actions keep filters, refresh and confirmations
 		const filtered = nextLogCall((url) => url.includes("status=failed"));
 		await toolbar.getByLabel("Status", { exact: true }).selectOption("failed");
 		await filtered;
+		assert.equal(await toolbar.locator("#spooler-refresh-btn").count(), 0, "Refresh button is removed");
 		const before = logCalls().length;
-		const refreshed = nextLogCall();
-		await toolbar.getByRole("button", { name: "Refresh", exact: true }).click();
-		await refreshed;
-		assert.ok(logCalls().length > before, "Refresh reloads the log");
+		await page.evaluate((entries) => window._spoolerInternals.applySnapshot({
+			pending: 1, failed: 1, sent: 2, processing: 0, failed_recent: 1, channels: {}, cooldowns: [],
+			log: { entries, total: entries.length, limit: 200, complete: true },
+		}), ENTRIES);
+		await expect(page.locator("#spooler-stat-failed")).toHaveText("1");
+		await expect(page.locator("#spooler-log-body")).toContainText("Connection refused");
+		await expect(page.locator("#spooler-log-body")).not.toContainText("Tobias");
+		assert.equal(logCalls().length, before, "pushed queue snapshot does not trigger a log fetch");
 
 		await toolbar.getByRole("button", { name: "Clear log", exact: true }).click();
 		await page.locator("#spoolerClearLogModal.show").waitFor();
