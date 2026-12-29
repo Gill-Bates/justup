@@ -5,6 +5,7 @@
 - Python ≥ 3.14
 - Node.js 24 (for JS/CSS lint and `node:test`; the major CI pins in `ci.yml`, keep it in step)
 - The system tools `ping` (for checks) and `nmap` (for traceroute and port scans)
+- Compiled shared-package wheels for your Python ABI and platform (see [Shared packages](#shared-packages))
 
 On Debian/Ubuntu:
 
@@ -17,38 +18,57 @@ sudo apt-get install iputils-ping nmap
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python tools/pyproject-deps.py | grep -v ' @ git+' > /tmp/justup-runtime-requirements.txt
+deps_dir="$(mktemp -d "${TMPDIR:-/tmp}/justup-deps-XXXXXX")"
+python tools/pyproject-deps.py --locked > "$deps_dir/all.txt"
+grep -v ' @ git+' "$deps_dir/all.txt" > "$deps_dir/runtime.txt"
 pip install --only-binary=:all: \
-  --find-links docker/vendor/wheels -r /tmp/justup-runtime-requirements.txt
-# Shared packages from the private python-libraries repository (see below)
-pip install -e /opt/python-libraries/packages/geoip \
-  -e /opt/python-libraries/packages/logging -e /opt/python-libraries/packages/public-ip \
-  -e /opt/python-libraries/packages/github-release-checker
-python tools/pyproject-deps.py dev > /tmp/justup-dev-requirements.txt
-pip install --only-binary=:all: -r /tmp/justup-dev-requirements.txt
-python tools/pyproject-deps.py docs > /tmp/justup-docs-requirements.txt
-pip install --only-binary=:all: -r /tmp/justup-docs-requirements.txt
+  -r "$deps_dir/runtime.txt"
+pip install --only-binary=:all: --no-compile wheels/gillbates_*.whl
+python tools/pyproject-deps.py dev > "$deps_dir/dev.txt"
+pip install --only-binary=:all: -r "$deps_dir/dev.txt"
+python tools/pyproject-deps.py docs > "$deps_dir/docs.txt"
+pip install --only-binary=:all: -r "$deps_dir/docs.txt"
+pip check
+rm -r "$deps_dir"
 ```
 
 The direct runtime dependencies are in `pyproject.toml`; each install resolves the
-newest compatible wheels available at that time. `sslyze==6.3.1+justup.1` does not exist on PyPI:
-the own, provenance-documented wheel is obtained via `--find-links docker/vendor/wheels`.
-Docker and CI verify its SHA-256 against `docker/vendor/PROVENANCE.json` before installation.
+newest compatible public wheels available at that time. SSLyze is pinned to the
+official `7.1.0` wheel. CI fetches and verifies it once with
+`tools/verify-sslyze-wheel.py`; the test and image jobs reuse that artifact.
 Dev tools remain pinned in the `dev` extra; Zensical is in the
 `docs` extra. `tools/pyproject-deps.py` prints the respective direct dependencies.
 
 ### Shared packages
 
-`gillbates-geoip` (GeoLite2 download and lookups), `gillbates-logging` (log line format, startup banner),
-`gillbates-public-ip` (public egress address) and `gillbates-github-release-checker` (update check) come from the private `Gill-Bates/python-libraries`
-repository. `pyproject.toml` pins each by release tag (`gillbates-<name>-vX.Y.Z`); the tag must exist before
-a build. For local work install them editable from a checkout, as above. CI installs them from the pinned tag
-with the `RELEASE_TOKEN` secret, but only once: the `wheels` job of `ci.yml` builds the wheels per architecture
-(`.github/docker/Dockerfile.wheels`, BuildKit secret `python_libraries_token`), the test jobs install those wheels
-and `docker-build.yml` hands the same wheels to the image build as the named build context `wheels`. The image
-build needs no git and no token. A local image build needs the wheels first: build them with the block
-`Gillbates wheels` of `setup.conf` into `./wheels` (gitignored), then pass `--build-context wheels=wheels`. A build
-without that context fails at the install step.
+Ten runtime packages come from the private `Gill-Bates/python-libraries` repository.
+`pyproject.toml` names their releases; `uv.lock` fixes their source commits.
+`tools/pyproject-deps.py --locked` resolves those commits without changing the
+public dependency ranges.
+
+| Package | Integration in justUp! |
+| --- | --- |
+| `gillbates-auth-toolkit` | Signed login proofs and honeypot validation |
+| `gillbates-country-flags` | Bundled flag assets |
+| `gillbates-github-release-checker` | Release version comparison |
+| `gillbates-geoip` | GeoLite2 City and ASN download and lookup |
+| `gillbates-logging` | Log formatting and startup banner |
+| `gillbates-public-ip` | Public egress detection |
+| `gillbates-shutdown-handler` | Signal-handler chaining for orderly shutdown |
+| `gillbates-sqlite-toolkit` (`0.6.5`) | Application connections and persistent crypto key handling |
+| `gillbates-tsdb-sqlite` | Native measurement storage; the adapter retains monitoring rules |
+| `gillbates-watchdog` | Background-service supervision; the adapter retains maintenance and status policy |
+
+`gillbates-ci-toolkit` is separate optional tooling in the `ci` extra, not a
+runtime dependency.
+
+Build the wheels for the target Python ABI and platform with
+`.github/docker/Dockerfile.wheels` (the `Gillbates wheels` block in `setup.conf`).
+Export them to `./wheels` before following the Python setup above. CI's `wheels`
+job builds once per architecture with the BuildKit secret `python_libraries_token`
+from `RELEASE_TOKEN`. Tests and the image build consume the same artifact; the
+image receives it as `--build-context wheels=wheels`, without Git credentials.
+Private implementation modules ship compiled, not as editable source installs.
 
 ## Frontend tools
 
@@ -67,26 +87,13 @@ downloading browser binaries.
 ## Run locally
 
 ```bash
-# Set SECRET_KEY (Fernet key)
-export SECRET_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 python run.py
 ```
 
-### Startup check
-
-Builds the app, runs the real startup (bootstrap, schema creation, scheduler, workers) and shutdown against a throw-away data directory, and requests `/healthz`. It opens no port and never touches `data/`:
-
-```bash
-export SECRET_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
-JUSTUP_DATA_DIR="$(mktemp -d)" python -c '
-from fastapi.testclient import TestClient
-from app.main import create_app
-with TestClient(create_app()) as c:
-    assert c.get("/healthz").status_code == 200
-'
-```
-
-Exit code 0 means the app started and stopped cleanly. A schema or configuration error ends with a non-zero code and a `FATAL` line. Delete the temporary directory afterwards.
+Local startup creates the [installation key](../configuration/environment.md#encryption-key)
+and the Greenfield database in `data/`. For isolated startup and cleanup checks,
+use a task-specific temporary data directory; see
+[Contributing](contributing.md#resource-cleanup-contracts).
 
 ## Quality gates
 
@@ -96,7 +103,7 @@ The same checks as in CI:
 | --- | --- |
 | Python lint | `ruff check .` |
 | Format | `ruff format --check .` |
-| Python tests | `pytest -n auto` (parallel via pytest-xdist; omit `-n` for a single test or a debugger) |
+| Python tests | `tools/run-limited.sh pytest -n auto` (parallel via pytest-xdist; omit `-n` for a single test or a debugger) |
 | JS/CSS lint | `npm run lint` |
 | JS tests | `TZ=Europe/Berlin tools/run-limited.sh npm test` |
 | Container check | `docker build --check -f docker/Dockerfile .` |
@@ -122,6 +129,6 @@ A local `npx playwright test` outside the wrapper only prints a warning that no 
 ```
 
 !!! note "strict build"
-    `--strict` treats missing nav targets and broken links as errors. Always fix
-    warnings by creating the page or correcting the link, never by
-    lowering the `validation` settings.
+    `--strict` aborts on warnings, including broken links and anchors. CI separately
+    checks navigation targets with `tools/pipeline-docs.py output`. Fix the page or
+    link rather than lowering the `validation` settings.

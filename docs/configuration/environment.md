@@ -6,8 +6,8 @@ container restart.
 
 ## Encryption key
 
-justUp! creates an installation key in `data/crypto/encryption-key` on first start
-and records its identity in `data/crypto/key-state.db`. These paths are relative
+justUp! creates an installation key in `crypto/encryption-key` on first start
+and records its identity in `crypto/key-state.db`. These paths are relative
 to `JUSTUP_DATA_DIR`. The key encrypts stored secrets and derives separate keys
 for session-token hashes, form proofs and backup signatures.
 
@@ -40,7 +40,7 @@ installation key needed to decrypt stored secrets.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `JUSTUP_HOST` | `0.0.0.0` | Bind address in the container |
-| `JUSTUP_PORT` | `8000` | Bind port in the container; an invalid value falls back to `8000` with a warning |
+| `JUSTUP_PORT` | `8000` | Bind port in the container; non-numeric input falls back with a warning; values outside 1-65535 abort startup |
 | `TRUSTED_PROXIES` | empty | Proxy addresses trusted for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto` |
 | `LOG_LEVEL` | `INFO` | Log level (`CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`); access lines appear only at `DEBUG`. An invalid value falls back to `INFO` with a warning |
 

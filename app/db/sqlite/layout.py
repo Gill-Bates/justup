@@ -38,17 +38,10 @@ class _IndexShape(NamedTuple):
 _Layout = tuple[dict[str, _TableShape], dict[str, _IndexShape]]
 
 
-# Documented historical variants that stay accepted although they differ from the baseline DDL:
-# - alerts.active_incident: former version-10 databases may carry DEFAULT 0 while the new baseline
-#   carries DEFAULT 1. Every writer sets the column explicitly, so the default never applies.
-# - idx_recipients_phone: a former-current database may keep the non-unique/non-partial index while duplicate
-#   phone numbers exist (_ensure_unique_recipient_phone); only its table and columns are compared.
-_TOLERATED_COLUMN_DEFAULTS: dict[tuple[str, str], frozenset[str]] = {
-    ("alerts", "active_incident"): frozenset({"0", "1"}),
-}
+_TOLERATED_COLUMN_DEFAULTS: dict[tuple[str, str], frozenset[str]] = {}
 
 
-_TOLERATED_INDEX_VARIANTS = frozenset({"idx_recipients_phone"})
+_TOLERATED_INDEX_VARIANTS: frozenset[str] = frozenset()
 
 
 # Stored versions whose layout is the frozen version-1 layout (1 itself and the former-current stamp 10).
@@ -277,10 +270,6 @@ def _diff_layout(actual: _Layout, expected: _Layout) -> list[str]:
             expected_column, found = want.columns[column], have.columns[column]
             if expected_column == found:
                 continue
-            allowed = _TOLERATED_COLUMN_DEFAULTS.get((table, column), frozenset())
-            same_apart_from_default = found[:2] + found[3:] == expected_column[:2] + expected_column[3:]
-            if same_apart_from_default and {found[2] or "", expected_column[2] or ""} <= allowed:
-                continue
             diffs.append(
                 f"table {table}: column {column} is [{_describe_column(found)}], "
                 f"expected [{_describe_column(expected_column)}]"
@@ -300,9 +289,6 @@ def _diff_layout(actual: _Layout, expected: _Layout) -> list[str]:
         have_index = actual_indexes.get(index)
         if have_index is None:
             diffs.append(f"index {index}: missing")
-        elif index in _TOLERATED_INDEX_VARIANTS:
-            if (have_index.table, have_index.columns) != (want_index.table, want_index.columns):
-                diffs.append(f"index {index}: differs from the expected definition")
         elif have_index != want_index:
             diffs.append(f"index {index}: differs from the expected definition")
     return diffs

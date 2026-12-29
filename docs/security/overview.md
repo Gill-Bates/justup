@@ -29,8 +29,8 @@ Details: [Authentication](authentication.md), [Rate limiting](rate-limiting.md),
 - Outbound checks block loopback, link-local, and cloud metadata addresses, including
   `100.100.100.200`, `fd00:ec2::254` and `168.63.129.16`. Private RFC 1918 addresses are allowed.
 - Public IPs of traceroute hops may be sent over HTTPS to ipwho.is (and ip-api Pro with
-  a key), only when GeoLite2 is not precise enough and Enhanced Accuracy is on; the daily release check contacts api.github.com; flag images load from
-  jsDelivr in the web UI and from flagcdn.com in PDF reports (country codes only; optional). See [Best practices](best-practices.md#external-services).
+  a key), only when GeoLite2 is not precise enough and Enhanced Accuracy is on; the daily release check contacts api.github.com.
+  External services and local web flags: [Best practices](best-practices.md#external-services).
 - Settings > Network > Public outbound IPs connects directly (no proxy) to icanhazip.com and ipify.org over HTTPS, which sees the server's public address. The last confirmed address per IP version is stored with its flag, ASN and location. See [Network monitoring](../features/network-monitoring.md#public-outbound-ips).
 - justUp! enforces only `Content-Security-Policy: frame-ancestors 'self'` and sends a report-only policy for the rest; see [Best practices](best-practices.md#content-security-policy).
 

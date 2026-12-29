@@ -32,15 +32,15 @@ justUp! contacts these services:
 | --- | --- | --- |
 | ipwho.is, ip-api Pro (with key) | Enhanced Accuracy: hop geolocation when GeoLite2 is not precise enough (public IPs only, HTTPS) | Yes, off by default (`online_geo_fallback_enabled`) |
 | Provider lookup | ASN and ISP of target IPs | Yes (Settings > Network) |
-| icanhazip.com, ipify.org | Public outbound IPs card (Settings > Network): the services see the server's public address; run on tab open and Refresh, not stored | No (no request while the Network tab is closed) |
+| icanhazip.com, ipify.org | Public outbound IPs card (Settings > Network): services see the server's public address; the last confirmed address is retained | No (no request while the Network tab is closed) |
 | github.com (P3TERX GeoLite.mmdb mirror) | GeoLite2 City and ASN database download | Yes (`geoip_auto_update`) |
 | api.github.com | Daily release check | No |
-| jsDelivr | Country flag images in the web UI | No (falls back to country codes) |
 | flagcdn.com | Country flag images in PDF reports (optional, PNG over HTTPS) | No (falls back to the country code) |
 
 PDF reports request only `https://flagcdn.com/48x36/<code>.png` for the countries shown. flagcdn.com sees the
 server's public IP and which countries are requested, never target or hop addresses. Flags are not cached
 and are fetched again for every report; if the service is unreachable the report shows the country code only.
+Web UI flags are bundled and served locally at `/flags/`.
 
 Block outbound access at the network level if a service is not acceptable.
 The GeoLite2 download needs no MaxMind account or license key; check the GeoLite2 license terms for your use.

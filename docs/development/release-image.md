@@ -8,8 +8,8 @@ Release images are not bit-for-bit reproducible.
 |-------|-------------------|
 | Python base image | The release workflow (`.github/workflows/docker-build.yml`, step "Resolve rolling toolchain versions") resolves `python:3.14-slim` once per release to `python:3.14-slim@sha256:…` and passes it as `PYTHON_BASE` to both architecture builds. Both architectures therefore build on the same base index, even if the tag moves during the run. |
 | Rust toolchain of the libsignal stage | `RUST_IMAGE` in `docker/Dockerfile`, by tag and digest. |
-| Shared `gillbates-*` packages | Pinned by git tag in `pyproject.toml`, built once per run and architecture by the `wheels` job of `ci.yml` (BuildKit secret `python_libraries_token`, the `RELEASE_TOKEN` secret in CI). The tests install these wheels, and `deps-builder` installs the same ones from the named build context `wheels`; the image build has no git and no token. |
-| Vendored SSLyze | The local wheel in `docker/vendor/wheels/`, pinned by version in `pyproject.toml` and verified against `docker/vendor/PROVENANCE.json`. |
+| Shared `gillbates-*` packages | Releases named in `pyproject.toml`, source commits fixed in `uv.lock`, compiled once per run and architecture by the `wheels` job of `ci.yml` (BuildKit secret `python_libraries_token`, the `RELEASE_TOKEN` secret in CI). Tests and `deps-builder` reuse these wheels from the named build context `wheels`; the image build has no Git credentials. See [Shared packages](setup.md#shared-packages). |
+| SSLyze | Official `7.1.0` wheel, fetched and SHA-256/metadata-verified by `tools/verify-sslyze-wheel.py`, then reused in both architecture artifacts and the image builds. |
 | signal-cli | Resolved once per release from the latest GitHub release and shared by both builds. Its asset is checked against the SHA-256 digest GitHub publishes. |
 | Built architecture digests | The workflow records one image digest per architecture and builds the manifest from those digests. |
 

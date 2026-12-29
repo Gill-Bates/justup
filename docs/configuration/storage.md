@@ -7,7 +7,8 @@ All state is in one data directory (`JUSTUP_DATA_DIR`).
 | Path | Content |
 | --- | --- |
 | `sqlite/` | Configuration, users, targets, alerts, notifications (SQLite, WAL mode) |
-| `tsdb/` | Measurements per target and metric |
+| `tsdb/target-<id>.db` | One native SQLite measurement database per target, containing its metric series |
+| `crypto/` | Installation key and identity; see [Encryption key](environment.md#encryption-key) |
 | `pdf_reports/` | Generated PDF reports |
 | `signal/` | signal-cli account and state |
 | `geoip/` | GeoLite2 City and ASN databases |
@@ -30,20 +31,16 @@ days 5-minute, longer ranges hourly.
 Availability metrics keep the minimum per bucket, so an outage never disappears.
 `http_status` is not rolled up; its history is the raw 30 days.
 
-Housekeeping runs daily. It also compresses closed days to save about 80 % of the
-measurement storage. Compression of existing data runs in the background after an
-upgrade; all data stays readable.
-
-!!! warning "Downgrading"
-    Releases before the compressed format ignore the compressed history and show
-    a shorter range. Upgrade again or restore a backup to see it. Details:
-    [Database maintenance](../development/database-maintenance.md#rollback-and-downgrade).
+Daily housekeeping flushes and compresses native chunks, builds rollups, applies
+retention and checkpoints each target database. The store does not read or import
+JSONL history. Details: [Database maintenance](../development/database-maintenance.md#measurements-tsdb).
 
 ## Deleting a target
 
-Deleting a target removes its measurement files first and the database row in the
-same request. If the files cannot be removed completely, the row is kept and the
-request fails with `500`; nothing is lost and a repeat succeeds.
+Deleting a target drains active measurement operations before removing its files
+and committing the database row deletion. A drain timeout leaves the files and row
+intact for retry. If file removal fails, the row is kept and the request fails with
+`500`; some files may already have been removed. Fix the storage error before retrying.
 
 !!! warning "Known limitation (1.0)"
     If the database commit fails after file removal, the target remains with an

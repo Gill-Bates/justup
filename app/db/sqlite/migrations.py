@@ -34,7 +34,6 @@ from .schema import (
     IncompatibleSchemaError,
     _create_baseline_schema,
     _ensure_recipient_triggers,
-    _ensure_unique_recipient_phone,
     get_schema_version,
 )
 from .users import ensure_user_recipients
@@ -153,7 +152,6 @@ def init_schema(conn: sqlite3.Connection) -> None:
                 raise _drift_error(conn, locked, diffs)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         else:
-            _ensure_unique_recipient_phone(conn)
             _ensure_recipient_triggers(conn)
             if healed := ensure_user_recipients(conn):
                 _log.warning("Created a missing recipient for %d user(s); the database was changed directly", healed)

@@ -109,7 +109,7 @@ result) stays pinned at the end, so the status is always visible.
 ## Map
 
 The map is drawn in the browser with Leaflet and a base map served by justUp!. No
-external tile service is used. Country flags load from jsDelivr; if that is blocked,
+external tile service is used. Country flags are bundled and served locally; if an image cannot load,
 the table shows the two-letter country code.
 
 The map shows one continuous chain from the first mappable hop to the destination,

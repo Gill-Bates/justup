@@ -567,37 +567,7 @@ _RECIPIENT_PHONE_UNIQUE_DDL = (
 )
 
 
-def _ensure_unique_recipient_phone(conn: sqlite3.Connection) -> None:
-    """Upgrade a non-unique ``idx_recipients_phone`` of a restamped former version-10 database to the unique one.
-
-    Existing duplicates are only reported; nothing is deleted and the old index stays in place.
-    Until they are merged, create_recipient()/update_recipient() still refuse any new duplicate
-    atomically (DuplicatePhoneError), so the set of duplicates can only shrink.
-    """
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_recipients_phone'"
-    ).fetchone()
-    if row is None or "UNIQUE" in (row[0] or "").upper():
-        return
-    duplicates = conn.execute(
-        "SELECT COUNT(*) FROM (SELECT phone FROM recipients WHERE phone IS NOT NULL AND phone != '' "
-        "GROUP BY phone HAVING COUNT(*) > 1)"
-    ).fetchone()[0]
-    if duplicates:
-        _log.warning(
-            "recipients: %d phone number(s) exist more than once; the unique phone index was not created. "
-            "Existing duplicates are kept and new ones are rejected. Edit or delete the duplicate recipients "
-            "(Settings > Recipients), then restart to enable the unique index.",
-            duplicates,
-        )
-        return
-    conn.execute("DROP INDEX idx_recipients_phone")
-    conn.execute(_RECIPIENT_PHONE_UNIQUE_DDL)
-
-
-# Version 1 is the baseline of the reset schema history; version 2 links recipients to users (migration 1 -> 2).
-# The former-current stamp 10 has the version-1 layout and is migrated like version 1. Other historical
-# layouts are refused without changes.
+# Only this schema version is accepted; empty databases receive the current baseline.
 SCHEMA_VERSION = 2
 
 # Dashboard summary (resolved / acknowledged in the last 24 h): range scans on their own timestamps.

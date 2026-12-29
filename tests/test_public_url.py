@@ -268,6 +268,8 @@ def test_saved_custom_template_without_cta_block_is_not_modified(conn, client):
 def test_signal_text_contains_target_link_only_with_public_hostname(conn, client, status):
     tid = _target(conn)
     dispatcher = NotificationDispatcher(conn)
+    key = SettingKeys.SIGNAL_MESSAGE_TEMPLATE_UP if status == "resolved" else SettingKeys.SIGNAL_MESSAGE_TEMPLATE_DOWN
+    sqlite_db.set_setting(conn, key, "{{target.name}}\n{{#if cta}}Link: {{system.url}}{{/if cta}}")
     without = dispatcher._render_signal_message(_alert(tid, status))  # noqa: SLF001
     assert "http" not in without and "#" not in without
     assert "{{" not in without

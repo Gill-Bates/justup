@@ -346,16 +346,19 @@ def _phone_index_sql(conn: sqlite3.Connection) -> str:
     return conn.execute("SELECT sql FROM sqlite_master WHERE name = 'idx_recipients_phone'").fetchone()[0]
 
 
-def test_init_upgrades_non_unique_phone_index_when_data_is_clean(db_path: Path) -> None:
+def test_init_rejects_non_unique_phone_index_without_upgrading(db_path: Path) -> None:
     conn = sqlite_db.connect(db_path)
     sqlite_db.init_schema(conn)
     _downgrade_phone_index(conn)
-    sqlite_db.init_schema(conn)
-    assert "UNIQUE" in _phone_index_sql(conn)
+    before = conn.execute("SELECT type, name, sql FROM sqlite_schema ORDER BY type, name").fetchall()
+    with pytest.raises(sqlite_db.IncompatibleSchemaError, match="idx_recipients_phone"):
+        sqlite_db.init_schema(conn)
+    assert "UNIQUE" not in _phone_index_sql(conn)
+    assert conn.execute("SELECT type, name, sql FROM sqlite_schema ORDER BY type, name").fetchall() == before
     sqlite_db.close_connection(conn)
 
 
-def test_init_keeps_existing_duplicate_phones_and_old_index(db_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_init_rejects_duplicate_phones_and_keeps_database_unchanged(db_path: Path) -> None:
     conn = sqlite_db.connect(db_path)
     sqlite_db.init_schema(conn)
     _downgrade_phone_index(conn)
@@ -365,11 +368,12 @@ def test_init_keeps_existing_duplicate_phones_and_old_index(db_path: Path, caplo
             (name,),
         )
     conn.commit()
-    with caplog.at_level("WARNING"):
+    before = conn.execute("SELECT * FROM recipients ORDER BY id").fetchall()
+    with pytest.raises(sqlite_db.IncompatibleSchemaError, match="idx_recipients_phone"):
         sqlite_db.init_schema(conn)
     assert conn.execute("SELECT COUNT(*) FROM recipients").fetchone()[0] == 2
     assert "UNIQUE" not in _phone_index_sql(conn)
-    assert "phone number" in caplog.text and "new ones are rejected" in caplog.text
+    assert conn.execute("SELECT * FROM recipients ORDER BY id").fetchall() == before
     sqlite_db.close_connection(conn)
 
 

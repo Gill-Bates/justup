@@ -1696,7 +1696,27 @@ def test_signal_template_defaults_apply_on_both_routes_when_missing_or_empty(con
     if stored is not None:
         sqlite_db.set_setting(conn, SettingKeys.SIGNAL_MESSAGE_TEMPLATE_DOWN, stored)
         sqlite_db.set_setting(conn, SettingKeys.SIGNAL_MESSAGE_TEMPLATE_UP, stored)
-    expected = {"down": DEFAULT_SIGNAL_TEMPLATE_DOWN, "up": DEFAULT_SIGNAL_TEMPLATE_UP}
+    expected = {
+        "down": (
+            "{{status.emoji}} [ {{target.name}} ] \n"
+            "{{status.text}} ⬇️\n"
+            "——————————————————\n"
+            "Service:   {{alert.reason}}\n"
+            "Started:   {{alert.started_at}}"
+        ),
+        "up": (
+            "{{status.emoji}} [ {{target.name}} ]\n"
+            "{{status.text}} ⬆️\n"
+            "———————————————————\n"
+            "Host:          {{target.host}}\n"
+            "Service:     {{alert.reason}}\n"
+            "Started:     {{alert.started_at}}\n"
+            "Resolved:  {{alert.resolved_at}}\n"
+            "Duration:   {{alert.duration}}"
+        ),
+    }
+    assert expected["down"] == DEFAULT_SIGNAL_TEMPLATE_DOWN
+    assert expected["up"] == DEFAULT_SIGNAL_TEMPLATE_UP
     client = _client(conn, settings.router, user=_mk_user(conn, "root", admin=True))
     assert client.get("/settings/signal/template").json() == expected
     monkeypatch.setattr(frontend, "require_admin_htmx", lambda request, conn: {"id": 1, "is_admin": 1})

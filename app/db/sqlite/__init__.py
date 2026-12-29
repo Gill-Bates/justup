@@ -232,7 +232,6 @@ from .schema import (
     SCHEMA_VERSION,
     IncompatibleSchemaError,
     _create_baseline_schema,
-    _ensure_unique_recipient_phone,
     get_schema_version,
 )
 from .schema_notifications import (
