@@ -355,7 +355,7 @@ code.tr-ip {
 .tr-step-btn[aria-pressed="true"] .tr-step-dot {
     border-color: var(--bs-primary);
     background: var(--bs-primary);
-    color: var(--bs-white);
+    color: var(--ju-primary-contrast);
 }
 
 .tr-step-chevron {
