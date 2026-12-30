@@ -54,6 +54,14 @@ def _seed_score(score: float):
     quality_probe._last_score = score
 
 
+def test_total_outage_does_not_carry_old_score_into_recovery():
+    assert _run_probe([10.0] * 5, 5, min_score=60).state == "ok"
+    assert _run_probe([None] * 5, 5, min_score=60).state == "down"
+    recovered = _run_probe([825.0] * 4 + [None], 5, min_score=60)
+    assert recovered.state == "degraded"
+    assert recovered.score == 55.0
+
+
 def test_quality_current_keeps_targets_and_adds_country_details(monkeypatch):
     targets = ["https://1.1.1.1:443/path", "2001:4860:4860::8888", "example.org", "8.8.8.8"]
     monkeypatch.setattr(quality_api, "get_quality_targets", lambda: targets)

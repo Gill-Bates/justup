@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import socket
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -91,6 +92,51 @@ def test_ping_falls_back_to_second_family():
     with p[0], p[1], p[2], p[3], mock.patch("subprocess.run", side_effect=run):
         result = asyncio.run(checks.ping("dual.example", timeout_seconds=4))
     assert result.ok and seen == [V6, V4]
+
+
+def test_certificate_falls_back_to_ipv4_and_keeps_hostname(monkeypatch):
+    monkeypatch.setattr(checks, "_resolve_probe_addresses", mock.AsyncMock(return_value=[V6, V4]))
+    socket_context = mock.MagicMock()
+    tls = mock.MagicMock()
+    tls.wrap_socket.return_value.__enter__.return_value.getpeercert.return_value = b"certificate"
+    connect = mock.Mock(side_effect=[OSError(101, "network unreachable"), socket_context])
+    monkeypatch.setattr(socket, "create_connection", connect)
+    monkeypatch.setattr(checks.ssl, "create_default_context", lambda: tls)
+    monkeypatch.setattr(
+        checks.x509, "load_der_x509_certificate", lambda _der: SimpleNamespace(not_valid_after_utc=utcnow())
+    )
+    result = asyncio.run(checks.cert_expiration("dual.example", timeout_seconds=4))
+    assert result.ok
+    assert [call.args[0][0] for call in connect.call_args_list] == [V6, V4]
+    assert tls.wrap_socket.call_args.kwargs["server_hostname"] == "dual.example"
+
+
+@pytest.mark.parametrize("skip", [False, True])
+@pytest.mark.parametrize("port", ["99999", "abc"])
+def test_invalid_url_port_is_reported_as_check_failure(skip, port):
+    result = asyncio.run(checks.http_head(f"http://example.com:{port}/", skip_ssrf_check=skip))
+    assert not result.ok and result.detail == "invalid URL format"
+
+
+def test_ping_network_unreachable_is_retryable():
+    with (
+        mock.patch.object(checks, "_resolve_probe_addresses", mock.AsyncMock(return_value=[V4])),
+        mock.patch("subprocess.run", return_value=mock.Mock(returncode=1, stdout="Network is unreachable", stderr="")),
+    ):
+        result = asyncio.run(checks.ping("dual.example"))
+    assert checks.is_retryable_detail(result.detail)
+
+
+def test_scheduled_backup_receives_the_configured_database(tmp_path, monkeypatch):
+    from app.utils import scheduled_backup
+
+    db_path = tmp_path / "custom.db"
+    sched = scheduler.MonitorScheduler(get_conn=lambda: None, tsdb_dir=tmp_path / "tsdb", db_path=db_path)
+    sched._next_scheduled_backup_at = utcnow() - timedelta(seconds=1)
+    run = mock.Mock()
+    monkeypatch.setattr(scheduled_backup, "run_scheduled_backup", run)
+    asyncio.run(sched._run_scheduled_backup(utcnow()))
+    run.assert_called_once_with(db_path=db_path, data_dir=tmp_path)
 
 
 def test_status_write_failure_defers_alert(db_path, tmp_path):

@@ -9,7 +9,7 @@
 # process and keeps it available: readiness handshake on every start, bounded restarts with
 # exponential backoff, and a status file the web process can read. A worker failure never
 # stops the web server; scans then report "unavailable" with the reason from the status file.
-# Started by docker/entrypoint.sh as root, in the background, before it execs the web process.
+# Started by docker/entrypoint.sh as root alongside the unprivileged web process.
 
 set -u
 

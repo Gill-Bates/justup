@@ -251,27 +251,28 @@ async def _resolve_host_via_public_dns_first_answer(
 
     # Wait for first successful answer; if first completion is None, keep waiting.
     deadline = loop.time() + (query_timeout_seconds * 1.25)
-    while tasks:
-        remaining = max(0.0, deadline - loop.time())
-        if remaining <= 0.0:
-            break
-        done, pending = await asyncio.wait(tasks, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
-        if not done:
-            break
-        for finished in done:
-            try:
-                ip = finished.result()
-            except Exception:  # noqa: BLE001 - any task failure degrades to no-IP
-                ip = None
-            if ip:
-                for p in pending:
-                    p.cancel()
-                _DNS_NEG_CACHE.pop(hostname, None)
-                return ip
-        tasks = pending
-
-    for p in tasks:
-        p.cancel()
+    try:
+        while tasks:
+            remaining = max(0.0, deadline - loop.time())
+            if remaining <= 0.0:
+                break
+            done, pending = await asyncio.wait(tasks, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+            if not done:
+                break
+            tasks = pending
+            for finished in done:
+                try:
+                    ip = finished.result()
+                except Exception:  # noqa: BLE001 - any task failure degrades to no-IP
+                    ip = None
+                if ip:
+                    _DNS_NEG_CACHE.pop(hostname, None)
+                    return ip
+    finally:
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
     # Limit cache size to prevent unbounded memory growth
     if len(_DNS_NEG_CACHE) >= DNS_NEG_CACHE_MAX_SIZE:
         _DNS_NEG_CACHE.clear()
@@ -355,6 +356,7 @@ async def _validate_url(url: str) -> tuple[bool, str | None]:
     """
     try:
         parsed = urlparse(url)
+        _ = parsed.port
     except ValueError:
         return False, "invalid URL format"
 
@@ -542,7 +544,10 @@ async def ping(host: str, timeout_seconds: int = 4, *, skip_ssrf_check: bool = F
         out_lower = out.lower()
         if "unreachable" in out_lower or "host unknown" in out_lower:
             # Hard failure: network/DNS issue
-            detail = "unreachable" if "unreachable" in out_lower else "host unknown"
+            if "network is unreachable" in out_lower or NETWORK_UNREACHABLE in out_lower:
+                detail = NETWORK_UNREACHABLE
+            else:
+                detail = "unreachable" if "unreachable" in out_lower else "host unknown"
         elif lat >= (timeout_seconds * 1000 * 0.9):
             # Timeout: uncertain state (latency near timeout)
             detail = "timeout"
@@ -646,9 +651,12 @@ async def http_head(
     # Lazy import: httpx is only needed if this check is enabled.
     import httpx
 
-    parsed = urlparse(url)
-    hostname = parsed.hostname
-    port = parsed.port
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return CheckResult(ok=False, detail="invalid URL format")
     scheme = parsed.scheme
 
     host_header = _host_header(hostname, port, scheme)
@@ -806,13 +814,13 @@ async def cert_expiration(
             timeout_seconds: Connection timeout
             skip_ssrf_check: If True, skip SSRF validation
     """
-    connect_host, _ = await _resolve_probe_target(host, skip_ssrf_check=skip_ssrf_check)
-    if connect_host is None:
+    addresses = await _resolve_probe_addresses(host, skip_ssrf_check=skip_ssrf_check)
+    if not addresses:
         return CheckResult(ok=False, detail="blocked host")
     # A DNS target is verified against its name, an IP target against its IP SAN; never against connect_host.
     server_hostname = host
 
-    def _fetch(verify: bool, timeout: float) -> bytes | None:
+    def _fetch(connect_host: str, verify: bool, timeout: float) -> bytes | None:
         ctx = ssl.create_default_context()
         if not verify:
             # Disable TLS verification to still retrieve the certificate (internal/test systems).
@@ -831,19 +839,37 @@ async def cert_expiration(
         # The retry's timeout is capped to the budget left after the first attempt.
         deadline = time.monotonic() + timeout_seconds
         retried = False
+        der = None
+        last_error = "timeout"
         try:
-            try:
-                der = _fetch(not ignore_cert_errors, timeout_seconds)
-            except ssl.SSLCertVerificationError as e:
-                if e.verify_code != _X509_V_ERR_CERT_HAS_EXPIRED:
-                    raise
+            for connect_host in addresses:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return CheckResult(ok=False, detail="timeout")
-                # An expired certificate must still report its (negative) remaining time.
-                retried = True
-                der = _fetch(False, remaining)
-        except OSError as e:
+                retried = False
+                try:
+                    try:
+                        der = _fetch(
+                            connect_host,
+                            not ignore_cert_errors,
+                            min(remaining, _attempt_budget(timeout_seconds, len(addresses))),
+                        )
+                    except ssl.SSLCertVerificationError as e:
+                        if e.verify_code != _X509_V_ERR_CERT_HAS_EXPIRED:
+                            raise
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            return CheckResult(ok=False, detail="timeout")
+                        retried = True
+                        der = _fetch(connect_host, False, remaining)
+                    break
+                except ssl.SSLError:
+                    raise
+                except OSError as e:
+                    last_error = _normalize_error_type(e)
+            else:
+                return CheckResult(ok=False, detail=last_error)
+        except ssl.SSLError as e:
             return CheckResult(ok=False, detail=_normalize_error_type(e))
         except ValueError:
             # wrap_socket rejects a server_hostname it cannot use for hostname verification.

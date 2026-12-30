@@ -271,6 +271,7 @@ async def run_quality_probe() -> QualityResult:
     Returns:
         QualityResult with score, latency, success ratio, and state.
     """
+    global _last_score
     targets = get_quality_targets()
     rtt_threshold = get_rtt_threshold()
     min_score = get_min_score()
@@ -336,6 +337,8 @@ async def run_quality_probe() -> QualityResult:
     # when most targets are unreachable.
     min_required = max(2, len(targets) // 3)
     if len(rtts) < min_required:
+        with _score_lock:
+            _last_score = None
         _log.warning(
             "Quality probe: only %d/%d targets reachable (min %d required) -> state=down",
             len(rtts),
@@ -362,7 +365,6 @@ async def run_quality_probe() -> QualityResult:
 
     # Apply asymmetric EMA smoothing: fast drop on degradation, slow recovery
     # This prevents delayed failure detection while avoiding alert flapping.
-    global _last_score
     with _score_lock:
         if _last_score is not None:
             if raw_score < _last_score:

@@ -23,6 +23,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -400,9 +401,12 @@ UDP_HARD_TIMEOUT_MARGIN_SECONDS = 15.0
 class MonitorScheduler:
     """Periodic scheduler that runs checks, writes metrics, and updates cached status."""
 
-    def __init__(self, *, get_conn: Callable[[], Any], tsdb_dir, refresh_seconds: int = 30):
+    def __init__(
+        self, *, get_conn: Callable[[], Any], tsdb_dir, db_path: Path | None = None, refresh_seconds: int = 30
+    ):
         self._get_conn = get_conn
         self._tsdb_dir = tsdb_dir
+        self._db_path = db_path if db_path is not None else Path(tsdb_dir).parent / "sqlite" / "justup.db"
         self._refresh_seconds = max(5, int(refresh_seconds))
         self._stop = asyncio.Event()
         self._notification_stop = asyncio.Event()
@@ -1433,37 +1437,38 @@ class MonitorScheduler:
                     snapshot["http_latency_ms"] = lat_ms
                     snapshot["http_status"] = http_code
 
-                # Cert Expiration (informational only)
-                snapshot["cert_days_left"] = None
-                cert_host = None
-                cert_port = 443
-                if cfg["enable_cert_expiration"]:
-                    try:
-                        cert_host, cert_port = resolve_cert_target(cfg)
-                    except ValueError as e:
-                        _log.warning("Target %s: invalid certificate target configuration: %s", target_id, e)
-                        cert_host = cfg.get("cert_host") or cfg.get("host")
-                if cert_host:
-                    res = await checks.cert_expiration(
-                        cert_host,
-                        cert_port,
-                        ignore_cert_errors=cfg.get("ignore_cert_errors", False),
-                    )
-                    if isinstance(res.value, dict) and "remaining_days" in res.value:
-                        # floor: negative only once the expiry time has actually passed
-                        days_left = math.floor(res.value["remaining_days"])
-                        snapshot["cert_days_left"] = days_left
-                        _log.debug("Target %s: cert check OK, %d days left", target_id, days_left)
-                    else:
-                        _log.warning(
-                            "Target %s: cert check failed for %s:%d - %s",
-                            target_id,
+                if attempt == 0:
+                    # Cert Expiration (informational only)
+                    snapshot["cert_days_left"] = None
+                    cert_host = None
+                    cert_port = 443
+                    if cfg["enable_cert_expiration"]:
+                        try:
+                            cert_host, cert_port = resolve_cert_target(cfg)
+                        except ValueError as e:
+                            _log.warning("Target %s: invalid certificate target configuration: %s", target_id, e)
+                            cert_host = cfg.get("cert_host") or cfg.get("host")
+                    if cert_host:
+                        res = await checks.cert_expiration(
                             cert_host,
                             cert_port,
-                            res.detail if res else "no result",
+                            ignore_cert_errors=cfg.get("ignore_cert_errors", False),
                         )
-                elif cfg["enable_cert_expiration"]:
-                    _log.warning("Target %s: cert check enabled but no host could be determined", target_id)
+                        if isinstance(res.value, dict) and "remaining_days" in res.value:
+                            # floor: negative only once the expiry time has actually passed
+                            days_left = math.floor(res.value["remaining_days"])
+                            snapshot["cert_days_left"] = days_left
+                            _log.debug("Target %s: cert check OK, %d days left", target_id, days_left)
+                        else:
+                            _log.warning(
+                                "Target %s: cert check failed for %s:%d - %s",
+                                target_id,
+                                cert_host,
+                                cert_port,
+                                res.detail if res else "no result",
+                            )
+                    elif cfg["enable_cert_expiration"]:
+                        _log.warning("Target %s: cert check enabled but no host could be determined", target_id)
 
                 # TCP Connect (Multi-Port)
                 if cfg["enable_tcp_connect"]:
@@ -2137,33 +2142,37 @@ class MonitorScheduler:
             pending = self._service_previews.get(token)
             if pending is None or pending.owner_id != owner_id or pending.target_id != target_id:
                 raise LookupError("Service detection preview not found")
+            if utcnow() - pending.created_at >= SERVICE_PREVIEW_TTL:
+                del self._service_previews[token]
+                raise ValueError("Service detection preview expired")
+            generation = maintenance.current_generation()
+            with (
+                maintenance.work_section(generation),
+                self._db_conn() as conn,
+                sqlite_db.transaction(conn, immediate=True),
+            ):
+                current = sqlite_db.get_target(conn, target_id)
+                if current is None or current["updated_at"] != pending.target_updated_at:
+                    raise ValueError("Target changed after service detection")
+                stored = {(r["protocol"], r["port"]): r for r in sqlite_db.list_network_ports(conn, target_id)}
+                for candidate in pending.candidates:
+                    row = stored.get((candidate.protocol, candidate.port))
+                    if row is None or _service_baseline(row) != candidate.previous:
+                        raise ValueError("Service metadata changed after detection")
+                for candidate in pending.candidates:
+                    adopt = candidate.kind in {"service_changed", "identified"}
+                    sqlite_db.record_service_observation(
+                        conn,
+                        target_id,
+                        candidate.protocol,
+                        candidate.port,
+                        identity=checks.SERVICE_IDENTIFIED,
+                        detail=candidate.assessment.detail,
+                        service=candidate.service,
+                        adopt=adopt,
+                        version=candidate.assessment.version,
+                    )
             del self._service_previews[token]
-        if utcnow() - pending.created_at >= SERVICE_PREVIEW_TTL:
-            raise ValueError("Service detection preview expired")
-        generation = maintenance.current_generation()
-        with maintenance.work_section(generation), self._db_conn() as conn:
-            current = sqlite_db.get_target(conn, target_id)
-            if current is None or current["updated_at"] != pending.target_updated_at:
-                raise ValueError("Target changed after service detection")
-            stored = {(r["protocol"], r["port"]): r for r in sqlite_db.list_network_ports(conn, target_id)}
-            for candidate in pending.candidates:
-                row = stored.get((candidate.protocol, candidate.port))
-                if row is None or _service_baseline(row) != candidate.previous:
-                    raise ValueError("Service metadata changed after detection")
-            for candidate in pending.candidates:
-                adopt = candidate.kind in {"service_changed", "identified"}
-                sqlite_db.record_service_observation(
-                    conn,
-                    target_id,
-                    candidate.protocol,
-                    candidate.port,
-                    identity=checks.SERVICE_IDENTIFIED,
-                    detail=candidate.assessment.detail,
-                    service=candidate.service,
-                    adopt=adopt,
-                    version=candidate.assessment.version,
-                )
-            conn.commit()
         return [candidate.public() for candidate in pending.candidates]
 
     def _write_metric_points(

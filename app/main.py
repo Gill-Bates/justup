@@ -231,7 +231,10 @@ async def _lifespan(app: FastAPI):
 
         _log.info("Starting scheduler...")
         scheduler = MonitorScheduler(
-            get_conn=_db_conn_factory, tsdb_dir=cfg.tsdb_dir, refresh_seconds=config.MONITOR_REFRESH_SECONDS
+            get_conn=_db_conn_factory,
+            tsdb_dir=cfg.tsdb_dir,
+            db_path=cfg.db_path,
+            refresh_seconds=config.MONITOR_REFRESH_SECONDS,
         )
         # One watchdog restarts every background service with backoff; scheduler hangs are detected by heartbeat.
         # Crashes, degradation and recovery reach the admin inbox through the sink's own DB connection,

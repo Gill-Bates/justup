@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
+import sys
+import time
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -28,12 +31,60 @@ def test_entrypoint_exists_and_parses():
     subprocess.run(["bash", "-n", str(ENTRYPOINT)], check=True)
 
 
-def test_entrypoint_requires_gosu_and_ends_with_privilege_drop():
+def test_entrypoint_requires_gosu_and_drops_application_privileges():
     text = ENTRYPOINT.read_text()
     assert "command -v gosu" in text
-    assert text.rstrip().splitlines()[-1].strip() == 'exec gosu justup "$@"'
+    assert 'gosu justup "$@" &' in text
     # No branch may exec the application as root.
     assert [line for line in text.splitlines() if line.strip().startswith("exec ") and "gosu" not in line] == []
+
+
+@pytest.mark.parametrize("terminate", [False, True])
+def test_entrypoint_stops_worker_and_preserves_web_exit_status(tmp_path, terminate):
+    gosu = tmp_path / "gosu"
+    gosu.write_text('#!/bin/sh\nshift\nexec "$@"\n')
+    gosu.chmod(0o755)
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import pathlib, signal, sys, time\n"
+        "path = pathlib.Path(sys.argv[1])\n"
+        "signal.signal(signal.SIGTERM, lambda *_: (path.write_text('stopped'), sys.exit(42)))\n"
+        "path.write_text('ready')\n"
+        "time.sleep(float(sys.argv[2]))\n"
+        "sys.exit(23)\n"
+    )
+    worker, web = tmp_path / "worker", tmp_path / "web"
+    tail = ENTRYPOINT.read_text().split('gosu justup "$@" &', 1)[1]
+    script = '"$PYTHON" "$CHILD" "$WORKER" 30 &\nworker_supervisor_pid=$!\ngosu justup "$@" &' + tail
+    process = subprocess.Popen(
+        ["bash", "-c", script, "entrypoint-test", sys.executable, str(child), str(web), "30" if terminate else "1"],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PYTHON": sys.executable,
+            "CHILD": str(child),
+            "WORKER": str(worker),
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (worker.exists() and web.exists()):
+            time.sleep(0.01)
+        assert worker.read_text() == web.read_text() == "ready"
+        if terminate:
+            process.send_signal(signal.SIGTERM)
+        process.communicate(timeout=10)
+        assert process.returncode == (42 if terminate else 23)
+        assert worker.read_text() == "stopped"
+        if terminate:
+            assert web.read_text() == "stopped"
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
 
 
 @pytest.mark.parametrize(

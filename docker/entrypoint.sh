@@ -141,11 +141,13 @@ echo "🔎 Nmap worker supervisor started (status: ${NMAP_WORKER_STATUS_FILE:-/r
 gosu justup "$@" &
 web_pid=$!
 stopping=0
-
 shutdown() {
-    stopping=1
-    kill -s "$1" "$worker_supervisor_pid" 2>/dev/null || :
-    gosu justup kill -s "$1" "$web_pid" 2>/dev/null || :
+    trap '' TERM INT
+    kill -s TERM "$worker_supervisor_pid" 2>/dev/null || :
+    if [ "$1" != EXIT ]; then
+        stopping=1
+        gosu justup kill -s "$1" "$web_pid" 2>/dev/null || :
+    fi
 }
 trap 'shutdown TERM' TERM
 trap 'shutdown INT' INT
@@ -153,8 +155,10 @@ trap 'shutdown INT' INT
 status=0
 wait "$web_pid" || status=$?
 if [ "$stopping" -eq 1 ]; then
+    status=0
     wait "$web_pid" || status=$?
+else
+    shutdown EXIT
 fi
-kill -TERM "$worker_supervisor_pid" 2>/dev/null || :
 wait "$worker_supervisor_pid" || :
 exit "$status"
