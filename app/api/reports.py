@@ -13,7 +13,6 @@ import logging
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -33,7 +32,7 @@ from ..services.pdf_worker import (
 from ..utils.constants import VALID_PDF_PAGE_SIZES
 from ..utils.deps import get_conn, get_tsdb_dir
 from ..utils.rate_limit import RATE_LIMIT_PDF, rate_limit
-from ..utils.report_metrics import collect_report_inputs, fetch_metric_data, report_filename
+from ..utils.report_metrics import collect_report_inputs, report_filename
 from ..utils.settings_cache import is_pdf_export_enabled, use_utc_pdf
 from ..utils.time import parse_utc, utcnow
 from .auth import get_current_user
@@ -102,11 +101,6 @@ def _parse_datetime(value: str | None, param_name: str = "datetime") -> datetime
         return parse_utc(value, strict=True)
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid datetime format for '{param_name}': {value}") from None
-
-
-async def _fetch_metric_data_async(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-    """Run the blocking TSDB fetch in the threadpool to keep the event loop free."""
-    return await run_in_threadpool(fetch_metric_data, *args, **kwargs)
 
 
 def _validate_report_range(

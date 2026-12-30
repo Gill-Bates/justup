@@ -62,9 +62,6 @@ _NOTIFICATION_TASK_ERROR = "Notification task failed; see server log"
 router = APIRouter(prefix="/targets", tags=["targets"])
 
 
-_get_client_ip = audit_client_ip
-
-
 def _validate_http_url(url) -> str | None:
     """
     Validate and normalize HTTP URL for target configuration.
@@ -108,11 +105,6 @@ def _get_username(user) -> str:
     return str(user)
 
 
-def _norm_host(v: str | None) -> str | None:
-    """Normalize hostname (lowercase, strip whitespace and trailing dot)."""
-    return normalize_host(v)
-
-
 def _validate_tcp_ports(ports: str | None) -> str:
     """
     Validate and normalize TCP ports string.
@@ -153,7 +145,7 @@ def _scan_result_for_target(scan_id: str | None, owner_id: int, target) -> tuple
         return None, ()
     job = completed_job(scan_id, owner_id)
     covered = (
-        tuple(p for p, h in protocol_scan_hosts(target).items() if h and _norm_host(h) == _norm_host(job.host))
+        tuple(p for p, h in protocol_scan_hosts(target).items() if h and normalize_host(h) == normalize_host(job.host))
         if job is not None
         else ()
     )
@@ -284,17 +276,17 @@ def _prepare_create_values(payload: TargetCreate) -> dict:
         "enable_cert_expiration": enable_cert_expiration,
         "enable_tcp_connect": values.get("enable_tcp_connect", False),
         "enable_udp_scan": values.get("enable_udp_scan", False),
-        "ping_host": _norm_host(values.get("ping_host")),
+        "ping_host": normalize_host(values.get("ping_host")),
         "http_url": http_url,
         "http_username": values.get("http_username"),
         "http_password": _encrypt_password(values.get("http_password")),
-        "cert_host": _norm_host(values.get("cert_host")),
+        "cert_host": normalize_host(values.get("cert_host")),
         "cert_port": values.get("cert_port"),
         "ignore_cert_errors": values.get("ignore_cert_errors", False),
-        "tcp_host": _norm_host(values.get("tcp_host")),
+        "tcp_host": normalize_host(values.get("tcp_host")),
         "tcp_ports": _validate_tcp_ports(values.get("tcp_ports")),
         "udp_ports": _validate_udp_ports(values.get("udp_ports")),
-        "host": _norm_host(values["host"]),
+        "host": normalize_host(values["host"]),
         "max_retries": values.get("max_retries", 5),
         "down_alert_delay_minutes": values.get("down_alert_delay_minutes", DEFAULT_TARGET_DOWN_ALERT_DELAY_MINUTES),
         "auto_close_alert": values.get("auto_close_alert", True),
@@ -389,7 +381,7 @@ def create(payload: TargetCreate, request: Request, conn=Depends(get_conn), _use
         notifications.notify_target_created(conn, target_id=new_id, name=values_db["name"], actor=_user)
     event_bus.publish("target.changed", {"target_id": new_id})
 
-    client_ip = _get_client_ip(request)
+    client_ip = audit_client_ip(request)
     _log.info(
         "Target created: %s (id=%d)",
         values_db["name"],
@@ -481,10 +473,10 @@ def _patch_locked(target_id: int, payload: TargetUpdate, conn, owner_id: int | N
         patch_db["udp_ports"] = _validate_udp_ports(patch_payload["udp_ports"])
 
     if "host" in patch_payload:
-        patch_db["host"] = _norm_host(patch_payload["host"])
+        patch_db["host"] = normalize_host(patch_payload["host"])
     for k in ("ping_host", "cert_host", "tcp_host"):
         if k in patch_payload:
-            patch_db[k] = _norm_host(patch_payload[k])
+            patch_db[k] = normalize_host(patch_payload[k])
     if "http_username" in patch_payload:
         patch_db["http_username"] = patch_payload["http_username"]
     if "http_url" in patch_payload:
@@ -569,10 +561,10 @@ def _patch_locked(target_id: int, payload: TargetUpdate, conn, owner_id: int | N
 
     if patch_db:
         sqlite_db.update_target(conn, target_id=target_id, patch=patch_db, manage_transaction=False)
-    host_changed = _norm_host(effective["host"]) != _norm_host(existing["host"])
+    host_changed = normalize_host(effective["host"]) != normalize_host(existing["host"])
     # TCP scans tcp_host (falling back to host); UDP scans host only, so each protocol resets on its own host.
     old_hosts, new_hosts = protocol_scan_hosts(existing), protocol_scan_hosts(effective)
-    reset_protocols = {p for p, h in new_hosts.items() if _norm_host(h) != _norm_host(old_hosts[p])}
+    reset_protocols = {p for p, h in new_hosts.items() if normalize_host(h) != normalize_host(old_hosts[p])}
     if host_changed or reset_protocols:
         # The aggregate snapshot may include checks against an old scan host; do not show it while they refresh.
         sqlite_db.delete_target_status(conn, target_id)
@@ -616,7 +608,7 @@ def delete(target_id: int, request: Request, conn=Depends(get_conn), user=Depend
         # Files may already be gone while the row stays; repeating the request converges.
         _log.exception("Target %d delete failed at commit; metric data may already be removed", target_id)
         raise HTTPException(status_code=500, detail=_DELETE_COMMIT_FAILED_DETAIL) from None
-    client_ip = _get_client_ip(request)
+    client_ip = audit_client_ip(request)
     target_name = target["name"]
     _log.info(
         "Target deleted: %s (id=%d)",
@@ -651,7 +643,7 @@ def reset_metrics(target_id: int, request: Request, conn=Depends(get_conn), user
     if target is None:
         raise HTTPException(status_code=404, detail="Target not found")
 
-    client_ip = _get_client_ip(request)
+    client_ip = audit_client_ip(request)
     target_name = target["name"]
     _log.info(
         "Target metrics reset: %s (id=%d)",

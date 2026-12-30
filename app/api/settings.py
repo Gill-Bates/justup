@@ -82,8 +82,6 @@ from ..utils.storage_stats import compute_storage_stats
 from ..utils.time import utcnow
 from .auth import require_admin
 
-_get_client_ip = audit_client_ip
-
 
 def _verify_admin_password(conn, admin: dict, password: str) -> None:
     """
@@ -235,7 +233,7 @@ def purge_tsdb(request: Request, body: PurgeRequest, conn=Depends(get_conn), adm
         extra={
             "event": "tsdb_purge",
             "user": admin.get("username"),
-            "client_ip": _get_client_ip(request),
+            "client_ip": audit_client_ip(request),
         },
     )
     if not tsdb_db.purge_tsdb(get_tsdb_dir(request)):
@@ -256,7 +254,7 @@ def purge_alerts(request: Request, body: PurgeRequest, conn=Depends(get_conn), a
         extra={
             "event": "alerts_purge",
             "user": admin.get("username"),
-            "client_ip": _get_client_ip(request),
+            "client_ip": audit_client_ip(request),
         },
     )
     deleted_count = sqlite_db.delete_all_alerts(conn)
@@ -283,7 +281,7 @@ def toggle_auth(request: Request, body: AuthToggleRequest, conn=Depends(get_conn
         _log.critical(
             "AUTHENTICATION DISABLED by %s from %s — all endpoints are now public",
             admin.get("username"),
-            _get_client_ip(request),
+            audit_client_ip(request),
         )
 
     sqlite_db.set_setting(conn, SettingKeys.AUTH_DISABLED, body.disable)
@@ -294,7 +292,7 @@ def toggle_auth(request: Request, body: AuthToggleRequest, conn=Depends(get_conn
             "event": "auth_toggle",
             "auth_disabled": body.disable,
             "user": admin.get("username"),
-            "client_ip": _get_client_ip(request),
+            "client_ip": audit_client_ip(request),
         },
     )
     return {"ok": True, "auth_disabled": body.disable}
@@ -519,7 +517,7 @@ async def unregister_phone(
         extra={
             "event": "signal_unregister",
             "user": admin.get("username"),
-            "client_ip": _get_client_ip(request),
+            "client_ip": audit_client_ip(request),
             "phone_masked": mask_phone(sender_number),
         },
     )
@@ -579,7 +577,7 @@ async def unlink_device(
         extra={
             "event": "signal_unlink",
             "user": admin.get("username"),
-            "client_ip": _get_client_ip(request),
+            "client_ip": audit_client_ip(request),
             "phone_masked": mask_phone(sender_number),
         },
     )
@@ -898,7 +896,7 @@ async def restore_backup(
             extra={
                 "event": "backup_restore",
                 "user": admin.get("username"),
-                "client_ip": _get_client_ip(request),
+                "client_ip": audit_client_ip(request),
                 "backup_filename": filename,
             },
         )

@@ -25,9 +25,6 @@ import {
     notify,
     formatBytes,
     formatNumber,
-    isChecked,
-    getText,
-    getInt,
     hideModal,
     showError
 } from './settings.core.js';

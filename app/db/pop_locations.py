@@ -42,38 +42,14 @@ Location = dict[str, Any]
 _normalize_pop_code = normalize_pop_code
 
 
-def _normalize_city(city: str) -> str:
-    """Normalize city name (strip whitespace, title case).
-
-    Args:
-        city: Raw city name (e.g. "  frankfurt ", "PARIS")
-
-    Returns:
-        Title-cased, stripped version (e.g. "Frankfurt", "Paris")
-    """
-    return city.strip().title() if city else ""
-
-
-def _normalize_country(country: str) -> str:
-    """Normalize country code (strip whitespace, uppercase ISO-3166).
-
-    Args:
-        country: Raw country code (e.g. " de ", "De")
-
-    Returns:
-        Uppercase, stripped version (e.g. "DE")
-    """
-    return country.strip().upper() if country else ""
-
-
 def normalize_city(city: str) -> str:
     """Canonical comparison spelling for a city supplied by an external source."""
-    return _normalize_city(city)
+    return city.strip().title() if city else ""
 
 
 def normalize_country(country: str) -> str:
     """Canonical comparison spelling for an ISO country code."""
-    return _normalize_country(country)
+    return country.strip().upper() if country else ""
 
 
 # Sources and confidence levels
@@ -362,8 +338,8 @@ def upsert_pop_location(
     # Normalize inputs (enforce lowercase codes, length limits)
     canonical_code = _normalize_pop_code(canonical_code)
     alias_code = _normalize_pop_code(alias_code)
-    city = _normalize_city(city)
-    country = _normalize_country(country)
+    city = normalize_city(city)
+    country = normalize_country(country)
 
     # Reject, never clamp: an out-of-range or non-finite value marks a corrupt source record, and clamping
     # would store a fabricated position at a pole or the antimeridian instead of dropping the record.

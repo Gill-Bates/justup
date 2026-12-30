@@ -366,13 +366,6 @@
 			return s || null;  // Only empty string → null
 		};
 
-		const _normUrl = (v) => {
-			const s = _normText(v);
-			if (!s) return null;
-			if (!s.includes('://')) return `https://${s}`;
-			return s;
-		};
-
 		const computedHttpUrl = getConfiguredHttpUrl();
 
 		const basicAuthEnabled = form.http_basic_auth_enabled?.checked ?? false;

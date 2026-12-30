@@ -1144,13 +1144,6 @@ def _status_counts(data: list[dict]) -> dict[int, int]:
     return counts
 
 
-def _mix(hex_color: str, amount: float) -> str:
-    """Blend a color toward white so slices from one status class remain distinct."""
-    value = hex_color.lstrip("#")
-    rgb = [int(value[i : i + 2], 16) for i in (0, 2, 4)]
-    return "#" + "".join(f"{round(channel + (255 - channel) * amount):02x}" for channel in rgb)
-
-
 def _create_status_code_chart(
     data: list[dict],
     width: float = 6.7,
@@ -1179,7 +1172,7 @@ def _create_status_code_chart(
     for code in codes:
         shade = seen.get(code // 100, 0)
         seen[code // 100] = shade + 1
-        slice_colors.append(_mix(base[code // 100], 0.28 * min(shade, 3)))
+        slice_colors.append(pdf_charts.mix_color(base[code // 100], 0.28 * min(shade, 3)))
     return pdf_charts.status_code_chart(
         width=width * 72,
         height=height * 72,

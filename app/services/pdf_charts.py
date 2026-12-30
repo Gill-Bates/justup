@@ -57,7 +57,7 @@ def _color(value: str) -> colors.Color:
     return colors.HexColor(value)
 
 
-def _mix(hex_color: str, amount: float) -> str:
+def mix_color(hex_color: str, amount: float) -> str:
     value = hex_color.lstrip("#")
     rgb = [int(value[index : index + 2], 16) for index in (0, 2, 4)]
     return "#" + "".join(f"{round(channel + (255 - channel) * amount):02x}" for channel in rgb)
@@ -249,7 +249,7 @@ def _draw_series(
         return y + height * min(max(value, 0), top) / top
 
     line_color = _color(color)
-    fill_hex = _mix(color, 0.86)
+    fill_hex = mix_color(color, 0.86)
     canvas.setStrokeColor(line_color)
     canvas.setFillColor(_color(fill_hex))
     canvas.setLineWidth(1.1)
