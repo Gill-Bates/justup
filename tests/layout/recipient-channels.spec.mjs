@@ -484,8 +484,13 @@ test("Signal switch stays off while the Signal account is not registered @modal 
 	await page.waitForFunction(() => !document.getElementById("addRecipientModal").classList.contains("show") && window.__signalTabClicks === 1);
 
 	const open = async () => {
-		await page.evaluate(() => window.SettingsPage.Recipients.editRecipient(1));
-		await page.waitForFunction(() => document.getElementById("editRecipientModal").classList.contains("show") && !document.querySelector(".modal-backdrop.fade:not(.show)"));
+		// Bootstrap ignores hide() while the show transition runs, so wait for the shown event.
+		await page.evaluate(async () => {
+			const modal = document.getElementById("editRecipientModal");
+			const shown = new Promise((resolve) => modal.addEventListener("shown.bs.modal", resolve, { once: true }));
+			await window.SettingsPage.Recipients.editRecipient(1);
+			await shown;
+		});
 	};
 	// No phone saved: the switch is locked and the hint explains why.
 	await open();
