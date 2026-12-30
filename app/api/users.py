@@ -42,6 +42,7 @@ from ..models.users import (
 )
 from ..utils.auth_helpers import is_password_change_pending, session_cookie_name
 from ..utils.client_ip import normalize_ip_bucket, request_is_https, resolve_trusted_client_ip
+from ..utils.constants import VALID_THEMES
 from ..utils.crypto import derive_domain_keys
 from ..utils.deps import get_conn
 from ..utils.rate_limit import rate_limit, rate_limit_auth
@@ -407,7 +408,7 @@ def get_user_theme(user=Depends(get_current_user), conn=Depends(get_conn)):
 def update_user_theme(payload: dict, user=Depends(get_current_user), conn=Depends(get_conn)):
     """Update the current user's theme preference."""
     theme = payload.get("theme")
-    if theme not in ("light", "dark", "system"):
+    if theme not in VALID_THEMES:
         raise HTTPException(status_code=400, detail="Theme must be 'light', 'dark', or 'system'")
     sqlite_db.set_user_theme(conn, int(user["id"]), theme)
     return {"theme": theme}

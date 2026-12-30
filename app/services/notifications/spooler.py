@@ -1143,21 +1143,6 @@ class NotificationSpooler:
             self._publish_queue_snapshot()
         _log.info("Notification %d sent successfully", queue_id)
 
-    def renew_lease(self, queue_id: int, held_stamp: str) -> str | None:
-        """Extend the PROCESSING claim of one item; returns the new stamp, or None if the claim was lost.
-
-        Items of a batch are sent one after another, so a late item could outlive
-        PROCESSING_TIMEOUT_SECONDS and be re-claimed by recovery while still unsent here. The lease is
-        only renewed while the row still carries the stamp this worker holds.
-        """
-        stamp = _utcnow().isoformat()
-        with self._db_conn(immediate=True) as conn:
-            cur = conn.execute(
-                "UPDATE notification_queue SET updated_at = ? WHERE id = ? AND status = ? AND updated_at = ?",
-                (stamp, queue_id, QueueStatus.PROCESSING.value, held_stamp),
-            )
-        return stamp if cur.rowcount else None
-
     def release(self, queue_id: int) -> bool:
         """Give a claimed item back to PENDING without counting an attempt (nothing was sent)."""
         with self._db_conn(immediate=True) as conn:
@@ -1486,24 +1471,6 @@ class NotificationSpooler:
                 if (ready_at - now).total_seconds() > MAX_PACING_WAIT_SECONDS:
                     blocked.add(key)
         return blocked
-
-    def pacing_wait_seconds(self, key: str) -> float | None:
-        """Seconds to wait before the next send attempt on ``key``; None while it is in cooldown."""
-        now = _utcnow()
-        with self._db_conn() as conn:
-            row = conn.execute(
-                "SELECT last_attempt_at, cooldown_until FROM notification_channel_state WHERE channel_key = ?",
-                (key,),
-            ).fetchone()
-        if row is None:
-            return 0.0
-        if row[1] and _parse_ts(row[1]) > now:
-            return None
-        policy = CHANNEL_POLICIES.get(channel_of_key(key))
-        if policy is None or not row[0]:
-            return 0.0
-        ready_at = _parse_ts(row[0]) + timedelta(seconds=policy.min_interval_seconds)
-        return max(0.0, (ready_at - now).total_seconds())
 
     def record_attempt(self, key: str) -> None:
         """Persist the start of a send attempt (before the network call, so a crash keeps the spacing)."""

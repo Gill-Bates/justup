@@ -61,7 +61,7 @@ class AlertPublic(BaseModel):
     started_at: datetime
     ended_at: datetime | None = None
     duration_seconds: int | None = None
-    recipients_notified: list[str] = []
+    recipients_notified: list[str] = Field(default_factory=list)
     is_acknowledged: bool = False
     acknowledged_by: str | None = None
     acknowledged_at: datetime | None = None

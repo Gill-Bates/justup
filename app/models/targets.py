@@ -37,7 +37,7 @@ from ..utils.constants import (
 )
 from ..utils.http_status import DEFAULT_HTTP_SUCCESS_CODES, parse_status_code_spec
 from ..utils.tcp_ports import DEFAULT_TCP_PORTS, parse_port_list
-from .network_scan import Protocol
+from .network_scan import Protocol, ServiceMethod
 
 # DEFAULT_TCP_PORTS (port 80) lives in utils/tcp_ports.py; set 443 explicitly for HTTPS-only targets.
 
@@ -241,7 +241,7 @@ class TargetBase(BaseModel):
         docstring for the full list of differences.
 
         Model checks (here):
-        - Basic field presence for enabled checks
+        - UDP port presence when UDP scan is enabled
         - Credential consistency (auth enabled → creds present)
         - Password clear/set conflict
 
@@ -250,21 +250,6 @@ class TargetBase(BaseModel):
         - Cert expiration requires HTTP+HTTPS and remains user-selectable
         - Full validation after hostname normalization
         """
-        host = self.host
-
-        # Check-specific host validations (host acts as universal fallback)
-        if self.enable_http_check and not (self.http_url or host):
-            raise ValueError("HTTP check enabled but no http_url or host configured")
-
-        if self.enable_ping and not (self.ping_host or host):
-            raise ValueError("Ping check enabled but no ping_host or host configured")
-
-        if self.enable_cert_expiration and not (self.cert_host or self.http_url or host):
-            raise ValueError("Cert check enabled but no cert_host, http_url or host configured")
-
-        if self.enable_tcp_connect and not (self.tcp_host or host):
-            raise ValueError("TCP check enabled but no tcp_host or host configured")
-
         if self.enable_udp_scan and not self.udp_ports:
             raise ValueError("UDP scan enabled but no ports configured")
 
@@ -442,7 +427,7 @@ class NetworkPortPublic(BaseModel):
     service_name: str | None = None
     service_product: str | None = None
     service_version: str | None = None
-    method: Literal["probed", "table"] | None = None
+    method: ServiceMethod | None = None
     confidence: int | None = None
     discovered_at: datetime | None = None
     status: Literal["up", "down", "unknown"] | None = None

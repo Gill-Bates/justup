@@ -26,11 +26,12 @@ from ..utils.constants import (
     SESSION_MAX_DAYS_MAX,
     SESSION_MAX_DAYS_MIN,
     VALID_PDF_PAGE_SIZES,
+    VALID_THEMES,
 )
 from .recipients import E164_PATTERN
 
 # Shared by the read model and the patch model so both accept the same values.
-_THEME_PATTERN = "^(system|light|dark)$"
+_THEME_PATTERN = "^(" + "|".join(VALID_THEMES) + ")$"
 _PDF_PAGE_SIZE_PATTERN = "^(" + "|".join(sorted(VALID_PDF_PAGE_SIZES)) + ")$"
 
 

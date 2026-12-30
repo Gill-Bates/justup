@@ -302,7 +302,7 @@ export function createGuard() {
  * @param {string} message 
  * @param {'success'|'danger'|'warning'|'muted'} type 
  */
-export function setStatus(el, message, type = 'muted') {
+function setStatus(el, message, type = 'muted') {
     if (!el) return;
     el.textContent = message;
     el.className = `small text-${type}`;

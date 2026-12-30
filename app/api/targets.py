@@ -723,6 +723,11 @@ def signal_notification_shutdown() -> None:
     _notification_shutdown.set()
 
 
+def reset_notification_shutdown() -> None:
+    """Clear the shutdown signal on application startup (supports in-process restarts)."""
+    _notification_shutdown.clear()
+
+
 def _mark_notification_deferred(target_id: int, task_id: str, reason: str) -> None:
     """Record a terminal, visible deferred outcome for a welcome task that could not run.
 

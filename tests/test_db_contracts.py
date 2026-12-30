@@ -495,6 +495,105 @@ def test_lifespan_stops_owners_before_closing_connections(tmp_path: Path, monkey
     assert order == ["scheduler.stop", "pdf.shutdown", "db.close_all"]
 
 
+def test_lifespan_cleans_up_resources_on_startup_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from cryptography.fernet import Fernet
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.services import event_bus, pdf_worker
+    from app.utils import bootstrap
+    from app.utils.supervisor import ServiceSupervisor
+
+    monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(bootstrap, "refresh_geoip", lambda *_a, **_k: None)
+
+    events: list[str] = []
+    real_set_bus = event_bus.set_current_bus
+    real_sup_stop = ServiceSupervisor.stop
+    real_close = sqlite_db.close_all_connections
+
+    monkeypatch.setattr(
+        event_bus,
+        "set_current_bus",
+        lambda bus: (events.append("bus.clear" if bus is None else "bus.set"), real_set_bus(bus))[1],
+    )
+
+    async def tracked_sup_stop(self, *args, **kwargs):
+        events.append("supervisor.stop")
+        await real_sup_stop(self, *args, **kwargs)
+
+    monkeypatch.setattr(ServiceSupervisor, "stop", tracked_sup_stop)
+    monkeypatch.setattr(sqlite_db, "close_all_connections", lambda: (events.append("db.close_all"), real_close())[1])
+    monkeypatch.setattr(pdf_worker, "init_pdf_worker", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    with pytest.raises(RuntimeError, match="boom"), TestClient(create_app()):
+        pass
+
+    assert "bus.clear" in events
+    assert "supervisor.stop" in events
+    assert events[-1] == "db.close_all"
+
+
+def test_lifespan_shutdown_bounds_parallel_stops_and_resets_notification_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import asyncio
+
+    from cryptography.fernet import Fernet
+    from fastapi.testclient import TestClient
+
+    import app.main as main_mod
+    from app.api import targets as targets_api
+    from app.services.service_alerts import ServiceAlertSink
+    from app.utils import bootstrap
+
+    monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SECRET_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(bootstrap, "refresh_geoip", lambda *_a, **_k: None)
+
+    entered: list[str] = []
+    timed_out_before_third = False
+
+    async def slow_async(name: str):
+        entered.append(name)
+        await asyncio.sleep(2.0)
+
+    real_bounded = main_mod._bounded_stop  # noqa: SLF001
+
+    async def bounded(awaitable, *, label: str, timeout: float = 0.2):
+        nonlocal timed_out_before_third
+        await real_bounded(awaitable, label=label, timeout=min(timeout, 0.2))
+        if label in {"nmap_discovery_jobs", "nmap_local_worker", "service_alert_sink"} and len(entered) < 3:
+            timed_out_before_third = True
+
+    db_closed = False
+    real_close = sqlite_db.close_all_connections
+
+    def tracked_close():
+        nonlocal db_closed
+        db_closed = True
+        return real_close()
+
+    monkeypatch.setattr(main_mod, "_bounded_stop", bounded)
+    monkeypatch.setattr(main_mod, "shutdown_jobs", lambda: slow_async("jobs"))
+    monkeypatch.setattr(main_mod, "stop_local_worker", lambda: slow_async("local"))
+    monkeypatch.setattr(ServiceAlertSink, "aclose", lambda _self: slow_async("sink"))
+    monkeypatch.setattr(sqlite_db, "close_all_connections", tracked_close)
+
+    targets_api.signal_notification_shutdown()
+    try:
+        with TestClient(main_mod.create_app()):
+            assert not targets_api._notification_shutdown.is_set()  # noqa: SLF001
+    finally:
+        targets_api.reset_notification_shutdown()
+
+    assert db_closed is True
+    assert set(entered) == {"jobs", "local", "sink"}
+    assert timed_out_before_third is False
+    assert (5.0 + main_mod.SHUTDOWN_STEP_TIMEOUT_SECONDS * 3) < 60.0
+
+
 # ─── targets.group_id: rename, delete, CHECK constraints ───────────────────────
 
 

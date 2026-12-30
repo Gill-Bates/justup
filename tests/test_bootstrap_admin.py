@@ -286,11 +286,26 @@ def test_bootstrap_gate_returns_423_until_released(monkeypatch):
         blocked = client.get("/api/meta")
         assert blocked.status_code == 423
         assert blocked.headers["Retry-After"]
+        assert blocked.headers.get("X-Request-ID")
         ui = client.get("/ui/targets", follow_redirects=False)
         assert ui.status_code == 302
         assert ui.headers["location"] == "/ui/login"
+        assert ui.headers.get("X-Request-ID")
+        ui_upper = client.get("/UI/targets", follow_redirects=False)
+        assert ui_upper.status_code == 302
+        assert ui_upper.headers["location"] == "/ui/login"
+        assert client.get("/ui/../api/meta", follow_redirects=False).status_code == 423
         assert client.get("/ui/login").status_code == 200
         assert client.get("/health").status_code != 423
+
+        from app.middleware.body_limit import MAX_RESTORE_BODY_BYTES
+
+        oversized = client.post(
+            "/settings/restore",
+            content=b"x",
+            headers={"Content-Length": str(MAX_RESTORE_BODY_BYTES + 1)},
+        )
+        assert oversized.status_code == 413
 
         app.state.bootstrap_gate_release()
         assert app.state.bootstrap_gate_active is False

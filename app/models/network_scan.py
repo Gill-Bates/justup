@@ -15,6 +15,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Protocol = Literal["tcp", "udp"]
+ServiceMethod = Literal["probed", "table"]
 ScanState = Literal["open", "closed", "filtered", "open|filtered", "unfiltered", "closed|filtered", "unknown"]
 
 
@@ -22,7 +23,7 @@ class NmapServiceInfo(BaseModel):
     name: str | None = None
     product: str | None = None
     version: str | None = None
-    method: Literal["probed", "table"] | None = None
+    method: ServiceMethod | None = None
     confidence: int | None = Field(default=None, ge=0, le=10)
 
 

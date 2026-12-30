@@ -188,6 +188,9 @@ SESSION_MAX_DAYS_DEFAULT = 1
 # Valid page sizes for PDF reports (shared by settings validation and report API)
 VALID_PDF_PAGE_SIZES = frozenset({"a4", "letter"})
 
+# Valid UI themes (shared by settings models and user theme endpoint)
+VALID_THEMES = ("system", "light", "dark")
+
 # Defaults seeded at bootstrap and used when a stored setting is missing
 DEFAULT_GEOIP_AUTO_UPDATE = True
 # SMTP encryption is on unless an administrator explicitly stored `false` (trusted plaintext relay).

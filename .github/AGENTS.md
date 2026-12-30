@@ -1,8 +1,8 @@
-<!-- Generated: 2026-09-21 | Updated: 2026-11-06 -->
+<!-- Generated: 2026-09-21 | Updated: 2026-12-30 -->
 # .github
 
 ## Purpose
-GitHub repository automation and assets: CI/CD workflows (PR gate with Python, container, frontend, manifest, workflow-lint, and source-scan jobs; multi-arch Docker release; documentation deployment), and the Copilot-style prompt files for the code-review suite (code review, comment check, ignore-file check, DRY review).
+GitHub repository automation and assets: CI/CD workflows (PR gate with Python, container, frontend, manifest, workflow-lint, and source-scan jobs; multi-arch Docker release; documentation deployment).
 
 ## Key Files
 | File | Description |
@@ -17,7 +17,8 @@ GitHub repository automation and assets: CI/CD workflows (PR gate with Python, c
 ## Subdirectories
 | Directory | Purpose |
 |-----------|---------|
-| `skills/` | Prompt files for the code-review suite: `01_CodeReview.md`, `02_CheckComments.md`, `03_CheckIgnoreFiles.md`, `04_DRY.md` (no AGENTS.md) |
+| `docker/` | Dockerfile for the private wheel builder |
+| `img/` | Repository image assets |
 | `workflows/` | GitHub Actions pipelines: `ci.yml` (PR gate), `docker-build.yml` (tagged release), `docs-build.yml` (Pages). See `workflows/AGENTS.md` |
 
 ## For AI Agents
@@ -26,17 +27,17 @@ GitHub repository automation and assets: CI/CD workflows (PR gate with Python, c
 - Every third-party workflow action is pinned to a full commit SHA with a version comment; keep pins when editing.
 - Do not commit secrets; workflows read Docker Hub credentials from repository secrets.
 - Agents neither push nor publish (the user pushes); no weakening of gates and no skipped tests to get a workflow green.
-- `ci.yml` runs on pushes to all branches and gates PRs targeting `main`. The release workflow calls it again for the tagged commit. `docker-build.yml` only starts from version tags or a manual tag dispatch — keep that division when adding checks: deterministic checks, focused Chromium/WebKit UI regressions (parallel `browser-shards`, aggregated by the required `browser` gate) and the Chromium + WebKit shell viewport matrix belong in `ci.yml`; the full profile and Firefox remain local.
+- `ci.yml` runs on branch pushes and PRs targeting `main`. Those runs use lightweight checks; native wheels, full pytest and Chromium/WebKit browser jobs run when the release workflow calls CI or on manual dispatch with `run-full=true`. `docker-build.yml` starts from version tags or a manual tag dispatch. Keep the focused browser shards and shell viewport matrix in full CI; the full profile and Firefox remain local.
 
 ### Testing Requirements
-- No local test runner for the workflows themselves; validate YAML syntax and rely on the PR run.
+- Workflow structure and release helpers have local tests; a GitHub Actions run is still needed to verify hosted job execution.
 - The steps inside them are reproducible locally; job contents and commands are listed once in `workflows/AGENTS.md`. Run `actionlint .github/workflows/*.yml` after workflow edits.
 - Local reproduction of the Playwright, pytest and Node steps goes through `tools/run-limited.sh` (see root `AGENTS.md`); the workflows themselves call the tools directly.
 - Never run the arm64 image build locally (no emulation); `linux/arm64` is built and verified only on the native runner in Actions.
 - The release workflow checks each built image's Nmap worker (privilege separation, scan, traceroute, no `mtr`), libsignal native library (packaging plus dlopen) and runtime-image purity, publishes only a verified candidate index, and compares installed toolchain versions across architectures; it does not prove that Signal starts or sends a message.
 
 ### Common Patterns
-- Least-privilege `permissions:` blocks per workflow/job, `concurrency` groups, explicit `timeout-minutes`, `ubuntu-latest` for x64 jobs and a named `ubuntu-*-arm` image for arm64, which has no moving label.
+- Least-privilege `permissions:` blocks per workflow/job, `concurrency` groups, explicit `timeout-minutes`, named `ubuntu-26.04` for x64 jobs and `ubuntu-26.04-arm` for arm64, which has no moving label.
 
 ## Dependencies
 

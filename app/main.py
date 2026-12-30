@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import posixpath
 import sys
 from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
@@ -19,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from gillbates_country_flags import bundled_flags_dir
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api import alerts as alerts_api
 from .api import csp_report as csp_report_api
@@ -100,8 +102,9 @@ SCHEDULER_HEARTBEAT_TIMEOUT_SECONDS = 1800.0
 # Pause after an unexpected POP refresh error so a failure that persists no run cannot busy-loop.
 POP_ERROR_RETRY_SECONDS = 30.0
 
-# Upper bound per shutdown step; the sum stays below docker-compose `stop_grace_period` (60 s).
-SHUTDOWN_STEP_TIMEOUT_SECONDS = 20.0
+# Upper bound per shutdown phase; event_bus (5s) + scheduler (15s) + supervisor (15s)
+# + parallel cleanup (15s) = 50s < stop_grace_period (60s).
+SHUTDOWN_STEP_TIMEOUT_SECONDS = 15.0
 
 
 async def _bounded_stop(awaitable, *, label: str, timeout: float = SHUTDOWN_STEP_TIMEOUT_SECONDS) -> None:
@@ -148,258 +151,272 @@ async def _lifespan(app: FastAPI):
     """
     cfg = app.state.cfg
     app.state.shutting_down = False
-    # Initialize all task variables for safe cleanup even if startup fails
+    # Initialize all resource handles for safe cleanup even if startup fails.
+    live_bus = None
     scheduler = None
+    alert_sink = None
+    supervisor = None
     signal_backend = None
     pdf_stop_event = None
+    pdf_cleanup_stop_event = None
     pop_refresh_stop_event = None
 
-    # ─── EVENT BUS ───────────────────────────────────────────
-    # Started first so no publisher can race a missing loop; closed first on shutdown to end SSE streams.
-    live_bus = event_bus.EventBus()
-    live_bus.start(asyncio.get_running_loop())
-    app.state.event_bus = live_bus
-    event_bus.set_current_bus(live_bus)
+    targets_api.reset_notification_shutdown()
 
-    # ─── BOOTSTRAP ───────────────────────────────────────────
     try:
-        # Off the loop: the first start may download the GeoIP database (up to minutes).
-        admin_created = await asyncio.to_thread(bootstrap.bootstrap, cfg.db_path, cfg.tsdb_dir, cfg.data_dir)
-    except sqlite_db.IncompatibleSchemaError as e:
-        _log.critical("%s", e)
-        print(f"\n❌ FATAL: {e}\n", file=sys.stderr)  # noqa: T201 - fatal message, the server exits right after
-        raise
-    app.state.bootstrap_gate_active = admin_created
-    app.state.bootstrap_gate_completed = not admin_created
-    app.state.bootstrap_gate_release = _release_bootstrap_gate(app)
-    if admin_created:
-        _log.info(
-            "First-boot mode: only login and password change are available until the bootstrap password is changed."
-        )
+        # ─── EVENT BUS ───────────────────────────────────────────
+        # Started first so no publisher can race a missing loop; closed first on shutdown to end SSE streams.
+        live_bus = event_bus.EventBus()
+        live_bus.start(asyncio.get_running_loop())
+        app.state.event_bus = live_bus
+        event_bus.set_current_bus(live_bus)
 
-    # ─── SIGNAL BACKEND ──────────────────────────────────────
-    # Initialize eagerly so configuration issues surface at startup.
-    try:
-        signal_backend = get_signal_backend()
-    except Exception as e:  # noqa: BLE001 - lifespan boundary: startup/shutdown steps log and continue, never crash the app
-        _log.warning("Signal backend initialization failed: %s", e)
-
-    # ─── POP LOCATIONS ───────────────────────────────────────
-    from .db import pop_locations
-    from .services.pop_codes import set_pop_db_connection_factory
-
-    # Accepts optional db_path for API compatibility with cleanup_loop
-    def _db_conn_factory(_db_path: Path | None = None):
-        return sqlite_db.connect(cfg.db_path)
-
-    with _db_connection(_db_conn_factory) as conn:
-        pop_locations.ensure_pop_locations(conn)
-
-        stale_runs = pop_locations.recover_stale_import_runs(conn)
-        if stale_runs > 0:
-            _log.info("Recovered %d stale POP import runs from previous crash", stale_runs)
-
-        pop_count = pop_locations.get_pop_location_count(conn)
-        active_count = pop_locations.count_active_pop_locations(conn)
-        external_count = pop_locations.count_external_pop_locations(conn)
-
-        if external_count == 0:
-            _log.debug("POP locations: %d entries (seed-only, no external imports yet)", pop_count)
-        else:
+        # ─── BOOTSTRAP ───────────────────────────────────────────
+        try:
+            # Off the loop: the first start may download the GeoIP database (up to minutes).
+            admin_created = await asyncio.to_thread(bootstrap.bootstrap, cfg.db_path, cfg.tsdb_dir, cfg.data_dir)
+        except sqlite_db.IncompatibleSchemaError as e:
+            _log.critical("%s", e)
+            print(f"\n❌ FATAL: {e}\n", file=sys.stderr)  # noqa: T201 - fatal message, the server exits right after
+            raise
+        app.state.bootstrap_gate_active = admin_created
+        app.state.bootstrap_gate_completed = not admin_created
+        app.state.bootstrap_gate_release = _release_bootstrap_gate(app)
+        if admin_created:
             _log.info(
-                "POP locations: %d total (%d active, %d from external sources)", pop_count, active_count, external_count
+                "First-boot mode: only login and password change are available until the bootstrap password is changed."
             )
-        conn.commit()
 
-    # Set factory for pop_codes lookups (thread-safe, no persistent connection)
-    set_pop_db_connection_factory(_db_conn_factory)
+        # ─── SIGNAL BACKEND ──────────────────────────────────────
+        # Initialize eagerly so configuration issues surface at startup.
+        try:
+            signal_backend = get_signal_backend()
+        except Exception as e:  # noqa: BLE001 - lifespan boundary: startup/shutdown steps log and continue, never crash the app
+            _log.warning("Signal backend initialization failed: %s", e)
 
-    _log.info("Starting scheduler...")
-    scheduler = MonitorScheduler(
-        get_conn=_db_conn_factory, tsdb_dir=cfg.tsdb_dir, refresh_seconds=config.MONITOR_REFRESH_SECONDS
-    )
-    # One watchdog restarts every background service with backoff; scheduler hangs are detected by heartbeat.
-    # Crashes, degradation and recovery reach the admin inbox through the sink's own DB connection,
-    # independent of the scheduler and the SMTP spooler.
-    alert_sink = ServiceAlertSink(_db_conn_factory)
-    supervisor = ServiceSupervisor(notifier=alert_sink)
-    app.state.supervisor = supervisor
-    scheduler.on_heartbeat = lambda: supervisor.heartbeat("monitor_scheduler")
-    scheduler.on_iteration_failed = lambda exc_type: supervisor.report_failure("monitor_scheduler", exc_type)
-    scheduler.on_iteration_ok = lambda: supervisor.report_success("monitor_scheduler")
-    scheduler.on_notification_heartbeat = lambda: supervisor.heartbeat("notification_worker")
-    scheduler.on_notification_failed = lambda exc_type: supervisor.report_failure("notification_worker", exc_type)
-    scheduler.on_notification_ok = lambda: supervisor.report_success("notification_worker")
-    supervisor.add(
-        ServiceSpec(
-            name="monitor_scheduler",
-            label="Monitoring scheduler",
-            run=scheduler.run,
-            request_stop=scheduler.request_stop,
-            heartbeat_timeout=SCHEDULER_HEARTBEAT_TIMEOUT_SECONDS,
-        )
-    )
-    supervisor.add(
-        ServiceSpec(
-            name="notification_worker",
-            label="Notification delivery worker",
-            run=scheduler.run_notification_worker,
-            request_stop=scheduler.request_notification_stop,
-        )
-    )
+        # ─── POP LOCATIONS ───────────────────────────────────────
+        from .db import pop_locations
+        from .services.pop_codes import set_pop_db_connection_factory
 
-    # Set scheduler on app.state early (before any potential failures)
-    # This ensures request handlers don't get AttributeError during startup
-    app.state.scheduler = scheduler
+        # Accepts optional db_path for API compatibility with cleanup_loop
+        def _db_conn_factory(_db_path: Path | None = None):
+            return sqlite_db.connect(cfg.db_path)
 
-    # ─── PDF WORKER ──────────────────────────────────────────
-    # Mark any orphaned jobs from previous runs as failed (queue was lost)
-    with _db_connection(_db_conn_factory) as conn:
-        stale_count = sqlite_db.mark_stale_report_jobs_failed(conn)
-        if stale_count > 0:
-            _log.info("Marked %d stale PDF jobs as failed (server restart)", stale_count)
-        conn.commit()
-
-    pdf_worker.init_pdf_worker(cfg.data_dir)
-    pdf_stop_event = asyncio.Event()
-    supervisor.add(
-        ServiceSpec(
-            name="pdf_worker",
-            label="PDF worker",
-            run=lambda: pdf_worker.run_pdf_worker_loop(_db_conn_factory, pdf_stop_event),
-            request_stop=pdf_stop_event.set,
-        )
-    )
-    supervisor.add(
-        ServiceSpec(
-            name="pdf_cleanup",
-            label="PDF cleanup",
-            run=lambda: pdf_worker.cleanup_expired_jobs(
-                _db_conn_factory,
-                cfg.db_path,
-                pdf_stop_event,
-                on_failure=lambda exc_type: supervisor.report_failure("pdf_cleanup", exc_type),
-                on_success=lambda: supervisor.report_success("pdf_cleanup"),
-            ),
-            request_stop=pdf_stop_event.set,
-            failure_limit=3,
-        )
-    )
-
-    # ─── POP REFRESH TASK ────────────────────────────────────
-    # Self-managing refresh of the external POP locations (PeeringDB). justUp decides itself when a
-    # refresh is due from the persisted pop_import_runs history (last SUCCESSFUL import, not the
-    # container start), so a restart never re-downloads fresh data and overdue refreshes are caught
-    # up promptly. No user setting controls the interval or the startup delay any more.
-    from .services import pop_refresh
-
-    pop_refresh_stop_event = asyncio.Event()
-
-    def _plan_delay() -> float:
-        """Compute the next wait from persistent state (connection-scoped, off the event loop)."""
         with _db_connection(_db_conn_factory) as conn:
-            return pop_refresh.plan_next_refresh(conn).delay_seconds
+            pop_locations.ensure_pop_locations(conn)
 
-    async def _pop_refresh_loop():
-        """Background task that refreshes external POP data on demand, state-based.
+            stale_runs = pop_locations.recover_stale_import_runs(conn)
+            if stale_runs > 0:
+                _log.info("Recovered %d stale POP import runs from previous crash", stale_runs)
 
-        The wait before every attempt is computed from the import history, so the initial wait on a
-        fresh install is a short jitter, a restart resumes from the persisted schedule instead of
-        waiting out a fixed interval again, and a failure streak backs off exponentially.
-        """
-        while not pop_refresh_stop_event.is_set():
-            delay = await asyncio.to_thread(_plan_delay)
-            if delay > 0:
-                # Interruptible wait so a shutdown during the delay never starts a refresh after.
-                with suppress(TimeoutError):
-                    await asyncio.wait_for(pop_refresh_stop_event.wait(), timeout=delay)
-                continue
-            if pop_refresh_stop_event.is_set():
-                break
+            pop_count = pop_locations.get_pop_location_count(conn)
+            active_count = pop_locations.count_active_pop_locations(conn)
+            external_count = pop_locations.count_external_pop_locations(conn)
 
-            try:
-                _log.info("POP locations refresh is due, starting")
-                # Fetching PeeringDB data is blocking external I/O. The refresh service holds a
-                # maintenance section only for its local import phase, never during the fetch. Only
-                # sources with a real external import run (PeeringDB); the UN/LOCODE placeholder is
-                # never scheduled.
-                results = await asyncio.to_thread(pop_refresh.refresh_external_sources, _db_conn_factory)
-                for r in results:
-                    if r.success:
-                        _log.info(
-                            "POP refresh %s: %d processed, %d inserted, %d updated, %d retired",
-                            r.source,
-                            r.processed,
-                            r.inserted,
-                            r.updated,
-                            r.retired,
-                        )
-                    else:
-                        _log.warning("POP refresh %s failed: %s", r.source, r.error)
-                if any(not r.success and r.error != "maintenance_in_progress" for r in results):
-                    supervisor.report_failure("pop_refresh", "RefreshFailed")
-                elif results and all(r.success for r in results):
-                    supervisor.report_success("pop_refresh")
+            if external_count == 0:
+                _log.debug("POP locations: %d entries (seed-only, no external imports yet)", pop_count)
+            else:
+                _log.info(
+                    "POP locations: %d total (%d active, %d from external sources)",
+                    pop_count,
+                    active_count,
+                    external_count,
+                )
+            conn.commit()
 
-                with _db_connection(_db_conn_factory) as conn:
-                    active_count = pop_locations.count_active_pop_locations(conn)
-                    _log.debug("POP refresh complete: %d active locations in DB", active_count)
+        # Set factory for pop_codes lookups (thread-safe, no persistent connection)
+        set_pop_db_connection_factory(_db_conn_factory)
 
-                # A refresh refused by a restore persists no run (it never started one), so the
-                # state is unchanged and the plan would stay "due". Wait a short, bounded interval
-                # before retrying so an active restore cannot cause a tight re-attempt loop.
-                if any(r.error == "maintenance_in_progress" for r in results):
-                    with suppress(TimeoutError):
-                        await asyncio.wait_for(
-                            pop_refresh_stop_event.wait(), timeout=pop_refresh.POP_MAINTENANCE_RETRY_SECONDS
-                        )
-            except Exception as e:  # noqa: BLE001 - lifespan boundary: startup/shutdown steps log and continue, never crash the app
-                _log.exception("POP refresh task error: %s", e)
-                supervisor.report_failure("pop_refresh", type(e).__name__)
-                # An error before any run was persisted leaves the plan "due"; pause so it cannot spin.
-                with suppress(TimeoutError):
-                    await asyncio.wait_for(pop_refresh_stop_event.wait(), timeout=POP_ERROR_RETRY_SECONDS)
-
-            # Loop back: the next delay (freshness window or backoff) is recomputed from the freshly
-            # persisted run on the next iteration.
-
-    supervisor.add(
-        ServiceSpec(
-            name="pop_refresh",
-            label="POP location refresh",
-            run=_pop_refresh_loop,
-            request_stop=pop_refresh_stop_event.set,
-            failure_limit=3,
+        _log.info("Starting scheduler...")
+        scheduler = MonitorScheduler(
+            get_conn=_db_conn_factory, tsdb_dir=cfg.tsdb_dir, refresh_seconds=config.MONITOR_REFRESH_SECONDS
         )
-    )
-
-    # ─── RELEASE CHECK ───────────────────────────────────────
-    # Daily check for a newer published GitHub release; reports through the notification inbox.
-    from .services.release_check import ReleaseChecker
-
-    release_checker = ReleaseChecker(
-        _db_conn_factory,
-        on_failure=lambda exc_type: supervisor.report_failure("release_check", exc_type),
-        on_success=lambda: supervisor.report_success("release_check"),
-    )
-    supervisor.add(
-        ServiceSpec(
-            name="release_check",
-            label="Release check",
-            run=release_checker.run,
-            request_stop=release_checker.request_stop,
-            failure_limit=3,
+        # One watchdog restarts every background service with backoff; scheduler hangs are detected by heartbeat.
+        # Crashes, degradation and recovery reach the admin inbox through the sink's own DB connection,
+        # independent of the scheduler and the SMTP spooler.
+        alert_sink = ServiceAlertSink(_db_conn_factory)
+        supervisor = ServiceSupervisor(notifier=alert_sink)
+        app.state.supervisor = supervisor
+        scheduler.on_heartbeat = lambda: supervisor.heartbeat("monitor_scheduler")
+        scheduler.on_iteration_failed = lambda exc_type: supervisor.report_failure("monitor_scheduler", exc_type)
+        scheduler.on_iteration_ok = lambda: supervisor.report_success("monitor_scheduler")
+        scheduler.on_notification_heartbeat = lambda: supervisor.heartbeat("notification_worker")
+        scheduler.on_notification_failed = lambda exc_type: supervisor.report_failure("notification_worker", exc_type)
+        scheduler.on_notification_ok = lambda: supervisor.report_success("notification_worker")
+        supervisor.add(
+            ServiceSpec(
+                name="monitor_scheduler",
+                label="Monitoring scheduler",
+                run=scheduler.run,
+                request_stop=scheduler.request_stop,
+                heartbeat_timeout=SCHEDULER_HEARTBEAT_TIMEOUT_SECONDS,
+            )
         )
-    )
+        supervisor.add(
+            ServiceSpec(
+                name="notification_worker",
+                label="Notification delivery worker",
+                run=scheduler.run_notification_worker,
+                request_stop=scheduler.request_notification_stop,
+            )
+        )
 
-    try:
-        await start_local_worker()
-    except Exception as e:  # noqa: BLE001 - lifespan boundary: a missing scanner never blocks monitoring
-        _log.warning("Nmap worker could not be started: %s", e)
+        # Set scheduler on app.state early (before any potential failures)
+        # This ensures request handlers don't get AttributeError during startup
+        app.state.scheduler = scheduler
 
-    _log.info("Application started")
+        # ─── PDF WORKER ──────────────────────────────────────────
+        # Mark any orphaned jobs from previous runs as failed (queue was lost)
+        with _db_connection(_db_conn_factory) as conn:
+            stale_count = sqlite_db.mark_stale_report_jobs_failed(conn)
+            if stale_count > 0:
+                _log.info("Marked %d stale PDF jobs as failed (server restart)", stale_count)
+            conn.commit()
 
-    try:
+        pdf_worker.init_pdf_worker(cfg.data_dir)
+        pdf_stop_event = asyncio.Event()
+        pdf_cleanup_stop_event = asyncio.Event()
+        supervisor.add(
+            ServiceSpec(
+                name="pdf_worker",
+                label="PDF worker",
+                run=lambda: pdf_worker.run_pdf_worker_loop(_db_conn_factory, pdf_stop_event),
+                request_stop=pdf_stop_event.set,
+            )
+        )
+        supervisor.add(
+            ServiceSpec(
+                name="pdf_cleanup",
+                label="PDF cleanup",
+                run=lambda: pdf_worker.cleanup_expired_jobs(
+                    _db_conn_factory,
+                    cfg.db_path,
+                    pdf_cleanup_stop_event,
+                    on_failure=lambda exc_type: supervisor.report_failure("pdf_cleanup", exc_type),
+                    on_success=lambda: supervisor.report_success("pdf_cleanup"),
+                ),
+                request_stop=pdf_cleanup_stop_event.set,
+                failure_limit=3,
+            )
+        )
+
+        # ─── POP REFRESH TASK ────────────────────────────────────
+        # Self-managing refresh of the external POP locations (PeeringDB). justUp decides itself when a
+        # refresh is due from the persisted pop_import_runs history (last SUCCESSFUL import, not the
+        # container start), so a restart never re-downloads fresh data and overdue refreshes are caught
+        # up promptly. No user setting controls the interval or the startup delay any more.
+        from .services import pop_refresh
+
+        pop_refresh_stop_event = asyncio.Event()
+
+        def _plan_delay() -> float:
+            """Compute the next wait from persistent state (connection-scoped, off the event loop)."""
+            with _db_connection(_db_conn_factory) as conn:
+                return pop_refresh.plan_next_refresh(conn).delay_seconds
+
+        def _count_active_pops() -> int:
+            with _db_connection(_db_conn_factory) as conn:
+                return pop_locations.count_active_pop_locations(conn)
+
+        async def _pop_refresh_loop():
+            """Background task that refreshes external POP data on demand, state-based.
+
+            The wait before every attempt is computed from the import history, so the initial wait on a
+            fresh install is a short jitter, a restart resumes from the persisted schedule instead of
+            waiting out a fixed interval again, and a failure streak backs off exponentially.
+            """
+
+            async def _wait_stop(timeout: float) -> None:
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(pop_refresh_stop_event.wait(), timeout=timeout)
+
+            while not pop_refresh_stop_event.is_set():
+                delay = await asyncio.to_thread(_plan_delay)
+                if delay > 0:
+                    # Interruptible wait so a shutdown during the delay never starts a refresh after.
+                    await _wait_stop(delay)
+                    continue
+                if pop_refresh_stop_event.is_set():
+                    break
+
+                try:
+                    _log.info("POP locations refresh is due, starting")
+                    # Fetching PeeringDB data is blocking external I/O. The refresh service holds a
+                    # maintenance section only for its local import phase, never during the fetch. Only
+                    # sources with a real external import run (PeeringDB); the UN/LOCODE placeholder is
+                    # never scheduled.
+                    results = await asyncio.to_thread(pop_refresh.refresh_external_sources, _db_conn_factory)
+                    for r in results:
+                        if r.success:
+                            _log.info(
+                                "POP refresh %s: %d processed, %d inserted, %d updated, %d retired",
+                                r.source,
+                                r.processed,
+                                r.inserted,
+                                r.updated,
+                                r.retired,
+                            )
+                        else:
+                            _log.warning("POP refresh %s failed: %s", r.source, r.error)
+                    if any(not r.success and r.error != "maintenance_in_progress" for r in results):
+                        supervisor.report_failure("pop_refresh", "RefreshFailed")
+                    elif results and all(r.success for r in results):
+                        supervisor.report_success("pop_refresh")
+
+                    if _log.isEnabledFor(logging.DEBUG) and any(r.success for r in results):
+                        active_count = await asyncio.to_thread(_count_active_pops)
+                        _log.debug("POP refresh complete: %d active locations in DB", active_count)
+
+                    # A refresh refused by a restore persists no run (it never started one), so the
+                    # state is unchanged and the plan would stay "due". Wait a short, bounded interval
+                    # before retrying so an active restore cannot cause a tight re-attempt loop.
+                    if any(r.error == "maintenance_in_progress" for r in results):
+                        await _wait_stop(pop_refresh.POP_MAINTENANCE_RETRY_SECONDS)
+                except Exception as e:  # noqa: BLE001 - lifespan boundary: startup/shutdown steps log and continue, never crash the app
+                    _log.exception("POP refresh task error: %s", e)
+                    supervisor.report_failure("pop_refresh", type(e).__name__)
+                    # An error before any run was persisted leaves the plan "due"; pause so it cannot spin.
+                    await _wait_stop(POP_ERROR_RETRY_SECONDS)
+
+                # Loop back: the next delay (freshness window or backoff) is recomputed from the freshly
+                # persisted run on the next iteration.
+
+        supervisor.add(
+            ServiceSpec(
+                name="pop_refresh",
+                label="POP location refresh",
+                run=_pop_refresh_loop,
+                request_stop=pop_refresh_stop_event.set,
+                failure_limit=3,
+            )
+        )
+
+        # ─── RELEASE CHECK ───────────────────────────────────────
+        # Daily check for a newer published GitHub release; reports through the notification inbox.
+        from .services.release_check import ReleaseChecker
+
+        release_checker = ReleaseChecker(
+            _db_conn_factory,
+            on_failure=lambda exc_type: supervisor.report_failure("release_check", exc_type),
+            on_success=lambda: supervisor.report_success("release_check"),
+        )
+        supervisor.add(
+            ServiceSpec(
+                name="release_check",
+                label="Release check",
+                run=release_checker.run,
+                request_stop=release_checker.request_stop,
+                failure_limit=3,
+            )
+        )
+
+        try:
+            await start_local_worker()
+        except Exception as e:  # noqa: BLE001 - lifespan boundary: a missing scanner never blocks monitoring
+            _log.warning("Nmap worker could not be started: %s", e)
+
+        _log.info("Application started")
+
         yield
     finally:
         # ─── SHUTDOWN ────────────────────────────────────────────
@@ -410,13 +427,17 @@ async def _lifespan(app: FastAPI):
         app.state.shutting_down = True
         # Close SSE streams first: open streams would otherwise outlive every later shutdown step.
         event_bus.set_current_bus(None)
-        await _bounded_stop(live_bus.close(), label="event_bus", timeout=5.0)
+        if live_bus is not None:
+            await _bounded_stop(live_bus.close(), label="event_bus", timeout=5.0)
         # No service may be restarted from here on, whatever the stop order does to it.
-        supervisor.begin_shutdown()
+        if supervisor is not None:
+            supervisor.begin_shutdown()
         if pop_refresh_stop_event is not None:
             pop_refresh_stop_event.set()
         if pdf_stop_event is not None:
             pdf_stop_event.set()
+        if pdf_cleanup_stop_event is not None:
+            pdf_cleanup_stop_event.set()
         # Release any welcome task waiting out an in-progress restore so it cannot spin.
         targets_api.signal_notification_shutdown()
 
@@ -424,18 +445,26 @@ async def _lifespan(app: FastAPI):
         if scheduler is not None:
             await _bounded_stop(scheduler.stop(), label="scheduler")
 
-        # 2. Stop background tasks (stop events are already set)
-        await _bounded_stop(supervisor.stop(), label="service_supervisor")
-        await _bounded_stop(shutdown_jobs(), label="nmap_discovery_jobs")
-        await _bounded_stop(stop_local_worker(), label="nmap_local_worker")
-        await _bounded_stop(alert_sink.aclose(), label="service_alert_sink")
-        # to_thread jobs cannot be cancelled; shutdown() joins the PDF thread pool, so keep it off the loop
-        await _bounded_stop(asyncio.to_thread(pdf_worker.shutdown_pdf_worker), label="pdf_worker_pool")
+        # 2. Stop supervised background tasks (stop events are already set)
+        if supervisor is not None:
+            await _bounded_stop(supervisor.stop(), label="service_supervisor")
+
+        # 3. Stop independent pools/workers in parallel so one hung stop stays inside the 60s grace period.
+        parallel_stops = [
+            _bounded_stop(shutdown_jobs(), label="nmap_discovery_jobs"),
+            _bounded_stop(stop_local_worker(), label="nmap_local_worker"),
+            # to_thread jobs cannot be cancelled; shutdown() joins the PDF thread pool, so keep it off the loop
+            _bounded_stop(asyncio.to_thread(pdf_worker.shutdown_pdf_worker), label="pdf_worker_pool"),
+        ]
+        if alert_sink is not None:
+            parallel_stops.append(_bounded_stop(alert_sink.aclose(), label="service_alert_sink"))
+        await asyncio.gather(*parallel_stops)
+
         # TLS scan pool: cancels queued scans; running ones end by their own connection timeouts
         shutdown_tls_scanner()
         close_geoip_readers()
 
-        # 3. Cleanup Signal backend (terminate any lingering link processes)
+        # 4. Cleanup Signal backend (terminate any lingering link processes)
         # Must happen BEFORE closing DB connections (backend may query DB)
         if signal_backend is not None:
             try:
@@ -446,7 +475,7 @@ async def _lifespan(app: FastAPI):
             except Exception as e:  # noqa: BLE001 - lifespan boundary: startup/shutdown steps log and continue, never crash the app
                 _log.debug("Signal backend cleanup (non-critical): %s", e)
 
-        # 4. Close ALL tracked DB connections (graceful shutdown, last step)
+        # 5. Close ALL tracked DB connections (graceful shutdown, last step)
         try:
             closed = sqlite_db.close_all_connections()
             _log.debug("Closed %d DB connections", closed)
@@ -456,6 +485,36 @@ async def _lifespan(app: FastAPI):
         _log.info("Shutdown complete")
 
 
+class BootstrapGateMiddleware:
+    """Pure ASGI gate blocking everything but sign-in and password change until bootstrap password is replaced."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        app = scope.get("app")
+        if app is None or not getattr(app.state, "bootstrap_gate_active", False):
+            await self.app(scope, receive, send)
+            return
+        raw_path = scope.get("path", "")
+        path = posixpath.normpath("/" + raw_path.lstrip("/")).lower() if raw_path else "/"
+        if path in _BOOTSTRAP_GATE_ALLOWED_EXACT_PATHS or path.startswith(_BOOTSTRAP_GATE_ALLOWED_PREFIXES):
+            await self.app(scope, receive, send)
+            return
+        if path == "/ui" or path.startswith("/ui/"):
+            response = RedirectResponse(url="/ui/login", status_code=302)
+        else:
+            response = JSONResponse(
+                status_code=423,
+                content={"detail": "Bootstrap is waiting for the admin password change.", "bootstrap_gate": True},
+                headers={"Retry-After": "30"},
+            )
+        await response(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
     print_banner()
@@ -463,22 +522,15 @@ def create_app() -> FastAPI:
     # Configure logging basics before validation (so critical messages are properly formatted)
     from .utils import logging_config  # noqa: F401 — side-effect import
 
-    # Fail before serving requests if the persistent installation key is unavailable.
+    # Fail before serving requests if the persistent installation key or configuration is invalid.
     try:
         validate_encryption_key()
+        cfg = load_config()
     except (MissingEncryptionKeyError, ConfigValidationError) as e:
         _log.critical(str(e))
         logging.shutdown()
         print(f"\n❌ FATAL: {e}\n", file=sys.stderr)  # noqa: T201 - fatal message after logging.shutdown()
         # Raise SystemExit (catchable by tests) instead of sys.exit()
-        raise SystemExit(1) from e
-
-    try:
-        cfg = load_config()
-    except ConfigValidationError as e:
-        _log.critical(str(e))
-        logging.shutdown()
-        print(f"\n❌ FATAL: {e}\n", file=sys.stderr)  # noqa: T201 - fatal message after logging.shutdown()
         raise SystemExit(1) from e
     _setup_logging(cfg.log_level)
 
@@ -495,9 +547,10 @@ def create_app() -> FastAPI:
     # Refuse new state-changing requests while restore has exclusive file/database access.
     app.add_middleware(MaintenanceWriteMiddleware)
     app.add_middleware(CSRFMiddleware)
-    # Request ID middleware (outside CSRF so CSRF errors are traced; bootstrap_gate below is outermost)
+    app.add_middleware(BootstrapGateMiddleware)
+    # Request ID middleware (outside BootstrapGate and CSRF so 423/302/403 errors carry X-Request-ID)
     app.add_middleware(RequestIDMiddleware)
-    # Outside auth and multipart parsing: caps the restore upload while the body streams in.
+    # Outside auth, RequestID, and multipart parsing: caps the restore upload while the body streams in.
     app.add_middleware(RestoreBodyLimitMiddleware)
 
     app.add_exception_handler(RateLimitExceededError, rate_limit_exceeded_handler)
@@ -505,22 +558,6 @@ def create_app() -> FastAPI:
     @app.exception_handler(sqlite_db.DatabaseQuiescedError)
     async def _database_quiesced(_request, _exc):
         return maintenance_unavailable_response()
-
-    @app.middleware("http")
-    async def bootstrap_gate(request, call_next):
-        """Block everything but sign-in and the password change until the bootstrap password was replaced."""
-        if not request.app.state.bootstrap_gate_active:
-            return await call_next(request)
-        path = request.url.path
-        if path in _BOOTSTRAP_GATE_ALLOWED_EXACT_PATHS or path.startswith(_BOOTSTRAP_GATE_ALLOWED_PREFIXES):
-            return await call_next(request)
-        if path.startswith("/ui/"):
-            return RedirectResponse(url="/ui/login", status_code=302)
-        return JSONResponse(
-            status_code=423,
-            content={"detail": "Bootstrap is waiting for the admin password change.", "bootstrap_gate": True},
-            headers={"Retry-After": "30"},
-        )
 
     static_dir = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")

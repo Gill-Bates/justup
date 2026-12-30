@@ -29,14 +29,15 @@ from hash-checked wheels in tests and the image.
 
 **Current implementation**
 
-`ci.yml` exports `wheels-<arch>` for the test jobs and `docker-build.yml` via `workflow_call`
-(invoked on `v*` tags by `docker-build.yml`) or `workflow_dispatch` (`run-full=true`). The ten runtime `gillbates-*` pins and the optional `ci`
-extra (`gillbates-ci-toolkit`) resolve to locked commits in `uv.lock` and build as compiled wheels.
-The builder checks the wheel
-count and the release checks general image purity; exact artifact SHA-256 hashes, producer
-wheel/installed-tree strip checks, digest-based platform index creation, and a pinned Trivy CLI with
-retained unfiltered reports remain open alignment items. See `.github/workflows/AGENTS.md` for the
-job wiring.
+`ci.yml` exports `wheels-<arch>` for the full test jobs and the release workflow, which calls
+it for `v*` tags. A manual `workflow_dispatch` with `run-full=true` also runs those jobs. The ten
+runtime `gillbates-*` pins resolve to locked commits in `uv.lock` and build as compiled wheels;
+the optional `ci` extra is not included in the default wheel build. The builder checks wheel count
+and the release checks image purity. The image index uses pushed platform digests, and Trivy uses a
+pinned, checksum-verified CLI with complete reports retained. Exact wheel artifact hashes, producer
+wheel/installed-tree strip checks, matching builder/runtime base digests, hash-locked public runtime
+dependencies and published attestations remain alignment items. See `.github/workflows/AGENTS.md`
+for the job wiring.
 
 ## Heavy local test runs
 
@@ -88,4 +89,4 @@ Overrides, environment only and validated: `JUSTUP_TEST_SLOTS` (1 = one heavy ru
 - `/opt/ux-test-tools` is a separate, host-level install for interactive UX checks (`playwright`, `@axe-core/playwright`, Chromium, WebKit, Firefox), created by the "Full browsers" block in `setup.conf`. It is not locked. Pinned in `setup.conf` (`--save-exact`); keep it at the repository's Playwright version. Do not use it for the committed layout suite and do not install tools into the repository.
 - Check a selection before running it: `JUSTUP_LAYOUT_BROWSERS=chromium tools/run-limited.sh npx playwright test --config tests/layout/playwright.config.mjs --list --grep '@tag'`. Tags are listed in the `--grep` strings of `.github/workflows/ci.yml`; `node tests/layout/run.mjs --help` lists profiles (`quick`, `full`) and `--self-test`.
 - Do not add `waitForTimeout` or raise timeouts to turn a run green. Replace a fixed wait with `expect.poll` or `waitForFunction` on a state signal when you touch a spec; keep a deliberate measurement window only with a one-line reason.
-- Python: use `/opt/justup/.venv` (compiled `sslyze` included). Setup is documented in `setup.conf`.
+- Python: use `/opt/justup/.venv`. Setup is documented in `setup.conf`.
