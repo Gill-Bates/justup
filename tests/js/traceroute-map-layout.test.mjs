@@ -19,7 +19,7 @@ const sandbox = {
 vm.runInNewContext(source, sandbox);
 const { placeLabels, trimChainSegment, chainBounds, segmentObstacles, unwrapProjectedRoute,
 	sampleQuadraticBezier, pointAndTangentAt, trimPolylineSegment, polylineObstacles,
-	directionArrowDistances } = sandbox.window.TracerouteMap;
+	directionArrowDistances, chooseQuadraticCurve } = sandbox.window.TracerouteMap;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const RULES = { countryMaxZoom: 5, cityMinZoom: 4 };
 // One pixel per 0.1 degree: easy to reason about collisions.
@@ -102,6 +102,18 @@ test('trimming a curve leaves the marker gap and collision samples follow the ar
 	const obstacles = polylineObstacles(trimmed.points, 3, 8);
 	assert.ok(obstacles.length > 10);
 	assert.ok(Math.max(...obstacles.map((rect) => rect.y2)) > 35, 'obstacles include the high part of the arc');
+});
+
+test('a curve bends around a foreign marker and ignores the two markers it connects', () => {
+	const node = (x) => ({ x, y: 0, w: 32, h: 32 });
+	const marker = (x) => ({ x1: x - 20, x2: x + 20, y1: -20, y2: 20 });
+	const pick = (markers) => chooseQuadraticCurve(node(0), node(300), [0, 80], markers, [], 3);
+	const free = pick([marker(0), marker(300)]);
+	assert.equal(free.offset, 0);
+	assert.equal(free.markerHits, 0);
+	const blocked = pick([marker(0), marker(150), marker(300)]);
+	assert.equal(blocked.offset, 80);
+	assert.equal(blocked.markerHits, 0);
 });
 
 test('long curves repeat arrows at a bounded screen-space interval', () => {

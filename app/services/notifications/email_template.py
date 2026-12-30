@@ -58,10 +58,6 @@ LOGO_ASSET_PATH = Path(__file__).resolve().parent.parent.parent / "static" / "im
 # Browser-editor preview of {{logo_url}}: a local static file the preview iframe can load.
 LOGO_URL_PREVIEW = "/static/img/justup_email_logo.png"
 
-# Backwards-compatible export: the send path no longer depends on this external URL,
-# but the name stays importable. It now points at the inline reference.
-LOGO_URL = LOGO_SRC
-
 
 def template_to_preview(text: str) -> str:
     """Rewrite logo references to the local preview URL for the browser editor.
@@ -102,7 +98,6 @@ __all__ = [
     "LOGO_ASSET_PATH",
     "LOGO_CID",
     "LOGO_SRC",
-    "LOGO_URL",
     "LOGO_URL_PREVIEW",
     "PLACEHOLDER_DOCS",
     "STATUS_DISPLAY_MAP",
@@ -1072,7 +1067,7 @@ def build_alert_context(
             "timestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
             "github_url": "https://github.com/Gill-Bates/justup",
         },
-        "logo_url": LOGO_URL,
+        "logo_url": LOGO_SRC,
         "flags": flags,
     }
 

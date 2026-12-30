@@ -20,7 +20,7 @@ from typing import Any, NamedTuple
 
 from ...utils.status_palette import STATUS_PALETTE
 from .email_template import (
-    LOGO_URL,
+    LOGO_SRC,
     MAIL_BLOCK_CTA,
     MAIL_BLOCK_FOOTER,
     MAIL_BLOCK_HEAD,
@@ -215,7 +215,7 @@ def build_smtp_test_email(
             "text": _TITLE,
         },
         "system": {"url": url, "github_url": "https://github.com/Gill-Bates/justup"},
-        "logo_url": LOGO_URL,
+        "logo_url": LOGO_SRC,
         "flags": {"cta": _is_valid_cta_url(url)},
     }
     preheader = (

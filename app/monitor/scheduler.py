@@ -420,8 +420,6 @@ class MonitorScheduler:
         # Housekeeping: track next rollup time per target
         self._housekeeping_due: dict[int, datetime] = {}
         # Connectivity tracking with caching
-        self._connectivity_ok: bool = True
-        self._connectivity_lost_at: datetime | None = None
         # Quality probe tracking
         self._last_quality_probe_at: datetime | None = None
         self._quality_state: QualityState = QualityState.OK
@@ -817,13 +815,6 @@ class MonitorScheduler:
                         result.score or "N/A",
                         result.success_ratio * 100,
                     )
-
-            # Update connectivity tracking for backward compatibility
-            self._connectivity_ok = result.state == QualityState.OK
-            if not self._connectivity_ok and self._connectivity_lost_at is None:
-                self._connectivity_lost_at = now
-            elif self._connectivity_ok:
-                self._connectivity_lost_at = None
 
         except maintenance.MaintenanceActiveError:
             raise

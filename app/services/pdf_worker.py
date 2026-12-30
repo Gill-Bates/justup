@@ -533,7 +533,7 @@ async def submit_pdf_job(request: PDFJobRequest) -> None:
 
 
 async def run_pdf_worker_loop(db_connector: Callable, stop_event: asyncio.Event | None = None) -> None:
-    """Backward-compatible wrapper around the worker run loop."""
+    """Run the job loop of the initialized worker."""
     if _worker is None:
         raise RuntimeError("PDF worker not initialized")
     await _worker.run_loop(db_connector, stop_event=stop_event)
@@ -547,7 +547,7 @@ async def cleanup_expired_jobs(
     on_failure: Callable[[str], None] | None = None,
     on_success: Callable[[], None] | None = None,
 ) -> None:
-    """Backward-compatible wrapper around the worker cleanup loop."""
+    """Run the expired-job cleanup loop of the initialized worker."""
     if _worker is None:
         raise RuntimeError("PDF worker not initialized")
     await _worker.cleanup_loop(

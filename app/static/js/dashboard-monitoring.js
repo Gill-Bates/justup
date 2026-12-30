@@ -166,7 +166,8 @@
 			if (index && timestamp(point.ts) - timestamp(points[index - 1].ts) > 300000) samples.push({ ts: point.ts, score: null });
 			samples.push(point);
 		});
-		const labels = samples.map((point) => new Date(timestamp(point.ts)).toLocaleTimeString());
+		const useUtc = document.documentElement.dataset.useUtc === 'true';
+		const labels = samples.map((point) => new Date(timestamp(point.ts)).toLocaleTimeString(undefined, useUtc ? { timeZone: 'UTC' } : {}));
 		const values = samples.map((point) => Number.isFinite(point.score) ? point.score : null);
 		const color = getComputedStyle(root).getPropertyValue('--bs-primary').trim();
 		if (chart) {
@@ -182,7 +183,7 @@
 			chart = new window.Chart(canvas, {
 				type: 'line',
 				data: { labels, datasets: [{ label: 'Quality score', data: values, borderColor: color, borderWidth: 2, pointRadius: 0, spanGaps: false }] },
-				options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (item) => `${item.dataset.label}: ${window.formatChartValue('score', item.parsed.y)}` } } }, scales: { y: { min: 0, max: 100, title: { display: true, text: window.CHART_UNITS.score.axisTitle } } } },
+				options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { callbacks: { title: (items) => useUtc ? `${items[0].label} UTC` : items[0].label, label: (item) => `${item.dataset.label}: ${window.formatChartValue('score', item.parsed.y)}` } } }, scales: { y: { min: 0, max: 100, title: { display: true, text: window.CHART_UNITS.score.axisTitle } } } },
 			});
 		}
 		chart.canvas.setAttribute('aria-label', `Quality score over the last 24 hours. Latest: ${latest.score}. Missing measurements are gaps.`);

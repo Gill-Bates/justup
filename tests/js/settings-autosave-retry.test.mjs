@@ -89,6 +89,21 @@ test("a delayed number save does not mark a newer input value as saved", async (
   assert.deepEqual(sent, [{ retention_days: 30 }, { retention_days: 31 }]);
 });
 
+test("reverting while a save is pending sends the old value again", async () => {
+  for (const [type, name, before, after] of [["number", "retention_days", "7", "30"], ["text", "smtp_host", "a.example", "b.example"]]) {
+    sent.length = 0;
+    let resolveFirst;
+    responses = [new Promise((resolve) => { resolveFirst = resolve; }), ok];
+    const field = input(type, name, after, before);
+    const firstSave = form.fire("blur", { target: field });
+    field.value = before;
+    const secondSave = form.fire("blur", { target: field });
+    resolveFirst(ok);
+    await Promise.all([firstSave, secondSave]);
+    assert.deepEqual(sent.map((body) => String(body[name])), [after, before]);
+  }
+});
+
 test("a cleared number field is reported, not saved as its minimum", async () => {
   sent.length = 0;
   responses = [ok];

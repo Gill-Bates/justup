@@ -388,7 +388,7 @@ async function verifySignalNumbersInBackground(recipients, generation) {
 		
 		const data = await response.json();
 		// API returns { results: { phone: bool|null }, invalid: [phone] }
-		const results = data.results || data;  // Backwards compat
+		const results = data.results;
 		for (const [phone, isRegistered] of Object.entries(results || {})) {
 			// Accept true, false, or null (unavailable)
 			if (isRegistered === true || isRegistered === false || isRegistered === null) {

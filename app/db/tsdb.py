@@ -236,7 +236,8 @@ def _retention_policy(retention_days: int) -> RetentionPolicy:
 
 
 def init_tsdb(tsdb_dir: Path) -> None:
-    tsdb_dir.mkdir(parents=True, exist_ok=True)
+    # The SQLite toolkit rejects group-writable directories, which a umask of 0002 would create.
+    tsdb_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
 def _rmtree_report(path: Path) -> bool:
@@ -295,7 +296,7 @@ def snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None = None
 
 
 def _snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None = None) -> int:
-    dest.mkdir(parents=True, exist_ok=True)
+    dest.mkdir(mode=0o700, parents=True, exist_ok=True)
     copied = 0
     if not _exists(tsdb_dir):
         return copied
@@ -378,7 +379,7 @@ def append_points(
         with file_user(tsdb_dir, expected_generation):
             if not entries:
                 return not lock_lost()
-            path.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with open_store(path, options=_OPTIONS) as store, store.savepoint():
                 if lock_lost():
                     raise _CheckLockLostError

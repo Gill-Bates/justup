@@ -987,6 +987,15 @@ function initSettingsAutoSave() {
 
     // Track last values for blur-based inputs (to detect actual changes)
     const lastValues = new WeakMap();
+    // A revert while a save is pending must be compared with the value in flight, not the confirmed one.
+    const pendingValues = new WeakMap();
+    const comparisonValue = (input) => pendingValues.get(input) ?? lastValues.get(input) ?? input.defaultValue;
+    const saveInput = async (input, sent, value) => {
+        pendingValues.set(input, sent);
+        // Remember the value only after a confirmed save so a failure is retried on the next blur
+        if (await saveSetting(input.name, value)) lastValues.set(input, sent);
+        if (pendingValues.get(input) === sent) pendingValues.delete(input);
+    };
 
     // Event delegation for 'change' events (checkboxes, selects, range inputs)
     form.addEventListener('change', (e) => {
@@ -1084,8 +1093,7 @@ function initSettingsAutoSave() {
 
         // Number inputs
         if (target.type === 'number') {
-            const lastValue = lastValues.get(target) ?? target.defaultValue;
-            if (target.value !== lastValue) {
+            if (target.value !== comparisonValue(target)) {
                 // An empty or invalid entry must not be saved as the clamped minimum
                 if (target.value === '' || !target.checkValidity()) {
                     reportInvalidField(target);
@@ -1100,28 +1108,20 @@ function initSettingsAutoSave() {
                 let value = Number.isNaN(parsedValue) ? min : parsedValue;
                 value = Math.max(min, Math.min(max, value));
                 target.value = value;
-                const sent = String(value);
-                // Remember the value only after a confirmed save so a failure is retried on the next blur
-                if (await saveSetting(target.name, value)) {
-                    lastValues.set(target, sent);
-                }
+                await saveInput(target, String(value), value);
             }
             return;
         }
 
         // Text inputs
         if (target.type === 'text' || target.type === 'tel' || target.type === 'email') {
-            const lastValue = lastValues.get(target) ?? target.defaultValue;
-            if (target.value !== lastValue) {
+            if (target.value !== comparisonValue(target)) {
                 // Patterned fields (Login Rate Limit) must not send an invalid value
                 if (target.pattern && !target.checkValidity()) {
                     reportInvalidField(target);
                     return;
                 }
-                const sent = target.value;
-                if (await saveSetting(target.name, sent.trim())) {
-                    lastValues.set(target, sent);
-                }
+                await saveInput(target, target.value, target.value.trim());
             }
         }
     }, true);  // Use capture phase for blur events

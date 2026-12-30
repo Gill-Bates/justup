@@ -476,7 +476,7 @@
 								aria-hidden="true">*</span></label>
 						<input type="password" class="form-control" id="new-user-password" required minlength="{{ password_min_length }}"
 							maxlength="{{ password_max_length }}" autocomplete="new-password" aria-describedby="new-user-password-help">
-						<div class="form-text" id="new-user-password-help">At least 8 characters</div>
+						<div class="form-text" id="new-user-password-help">At least {{ password_min_length }} characters</div>
 					</div>
 					<div class="ju-switch form-check form-switch">
 						<input type="checkbox" role="switch" class="form-check-input" id="new-user-is-admin">

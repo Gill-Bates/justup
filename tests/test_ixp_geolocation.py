@@ -28,6 +28,7 @@ from app.services import geo_resolver as gr
 from app.services import ixp_import, ixp_index, pop_codes, pop_refresh, provider_lookup, traceroute_geo
 from app.services.pdf_route_map import is_approximate
 from app.utils import maintenance
+from app.utils.constants import SegmentType
 from app.utils.time import utcnow
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
 
@@ -179,7 +180,7 @@ def test_ixp_region_is_labelled_estimated_for_intermediate_and_final_hop(ixp_ins
         # The destination keeps its special marker role; its uncertainty is carried by the same flags.
         assert last[traceroute_geo.META_DESTINATION] is True
         assert last[traceroute_geo.META_MAP_ROLE] == traceroute_geo.MAP_ROLE_ROUTE
-        assert first["segment_to_next"] == traceroute_geo.SEGMENT_DASHED
+        assert first["segment_to_next"] == SegmentType.DASHED
         nodes = traceroute_geo.build_route_model(hops, destination_ip=destination_ip)
         assert {n[traceroute_geo.RM_ACCURACY] for n in nodes} == {str(traceroute_geo.GeoAccuracy.APPROXIMATE)}
         assert {n[traceroute_geo.RM_GEO_SOURCE] for n in nodes} == {str(traceroute_geo.GeoSource.IXP)}

@@ -7,6 +7,7 @@
 
 """Native store durability, atomic cycles, verified snapshots and fail-closed corruption."""
 
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -174,7 +175,7 @@ def test_cycle_reader_never_observes_a_half_published_native_batch(tmp_path):
 
 def test_snapshot_is_a_verified_independent_backup_of_buffer_and_chunks(tmp_path):
     root = tmp_path / "metrics"
-    root.mkdir()
+    root.mkdir(mode=0o700)
     assert _batch(root, at=NOW - timedelta(days=5))
     with open_store(root / "target-1.db") as store:
         assert store.flush(before=int(NOW.timestamp() * 1_000_000)).chunks_written > 0
@@ -191,9 +192,21 @@ def test_snapshot_is_a_verified_independent_backup_of_buffer_and_chunks(tmp_path
     assert tsdb.query(destination, target_id=1, metric="http_ms") == before["http_ms"]
 
 
+def test_store_and_snapshot_directories_stay_private_under_a_group_writable_umask(tmp_path):
+    root, destination = tmp_path / "metrics", tmp_path / "snapshot"
+    previous = os.umask(0o002)
+    try:
+        tsdb.init_tsdb(root)
+        assert _batch(root)
+        assert tsdb.snapshot_tsdb(root, destination) == 1
+    finally:
+        os.umask(previous)
+    assert [path.stat().st_mode & 0o777 for path in (root, destination)] == [0o700, 0o700]
+
+
 def test_snapshot_failure_is_visible_and_preserves_source_data(tmp_path):
     root = tmp_path / "metrics"
-    root.mkdir()
+    root.mkdir(mode=0o700)
     assert _batch(root)
     before = tsdb.query(root, target_id=1, metric="http_ms")
     with (
@@ -219,10 +232,10 @@ def test_corrupt_store_fails_closed_without_replacing_the_file(tmp_path):
 
 def test_insecure_store_symlink_never_modifies_its_external_database(tmp_path):
     root = tmp_path / "external"
-    root.mkdir()
+    root.mkdir(mode=0o700)
     assert _batch(root)
     metrics = tmp_path / "metrics"
-    metrics.mkdir()
+    metrics.mkdir(mode=0o700)
     (metrics / "target-1.db").symlink_to(root / "target-1.db")
     assert _batch(metrics, at=NOW + timedelta(minutes=1)) is False
     assert [(p.ts, p.value) for p in tsdb.query(root, target_id=1, metric="http_ms")] == [(NOW, 12.5)]

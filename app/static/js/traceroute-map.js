@@ -364,6 +364,10 @@
 		var chord = Math.hypot(end.x - start.x, end.y - start.y);
 		var steps = Math.max(12, Math.ceil(chord / 16));
 		var best = null;
+		// Every candidate leaves from and arrives at its own two markers, so those are no obstacles.
+		var others = (obstacles || []).filter(function (rect) {
+			return ![start, end].some(function (p) { return p.x >= rect.x1 && p.x <= rect.x2 && p.y >= rect.y1 && p.y <= rect.y2; });
+		});
 		(offsets && offsets.length ? offsets : [0]).forEach(function (offset) {
 			var control = quadraticControlPoint(start, end, offset);
 			var points = sampleQuadraticBezier(start, control, end, steps);
@@ -375,8 +379,8 @@
 			var outside = bounds ? rects.filter(function (rect) {
 				return rect.x1 < bounds.x1 || rect.x2 > bounds.x2 || rect.y1 < bounds.y1 || rect.y2 > bounds.y2;
 			}).length : 0;
-			(obstacles || []).forEach(function (obstacle) {
-				if (rects.some(function (rect) { return collides(rect, obstacle); })) markerHits++;
+			others.forEach(function (obstacle) {
+				if (rects.some(function (rect) { return collides(rect, [obstacle]); })) markerHits++;
 			});
 			(existingPaths || []).forEach(function (path) {
 				if (rects.some(function (rect) { return collides(rect, path); })) pathHits++;
@@ -384,7 +388,7 @@
 			var score = markerHits * 1000000 + outside * 1000000 + pathHits * 10000 + Math.abs(offset) * 10 + (trimmed.length - chord);
 			if (!best || score < best.score) best = { points: trimmed.points, length: trimmed.length, a: trimmed.a, b: trimmed.b,
 				control: control, offset: offset, markerHits: markerHits, pathHits: pathHits, outside: outside,
-				startOffset: trimmed.startOffset, startTangent: trimmed.startTangent, markerSize: trimmed.markerSize, score: score };
+				score: score };
 		});
 		return best;
 	}

@@ -35,7 +35,7 @@ from app.services.traceroute_geo import (
     build_route_model,
     route_hops_to_geo_points,
 )
-from app.utils.constants import GeoAccuracy, GeoSource
+from app.utils.constants import GeoAccuracy, GeoSource, HopStatus, SegmentType
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
 
 CONF = traceroute_geo.META_CONFIDENCE
@@ -247,7 +247,7 @@ def test_unknown_hop_not_placed_at_previous_coordinate(monkeypatch: pytest.Monke
     assert len(dortmund) == 1
     # The segment leaving the last point before the gap is dashed, not solid.
     first = next(p for p in points if p["hop"] == 1)
-    assert first.get("segment_to_next") == traceroute_geo.SEGMENT_DASHED
+    assert first.get("segment_to_next") == SegmentType.DASHED
 
 
 def test_destination_without_geo_is_not_synthesized_on_map(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -292,7 +292,7 @@ def test_approximate_city_destination_is_plotted_with_uncertainty(monkeypatch: p
     dest = next(p for p in points if p.get("ip") == "203.0.113.9")
     assert (dest["city"], dest["loc_precision"], dest["_approximate"]) == ("Munich", "approximate", True)
     assert dest["accuracy_radius_km"] == 60
-    assert points[0]["segment_to_next"] == traceroute_geo.SEGMENT_DASHED
+    assert points[0]["segment_to_next"] == SegmentType.DASHED
 
 
 def test_deduplicated_map_point_retains_approximate_accuracy() -> None:
@@ -474,7 +474,7 @@ def test_approximate_hop_is_a_chain_node_with_dashed_links(monkeypatch: pytest.M
     ]
     # One chain in hop order, nothing left out; the detour via Kottenheim is visible but marked as estimated.
     assert _segments(points) == [(7, 8, "dashed"), (8, 10, "dashed"), (10, 11, "solid"), (11, 13, "dashed")]
-    assert points[1]["segment_to_next"] == traceroute_geo.SEGMENT_DASHED
+    assert points[1]["segment_to_next"] == SegmentType.DASHED
     # Skipped hops get no coordinates; the segment names them for the tooltip.
     assert points[1][traceroute_geo.META_SEGMENT_NOTE] == "Hops 9 not on the map"
     assert points[3][traceroute_geo.META_SEGMENT_NOTE] == "Hops 12 not on the map"
@@ -545,7 +545,7 @@ def test_silent_hop_between_reliable_hops_makes_the_link_unknown(monkeypatch: py
         },
     )
     hops = _hops((1, "a1"), (2, None), (3, None), (4, "a4"), (5, "a5"))
-    hops[2]["status"] = traceroute_geo.STATUS_INTERPOLATED  # an already interpolated gap behaves the same
+    hops[2]["status"] = HopStatus.INTERPOLATED  # an already interpolated gap behaves the same
     points = route_hops_to_geo_points(hops)
     assert _segments(points) == [(1, 4, "dashed"), (4, 5, "solid")]
 

@@ -54,9 +54,9 @@ from app.services.traceroute_geo import (
     MAP_ROLE_ESTIMATE,
     META_MAP_RADIUS_KM,
     META_MAP_ROLE,
-    SEGMENT_DASHED,
     route_map_features,
 )
+from app.utils.constants import SegmentType
 
 GEO_DIR = BASEMAP_FILE.parent  # the dataset paths are owned by route_map_rules
 
@@ -426,7 +426,8 @@ def route_segments(points: Sequence[dict[str, Any]]) -> list[tuple[int, int, boo
     The server decides which links are estimated or unknown (``segment_to_next``); this only reads it.
     """
     return [
-        (a, b, points[a].get("segment_to_next") == SEGMENT_DASHED) for a, b in itertools.pairwise(range(len(points)))
+        (a, b, points[a].get("segment_to_next") == SegmentType.DASHED)
+        for a, b in itertools.pairwise(range(len(points)))
     ]
 
 

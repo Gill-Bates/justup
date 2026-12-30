@@ -80,9 +80,7 @@ const measure = (page) => page.evaluate(() => {
 			const marker = markers.find((rect) => point.x >= rect.x1 && point.x <= rect.x2 && point.y >= rect.y1 && point.y <= rect.y2);
 			if (marker) return [{ segment: path.className.baseVal, point: [point.x, point.y], marker,
 				offset: path.dataset.routeOffset, layoutHits: path.dataset.markerHits, pathData: path.getAttribute("d"),
-				fromBox: path.dataset.routeFromBox, trimmedStart: path.dataset.routeTrimmedStart,
-				startOffset: path.dataset.routeStartOffset, startTangent: path.dataset.routeStartTangent,
-				markerSize: path.dataset.routeMarkerSize }];
+				fromBox: path.dataset.routeFromBox, trimmedStart: path.dataset.routeTrimmedStart }];
 		}
 		return [];
 	});

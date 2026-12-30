@@ -123,7 +123,7 @@ def load_config(*, create_directories: bool = True) -> Config:
         try:
             data_dir.mkdir(parents=True, exist_ok=True)
             (data_dir / "sqlite").mkdir(parents=True, exist_ok=True)
-            tsdb_dir.mkdir(parents=True, exist_ok=True)
+            tsdb_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         except OSError:
             # e.g. permission error, ignored during config load, will fail later
             pass

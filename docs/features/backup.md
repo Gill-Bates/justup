@@ -52,6 +52,9 @@ See [Compatibility](#compatibility) before choosing a backup to restore.
 5. Wait for validation and restoration. The application pauses background work while replacing data.
 6. After the application restarts, reopen it, sign in and check your targets and history.
 
+Only data contained in the archive is replaced: restoring a **Backup Settings only** file keeps the
+metrics and PDF report files already on the server.
+
 The supplied container configuration restarts the application after a successful restore.
 For an installation without automatic restart, ask the instance administrator to start it again.
 If an upload times out, check the [reverse proxy](../configuration/reverse-proxy.md) upload and timeout limits.

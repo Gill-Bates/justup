@@ -57,10 +57,12 @@ docker/vendor/wheels/*
 *.zip
 *.tar
 *.tar.gz
+*.tar.bz2
 *.tgz
 *.rar
 *.7z
 *.backup
+*.jupbackup
 full_codebase_*.txt
 Architektur.txt
 

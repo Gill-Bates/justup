@@ -57,15 +57,6 @@ from app.utils.runtime_settings import get_ip_api_key, get_runtime_bool_fail_clo
 
 _log = logging.getLogger(__name__)
 
-# Re-export segment types for backward compatibility
-# Use SegmentType.SOLID/.DASHED directly where possible
-SEGMENT_SOLID = SegmentType.SOLID
-SEGMENT_DASHED = SegmentType.DASHED
-
-# Re-export hop status for backward compatibility
-# Use HopStatus.OK/.TIMEOUT/.INTERPOLATED directly where possible
-STATUS_INTERPOLATED = HopStatus.INTERPOLATED
-
 # Metadata key constants (avoid magic strings)
 META_IS_PUBLIC = "_is_public"
 META_DESTINATION = "_destination"
@@ -445,7 +436,7 @@ def _prefetch_online(hops: list[dict]) -> dict[str, OnlineResult]:
     targets: dict[str, None] = {}
     for hop in hops:
         public = public_ip(hop.get("ip"))
-        if public is None or public in targets or hop.get("status") in (STATUS_TIMEOUT, STATUS_INTERPOLATED):
+        if public is None or public in targets or hop.get("status") in (STATUS_TIMEOUT, HopStatus.INTERPOLATED):
             continue
         if hop.get(META_INTERPOLATED):
             continue
@@ -806,7 +797,7 @@ def _normalize_hop_status(ip: str | None, status: str) -> str:
     An interpolated gap stays interpolated even though it carries the placeholder of the
     timeout it replaced. A missing or unknown status is inferred from the IP (broken parsers).
     """
-    if status == STATUS_INTERPOLATED:
+    if status == HopStatus.INTERPOLATED:
         return status
     if not ip or ip in NO_IP_MARKERS:
         return STATUS_TIMEOUT
@@ -868,8 +859,8 @@ def build_route_model(
 
         # Interpolated / timeout hops stay in the sequence as explicit gaps with
         # no location. They are never geolocated and never placed on a map.
-        if status == STATUS_INTERPOLATED or h.get(META_INTERPOLATED):
-            nodes.append(_route_node(hop_num, ip, hostname, STATUS_INTERPOLATED, None))
+        if status == HopStatus.INTERPOLATED or h.get(META_INTERPOLATED):
+            nodes.append(_route_node(hop_num, ip, hostname, HopStatus.INTERPOLATED, None))
             continue
         if status == STATUS_TIMEOUT or ip in NO_IP_MARKERS:
             nodes.append(_route_node(hop_num, ip, hostname, STATUS_TIMEOUT, None))
@@ -922,7 +913,7 @@ def _link(tail: dict, gap: bool, next_approximate: bool, skipped: list[int]) -> 
     no map position (their numbers go into ``segment_note``). No coordinate is ever invented.
     """
     if gap or next_approximate or tail.get("_approximate"):
-        tail["segment_to_next"] = SEGMENT_DASHED
+        tail["segment_to_next"] = SegmentType.DASHED
     if skipped:
         tail[META_SEGMENT_NOTE] = f"Hops {_hop_ranges(skipped)} not on the map"
 
@@ -1143,7 +1134,7 @@ def route_hops_to_geo_points(
         if approximate:
             point[META_LOC_NOTE] = location_note(loc)
         # Every located hop is a node of ONE chain; the quality of both ends decides how the link is drawn.
-        point["segment_to_next"] = SEGMENT_SOLID  # decided by the next node
+        point["segment_to_next"] = SegmentType.SOLID  # decided by the next node
         if tail is not None:
             _link(tail, gap, approximate, skipped)
         tail, gap, skipped = point, False, []
@@ -1216,7 +1207,7 @@ def _attach_map_radii(points: list[dict]) -> None:
 def route_map_features(points: list[dict]) -> dict[str, bool]:
     """What a map legend has to explain for these points; the one source for web map and PDF."""
     return {
-        "has_unknown_link": any(p.get("segment_to_next") == SEGMENT_DASHED for p in points),
+        "has_unknown_link": any(p.get("segment_to_next") == SegmentType.DASHED for p in points),
         "has_approximate": any(p.get("_approximate") for p in points),
     }
 

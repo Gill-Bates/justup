@@ -181,8 +181,6 @@ class TestMaintenanceState:
         MonitorScheduler._init_thread_call_state(instance)
         instance._last_quality_probe_at = None
         instance._quality_state = scheduler_module.QualityState.OK
-        instance._connectivity_ok = True
-        instance._connectivity_lost_at = None
 
         async def _slow_probe():
             entered.set()

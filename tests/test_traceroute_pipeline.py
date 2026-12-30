@@ -22,6 +22,7 @@ from app.api import frontend
 from app.services import geo_resolver as gr
 from app.services import pdf_report, route_map_rules, traceroute_geo, traceroute_service
 from app.services.route_timeline import mapped_hop_numbers
+from app.utils.constants import HopStatus
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
 from tests.traceroute_helpers import patch_trace
 
@@ -467,7 +468,7 @@ def test_a_hop_without_address_is_normalised_to_timeout(marker) -> None:
 
 @pytest.mark.parametrize("marker", [*_NO_IP, None, ""])
 def test_an_interpolated_gap_keeps_its_status_without_address(marker) -> None:
-    assert traceroute_geo._normalize_hop_status(marker, "interpolated") == traceroute_geo.STATUS_INTERPOLATED
+    assert traceroute_geo._normalize_hop_status(marker, "interpolated") == HopStatus.INTERPOLATED
 
 
 @pytest.mark.parametrize("marker", _NO_IP)
