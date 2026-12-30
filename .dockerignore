@@ -35,6 +35,7 @@
 **/.omx/
 **/.claude/
 **/.agents/
+**/AGENTS.md
 **/.worktrees/
 **/*.swp
 **/*.swo

@@ -557,6 +557,9 @@ function applySignalGate(scope) {
 	if (!toggle || !hint) return;
 	const blocked = _signalAccountOk === false;
 	hint.hidden = !blocked;
+	// A hidden element would still be read as the description, so the link exists only while the hint shows.
+	if (blocked) toggle.setAttribute('aria-describedby', hint.id);
+	else toggle.removeAttribute('aria-describedby');
 	const lock = blocked && !toggle.checked;
 	toggle.disabled = lock;
 	if (lock) toggle.setAttribute('aria-disabled', 'true');

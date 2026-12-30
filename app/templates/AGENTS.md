@@ -12,6 +12,6 @@ Repository, `app/` and `DESIGN.md` rules also apply. These are Jinja templates r
   A hook renamed on one side breaks the other without an error at render time.
 - Represent empty, pending, failed and unavailable states explicitly; do not render a missing
   observation as a success.
-- Run the affected HTML-rendering tests (`tests/test_ui_accessibility.py`, `tests/test_gui_decisions_103.py`,
+- Run the affected HTML-rendering tests (`tests/test_ui_accessibility.py`,
   `tests/test_email_template.py` for mail) through `tools/run-limited.sh`. Interaction and layout changes also
   reach `tests/layout/` at the final stage only.

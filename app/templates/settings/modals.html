@@ -347,7 +347,7 @@
 				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 			</div>
 			<div class="modal-body">
-				<form id="add-recipient-form" class="ju-modal-form">
+				<form id="add-recipient-form" class="ju-modal-form" method="post">
 					<p class="ju-modal-note">Fields marked * are required.</p>
 					<div class="ju-field">
 						<label for="recipient-name" class="form-label">Name <span class="ju-required"
@@ -364,7 +364,7 @@
 						{# Signal Channel #}
 						<div class="ju-channel">
 							<div class="ju-switch form-check form-switch">
-								<input type="checkbox" role="switch" class="form-check-input" id="recipient-signal-enabled" aria-controls="recipient-phone-container" aria-describedby="recipient-signal-gate">
+								<input type="checkbox" role="switch" class="form-check-input" id="recipient-signal-enabled" aria-controls="recipient-phone-container">
 								<label class="form-check-label" for="recipient-signal-enabled"><span
 										class="material-icons ju-icon-inline" aria-hidden="true">sms</span>Signal</label>
 							</div>
@@ -430,7 +430,7 @@
 				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 			</div>
 			<div class="modal-body">
-				<form id="edit-recipient-form" class="ju-modal-form">
+				<form id="edit-recipient-form" class="ju-modal-form" method="post">
 					<input type="hidden" id="edit-recipient-id">
 					<p class="ju-modal-note">Fields marked * are required.</p>
 					<p class="ju-modal-note" id="edit-recipient-user-note" hidden>This recipient belongs to an application
@@ -450,7 +450,7 @@
 						<div class="ju-channel">
 							<div class="ju-switch form-check form-switch">
 								<input type="checkbox" role="switch" class="form-check-input"
-									id="edit-recipient-signal-enabled" aria-controls="edit-recipient-phone-container" aria-describedby="edit-recipient-signal-gate">
+									id="edit-recipient-signal-enabled" aria-controls="edit-recipient-phone-container">
 								<label class="form-check-label" for="edit-recipient-signal-enabled"><span
 										class="material-icons ju-icon-inline" aria-hidden="true">sms</span>Signal</label>
 							</div>
@@ -572,7 +572,7 @@
 						<div class="ju-channel">
 							<div class="ju-switch form-check form-switch">
 								<input type="checkbox" role="switch" class="form-check-input"
-									id="new-user-signal-enabled" aria-controls="new-user-phone-container" aria-describedby="new-user-signal-gate">
+									id="new-user-signal-enabled" aria-controls="new-user-phone-container">
 								<label class="form-check-label" for="new-user-signal-enabled"><span
 										class="material-icons ju-icon-inline" aria-hidden="true">sms</span>Signal</label>
 							</div>
@@ -666,7 +666,7 @@
 					<fieldset class="ju-fieldset" aria-describedby="edit-user-password-help">
 						<legend class="ju-legend"><span class="material-icons ju-icon-inline"
 								aria-hidden="true">vpn_key</span>Change Password</legend>
-						<p class="form-text" id="edit-user-password-help">Leave blank to keep the current password.</p>
+						<p class="form-text" id="edit-user-password-help">Leave blank to keep the current password. Otherwise at least {{ password_min_length }} characters.</p>
 						<div class="ju-field">
 							<label for="edit-user-password" class="form-label">New Password</label>
 							<input type="password" class="form-control" id="edit-user-password" minlength="{{ password_min_length }}"
@@ -688,7 +688,7 @@
 						<div class="ju-channel">
 							<div class="ju-switch form-check form-switch">
 								<input type="checkbox" role="switch" class="form-check-input"
-									id="edit-user-signal-enabled" aria-controls="edit-user-phone-container" aria-describedby="edit-user-signal-gate">
+									id="edit-user-signal-enabled" aria-controls="edit-user-phone-container">
 								<label class="form-check-label" for="edit-user-signal-enabled"><span
 										class="material-icons ju-icon-inline" aria-hidden="true">sms</span>Signal</label>
 							</div>

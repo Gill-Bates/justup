@@ -92,7 +92,7 @@
 									</div>
 									<div class="form-text" id="signal-link-number-hint">Optionally enter your number - the linked account will be
 										detected automatically</div>
-									<div id="signal-link-number-status" class="small mt-1"></div>
+									<div id="signal-link-number-status" role="status" class="small mt-1"></div>
 								</div>
 
 								{# Step 2: QR Code (hidden until number is entered) #}
@@ -117,7 +117,7 @@
 											scanned the QR code
 										</button>
 									</div>
-									<div id="signal-link-status" class="small text-center"></div>
+									<div id="signal-link-status" role="status" class="small text-center"></div>
 								</div>
 
 								{# Profile Name (optional) #}
@@ -132,7 +132,7 @@
 											<span class="material-icons ju-icon-18" aria-hidden="true">check</span>
 										</button>
 									</div>
-									<div id="signal-link-profile-status" class="small mt-1"></div>
+									<div id="signal-link-profile-status" role="status" class="small mt-1"></div>
 								</div>
 							</div>
 
@@ -189,7 +189,7 @@
 										</div>
 										<div class="form-text small" id="signal-captcha-token-hint">Right-click "Open Signal" → Copy link</div>
 									</div>
-									<div id="signal-register-status" class="small mt-1"></div>
+									<div id="signal-register-status" role="status" class="small mt-1"></div>
 								</div>
 
 								{# Step 2: Verify code #}
@@ -218,7 +218,7 @@
 											id="signal-code-box-5" data-index="5" autocomplete="off" aria-label="Verification code digit 6 of 6" disabled>
 									</div>
 									</fieldset>
-									<div id="signal-verify-status" class="small mt-1"></div>
+									<div id="signal-verify-status" role="status" class="small mt-1"></div>
 									{# Shown and driven by settings.signal-registration.js #}
 									<input type="hidden" id="signal-verify-code">
 									<button type="button" class="d-none" id="signal-verify-btn"></button>
@@ -239,7 +239,7 @@
 											Skip
 										</button>
 									</div>
-									<div id="signal-profile-status" class="small mt-1"></div>
+									<div id="signal-profile-status" role="status" class="small mt-1"></div>
 								</div>
 							</div>
 						</div>

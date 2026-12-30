@@ -399,25 +399,18 @@
 											<div class="col-md-4">
 												<label for="http_success_codes" class="form-label">Availability
 													Mode</label>
-												<select class="form-select" id="http_success_codes"
-													name="http_success_codes" aria-describedby="http_success_codes_hint">
-													<option value="200-399" {{ 'selected' if (target.http_success_codes in [none, '' , '200-399' ]) else ''
-														}}>
-														Standard (200–399) – 2xx + Redirects
-													</option>
-													<option value="200-499" {{ 'selected' if
-														target.http_success_codes=='200-499' else '' }}>
-														Lenient (200–499) – also counts 4xx as UP
-													</option>
-													{% if target.http_success_codes and target.http_success_codes not in ['200-399', '200-499'] %}
-													<option value="{{ target.http_success_codes }}" selected>{{ target.http_success_codes }} (current)</option>
-													{% endif %}
-												</select>
+												<input type="text" class="form-control" id="http_success_codes" name="http_success_codes"
+													list="http_success_codes_presets" maxlength="200" placeholder="200-399"
+													value="{{ target.http_success_codes or '200-399' }}" aria-describedby="http_success_codes_hint">
+												<datalist id="http_success_codes_presets">
+													<option value="200-399" label="Standard: 2xx and redirects"></option>
+													<option value="200-499" label="Lenient: also 4xx as UP"></option>
+												</datalist>
 												<div class="form-text" id="http_success_codes_hint">
-													<strong>Standard</strong> is recommended for websites without health
+													<strong>200-399</strong> is recommended for websites without health
 													endpoints (302/redirects are OK).
-													Use <strong>Lenient</strong> if you only care that the server
-													answers at all (even 401/404).
+													Use <strong>200-499</strong> if you only care that the server
+													answers at all (even 401/404). Single codes and ranges such as 200,204 or 200-299 are accepted.
 												</div>
 											</div>
 										</div>
@@ -474,7 +467,7 @@
 														name="http_password" autocomplete="new-password"
 														data-lpignore="true" data-form-type="other"{% if target.has_http_password %} aria-describedby="http_password_hint"{% endif %}
 														placeholder="{{ '••••••••' if target.has_http_password else '' }}">
-													{% if target.has_http_password %}
+													{% if target.http_username or target.has_http_password %}
 													<button type="button" class="btn btn-outline-danger"
 														id="clear-credentials-btn" title="Clear credentials" aria-label="Clear credentials">
 														<span class="material-icons" aria-hidden="true">delete</span>
