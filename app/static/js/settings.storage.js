@@ -54,6 +54,7 @@ const SETTINGS_API = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 let pendingRestoreFile = null;
+let backupBusy = false;
 
 /**
  * Global busy flag for destructive operations (Restore, Purge)
@@ -284,20 +285,38 @@ async function refreshLastBackup() {
  * Create and download a backup
  */
 export async function createBackup() {
+    if (backupBusy) return;
     const btn = DOM.backupBtn();
+    const passwordInput = document.getElementById('backup-password');
+    const confirmation = document.getElementById('backup-password-confirm');
+    const form = document.getElementById('backup-create-form');
+    const error = document.getElementById('backup-create-error');
+    const password = passwordInput?.value || '';
+    showError(error, null);
+    if (!form?.reportValidity()) return;
+    if (password !== confirmation?.value) {
+        showError(error, 'Backup passwords do not match.');
+        confirmation?.setAttribute('aria-invalid', 'true');
+        confirmation?.focus();
+        return;
+    }
+    backupBusy = true;
 
-    await withSpinner(btn, async () => {
+    try {
+        await withSpinner(btn, async () => {
         try {
             // POST is semantically correct for "create backup" and avoids
             // firewall/proxy issues with side-effect GETs
             const scope = DOM.backupScope()?.value || 'all';
-            const resp = await apiFetch(`${SETTINGS_API.backup}?scope=${encodeURIComponent(scope)}`, { method: 'POST' });
+            const body = new FormData();
+            body.append('backup_password', password);
+            const resp = await apiFetch(`${SETTINGS_API.backup}?scope=${encodeURIComponent(scope)}`, { method: 'POST', body });
 
             if (resp.ok) {
                 // Get filename from Content-Disposition header
                 // Handles both quoted (filename="foo.tar.bz2") and unquoted formats
                 const disposition = resp.headers.get('Content-Disposition');
-                let filename = 'backup.tar.bz2';
+                let filename = 'backup.jupbackup';
                 if (disposition) {
                     const match = disposition.match(/filename="?([^";]+)"?/);
                     if (match) filename = match[1].trim();
@@ -305,18 +324,23 @@ export async function createBackup() {
 
                 const blob = await resp.blob();
                 downloadBlob(blob, filename);
+                if (passwordInput?.value === password) passwordInput.value = '';
+                if (confirmation?.value === password) confirmation.value = '';
 
                 // Only the backup time changed; do not reload the whole form
                 await refreshLastBackup();
             } else {
                 const error = await getErrorMessage(resp);
-                notify('error', error);
+                showError(document.getElementById('backup-create-error'), error);
             }
         } catch (e) {
             console.warn('Create backup error:', e);
-            notify('error', 'Network error: ' + e.message);
+            showError(error, 'Backup download failed. Please try again.');
         }
-    });
+        });
+    } finally {
+        backupBusy = false;
+    }
 }
 
 /**
@@ -350,7 +374,18 @@ function initBackupControls() {
         el.dataset[key] = '1';
         el.addEventListener(type, handler);
     };
-    bind('backup-btn', 'click', () => createBackup());
+    bind('backup-create-form', 'submit', (event) => {
+        event.preventDefault();
+        return createBackup();
+    });
+    const clearPasswordError = () => {
+        document.getElementById('backup-password-confirm')?.removeAttribute('aria-invalid');
+        showError(document.getElementById('backup-create-error'), null);
+    };
+    bind('backup-password', 'input', clearPasswordError);
+    bind('backup-password-confirm', 'input', clearPasswordError);
+    const backupFields = document.getElementById('backup-create-fields');
+    if (backupFields) backupFields.disabled = false;
     bind('restore-btn', 'click', () => document.getElementById('restore-file')?.click());
     bind('restore-file', 'change', (e) => restoreBackup(e.currentTarget));
 }
@@ -370,9 +405,16 @@ export async function executeRestore() {
     const restoreModal = DOM.restoreModal();
     const confirmBtn = DOM.confirmRestoreBtn();
     const passwordInput = document.getElementById('restore-password');
+    const backupPasswordInput = document.getElementById('restore-backup-password');
     const errorDiv = document.getElementById('restore-error');
 
     const password = passwordInput?.value;
+    const backupPassword = backupPasswordInput?.value;
+    if (!backupPassword) {
+        showError(errorDiv, 'Please enter the backup password.');
+        backupPasswordInput?.focus();
+        return;
+    }
     if (!password) {
         if (errorDiv) {
             errorDiv.textContent = 'Please enter your password';
@@ -389,6 +431,7 @@ export async function executeRestore() {
             const formData = new FormData();
             formData.append('file', pendingRestoreFile);
             formData.append('password', password);
+            formData.append('backup_password', backupPassword);
 
             const resp = await apiFetch(SETTINGS_API.restore, {
                 method: 'POST',
@@ -399,6 +442,7 @@ export async function executeRestore() {
                 const data = await resp.json();
                 hideModal(restoreModal);
                 if (passwordInput) passwordInput.value = '';
+                if (backupPasswordInput) backupPasswordInput.value = '';
                 notify('success', data.message || 'Backup restored successfully! Reloading...');
                 // Reload to reflect restored settings, targets, and state
                 setTimeout(() => location.reload(), 1500);
@@ -919,7 +963,7 @@ function bindAutoSaveForm(form) {
 
 /** True for fields inside a form or flow that saves itself, so the delegated settings handlers must skip them. */
 function isHandledElsewhere(target) {
-    return Boolean(target.closest('form[data-settings-autosave], #signal-setup-collapse, #signal-flow-link, #signal-flow-register'));
+    return Boolean(target.closest('form[data-settings-autosave], #backup-create-form, #restore-form, #signal-setup-collapse, #signal-flow-link, #signal-flow-register'));
 }
 
 /** Surface the browser's validation message for an invalid field. */
@@ -1106,6 +1150,8 @@ function initRestoreModal() {
             e.preventDefault();
             executeRestore();
         });
+        const fields = document.getElementById('restore-fields');
+        if (fields) fields.disabled = false;
     }
 
     if (modal && modal.dataset.restoreBound !== '1') {
@@ -1113,8 +1159,10 @@ function initRestoreModal() {
         modal.addEventListener('hidden.bs.modal', () => {
             pendingRestoreFile = null;
             const passwordInput = document.getElementById('restore-password');
+            const backupPasswordInput = document.getElementById('restore-backup-password');
             const errorDiv = document.getElementById('restore-error');
             if (passwordInput) passwordInput.value = '';
+            if (backupPasswordInput) backupPasswordInput.value = '';
             if (errorDiv) errorDiv.classList.add('d-none');
         });
     }

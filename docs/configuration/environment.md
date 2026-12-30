@@ -26,21 +26,12 @@ Do not delete or replace the key to fix startup.
 Application backups exclude `crypto/`. Preserve it separately; a restore requires
 the same installation key. See [Backup & restore](../features/backup.md).
 
-## Backup key
+## Backup password
 
-`JUSTUP_BACKUP_HMAC_SECRET` is an optional dedicated backup signing secret.
-Leave it unset to use the installation key for signing. It does not encrypt
-backups or replace the key needed to decrypt stored credentials.
-
-If you use this override, pass it explicitly into the container and preserve it
-securely. Generate a random value with `openssl rand -hex 32`. Each value must
-have at least 32 characters and eight distinct characters.
-
-For rotation, use a comma-separated list with the new secret first and earlier
-secrets after it. The first signs new backups; all can verify existing backups.
-Empty entries, duplicate entries and weak values cause backup or restore errors.
-Keep each earlier secret as long as you retain backups signed with it. See
-[Backup & restore](../features/backup.md).
+Set a separate password when downloading a backup. No backup signing secret is read from the
+environment. Save the password independently of the file; it is required for restoration and
+cannot be recovered. The original installation key is still required for stored credentials.
+See [Backup & restore](../features/backup.md).
 
 ## Server and network
 

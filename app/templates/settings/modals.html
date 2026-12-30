@@ -116,17 +116,25 @@
 				<p class="ju-modal-consequence" id="restoreModalDesc"><span class="material-icons ju-icon-inline"
 						aria-hidden="true">warning</span><span>This will replace all current data. The application will
 						restart automatically.</span></p>
-				<p class="ju-modal-note">Backups from older justUp! versions are migrated to the current database
-					schema automatically. Backups from newer versions are rejected and nothing is changed.</p>
-				<form id="restore-form" class="ju-modal-form" autocomplete="off">
+				<p class="ju-modal-note">The application version and database schema must match. The original
+					installation key is required for encrypted settings. Unencrypted backups are not supported.</p>
+				<form id="restore-form" class="ju-modal-form" method="post" action="/settings/restore" enctype="multipart/form-data">
+					<fieldset id="restore-fields" disabled>
 					<input type="text" name="username" class="visually-hidden" autocomplete="username" tabindex="-1"
 						aria-hidden="true">
 					<div class="ju-field">
-						<label for="restore-password" class="form-label">Please enter your password to confirm:</label>
+						<label for="restore-backup-password" class="form-label">Backup password</label>
+						<input type="password" class="form-control" id="restore-backup-password" name="backup_password"
+							placeholder="Password used to encrypt this backup" autocomplete="off" maxlength="1024"
+							aria-describedby="restore-error" required>
+					</div>
+					<div class="ju-field">
+						<label for="restore-password" class="form-label">Current administrator password</label>
 						<input type="password" class="form-control" id="restore-password" name="password"
 							placeholder="Enter your password" autocomplete="current-password"
 							aria-describedby="restore-error" required>
 					</div>
+					</fieldset>
 				</form>
 				<div id="restore-error" class="ju-modal-error d-none" role="alert"></div>
 			</div>

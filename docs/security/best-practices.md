@@ -6,8 +6,8 @@ Use this checklist before exposing an instance and during routine administration
 
 - Protect the [installation key](../configuration/environment.md#encryption-key)
   and preserve its `crypto/` directory separately from application backups.
-- Backups are HMAC-signed but not encrypted. Keep them access-protected and encrypt
-  them (`age`, GPG, disk encryption) before external storage; see
+- Backups are encrypted with a separate backup password. Store the password separately and keep
+  the original installation key protected; see
   [Backup & Restore](../features/backup.md#confidentiality).
 
 !!! danger "Leaked credentials"

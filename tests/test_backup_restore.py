@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Backup integrity (full HMAC-SHA256), archive validation limits and the restore endpoint."""
+"""Password-encrypted backups, archive validation limits and the restore endpoint."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import tarfile
 import threading
 from collections.abc import Iterable
 from datetime import timedelta
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -29,6 +30,7 @@ from app.api import settings as settings_api
 from app.db import sqlite as sqlite_db
 from app.models.users import hash_password, hash_token, new_token
 from app.utils import backup as backup_mod
+from app.utils import backup_encryption
 from app.utils import crypto, maintenance
 from app.utils.backup import BackupError, parse_backup_filename, verify_backup_hmac
 from app.utils.rate_limit import reset_all
@@ -37,6 +39,7 @@ from tests import _support  # noqa: F401 - imported for its sys.path side effect
 from tests._legacy_db import build_v1_database
 
 PASSWORD = "correct horse battery"  # noqa: S105 - throwaway test value
+BACKUP_PASSWORD = "backup passphrase " + "for tests"
 
 
 @pytest.fixture(autouse=True)
@@ -126,76 +129,90 @@ def _good(
     return _tar(path, _entries(db, manifest_bytes))
 
 
-class TestFilenameAndHmac:
-    def test_full_digest_is_signed_and_verified(self, tmp_path: Path):
-        archive = _good(tmp_path / "a.tar.bz2")
-        digest = backup_mod.compute_backup_hmac(archive)
-        assert len(digest) == 64
-        assert verify_backup_hmac(archive, digest)
-        assert not verify_backup_hmac(archive, "0" * 64)
-        assert parse_backup_filename(f"justup_backup_20260101_000000_{digest}.tar.bz2") == digest
+class TestPasswordEncryptedBackup:
+    def test_export_is_gbpe_v1_without_a_filename_signature(self, env):
+        resp = _backup(env)
+        assert resp.status_code == 200, resp.text
+        assert resp.content.startswith(b"GBPE\x01")
+        assert resp.headers["content-type"] == "application/octet-stream"
+        name = resp.headers["content-disposition"].split("filename=")[1]
+        assert name.startswith("justup_backup_") and name.endswith(".jupbackup")
+        assert len(name.removeprefix("justup_backup_").removesuffix(".jupbackup")) == 15
 
-    def test_modified_archive_fails_verification(self, tmp_path: Path):
-        archive = _good(tmp_path / "a.tar.bz2")
-        digest = backup_mod.compute_backup_hmac(archive)
-        archive.write_bytes(archive.read_bytes() + b"x")
-        assert not verify_backup_hmac(archive, digest)
-
-    def test_manifest_is_covered_by_archive_hmac(self, tmp_path: Path):
-        archive = _good(tmp_path / "source.tar.bz2")
-        digest = backup_mod.compute_backup_hmac(archive)
-        entries = []
-        with tarfile.open(archive, mode="r:bz2") as tar:
-            for member in tar.getmembers():
-                if member.isdir():
-                    entries.append((member.name, None))
-                    continue
-                handle = tar.extractfile(member)
-                assert handle is not None
-                content = handle.read()
-                if member.name == "data/backup-manifest.json":
-                    content += b" "
-                entries.append((member.name, content))
-        changed = _tar(tmp_path / "changed.tar.bz2", entries)
-        assert not verify_backup_hmac(changed, digest)
-
-    def test_other_instance_key_does_not_verify(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        archive = _good(tmp_path / "a.tar.bz2")
-        digest = backup_mod.compute_backup_hmac(archive)
-        monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path / "different-installation"))
-        assert not verify_backup_hmac(archive, digest)
-
-    def test_rotated_key_still_verifies_old_backup(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        archive = _good(tmp_path / "a.tar.bz2")
-        digest = backup_mod.compute_backup_hmac(archive)
-        old = os.environ["SECRET_KEY"]
-        monkeypatch.delenv("SECRET_KEY")
-        monkeypatch.setenv("SECRET_KEYS", f"{Fernet.generate_key().decode('ascii')},{old}")
-        assert verify_backup_hmac(archive, digest)
-
-    def test_signing_key_is_not_stored_in_the_database(self, env):
+    def test_passwords_and_instance_keys_are_not_stored_in_the_backup_database(self, env):
         client, token, _ = env
-        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-        assert client.post("/settings/backup", headers=headers).status_code == 200
+        resp = _backup(env)
+        assert resp.status_code == 200, resp.text
         conn = sqlite_db.connect(client.app.state.db_path)
         try:
             stored = "\n".join(str(v) for row in conn.execute("SELECT value FROM settings") for v in row)
         finally:
             sqlite_db.close_connection(conn)
-        for key in backup_mod.backup_hmac_keys():
-            encodings = {
-                key.hex(),
-                key.decode("latin-1"),
-                base64.b64encode(key).decode(),
-                base64.urlsafe_b64encode(key).decode(),
-            }
-            assert not any(form in stored for form in encodings)
+        assert PASSWORD not in stored and BACKUP_PASSWORD not in stored
+        with TemporaryDirectory() as out:
+            archive = _decrypted_backup(resp.content, Path(out))
+            with tarfile.open(archive, mode="r:bz2") as tar:
+                assert not any("crypto" in Path(name).parts for name in tar.getnames())
+                member = tar.extractfile("data/sqlite/justup.db")
+                assert member is not None
+                database = member.read()
+            assert PASSWORD.encode() not in database and BACKUP_PASSWORD.encode() not in database
+            key = (env[2] / "crypto" / crypto.KEY_FILENAME).read_bytes()
+            assert key not in database and key.hex().encode() not in database
+            assert base64.b64encode(key) not in database and base64.urlsafe_b64encode(key) not in database
 
-    def test_legacy_format_is_rejected_with_clear_message(self):
-        with pytest.raises(BackupError, match="legacy backup format"):
-            parse_backup_filename("justup_backup_20260101_000000_0123456789abcdef.tar.bz2")
-        with pytest.raises(BackupError, match="Invalid filename"):
-            parse_backup_filename("evil.tar.bz2")
+    @pytest.mark.parametrize("password", ["short", "x" * 11, "x" * 1025, "é" * 513])
+    def test_create_rejects_invalid_password_without_echo_or_state_change(self, env, password):
+        live = env[2] / "sqlite" / "justup.db"
+        before = live.read_bytes()
+        resp = _backup(env, password=password)
+        assert resp.status_code == 422, resp.text
+        assert password not in resp.text
+        assert live.read_bytes() == before
+        assert not maintenance.is_active()
+
+    @pytest.mark.parametrize("password", ["é" * 12, "x" * 1024, "é" * 512])
+    def test_create_accepts_character_and_utf8_byte_boundaries(self, env, password):
+        resp = _backup(env, password=password)
+        assert resp.status_code == 200, resp.text
+        with TemporaryDirectory() as out:
+            archive = _decrypted_backup(resp.content, Path(out), password)
+            assert backup_mod.inspect_backup_archive(archive)["format_version"] == 1
+
+    def test_password_whitespace_is_not_normalized(self, env):
+        password = "  exact backup " + "password  "
+        resp = _backup(env, password=password)
+        assert resp.status_code == 200, resp.text
+        _assert_upload_rejected(env, "renamed.jupbackup", resp.content, backup_password=password.strip())
+        assert _post(env, "renamed.jupbackup", resp.content, backup_password=password).status_code == 200
+
+    def test_create_requires_the_backup_password_field(self, env):
+        client, token, _data_dir = env
+        resp = client.post(
+            "/settings/backup",
+            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")},
+        )
+        assert resp.status_code == 422, resp.text
+
+
+class TestEncryptionUnavailable:
+    def test_missing_encryption_extra_fails_closed_before_snapshot_or_validation(self, env, monkeypatch):
+        def unavailable(_name):
+            raise ImportError("encryption extra missing")
+
+        def unexpected(*_args, **_kwargs):
+            raise AssertionError("Unavailable encryption must not reach archive processing")
+
+        monkeypatch.setattr(backup_encryption, "import_module", unavailable)
+        monkeypatch.setattr(settings_api, "snapshot_sqlite_dir", unexpected)
+        monkeypatch.setattr(settings_api, "inspect_backup_archive", unexpected)
+        live = env[2] / "sqlite" / "justup.db"
+        before = live.read_bytes()
+        created = _backup(env)
+        assert created.status_code == 503
+        assert "encryption extra" in created.json()["detail"]
+        _assert_upload_rejected(env, "encrypted.jupbackup", b"GBPE\x01", status=503)
+        assert live.read_bytes() == before
 
 
 class TestArchiveValidation:
@@ -621,29 +638,76 @@ def env(monkeypatch: pytest.MonkeyPatch):
         yield client, token, Path(temp_dir)
 
 
-def _post(env, name: str, payload: bytes, password: str = PASSWORD):
+def _backup(env, *, scope: str = "all", password: str = BACKUP_PASSWORD):
     client, token, _ = env
     return client.post(
-        "/settings/restore",
-        data={"password": password},
-        files={"file": (name, payload, "application/x-bzip2")},
+        "/settings/backup",
+        params={"scope": scope},
+        data={"backup_password": password},
         headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")},
     )
 
 
-def _named(archive: Path) -> tuple[str, bytes]:
-    digest = backup_mod.compute_backup_hmac(archive)
-    return f"justup_backup_20260101_000000_{digest}.tar.bz2", archive.read_bytes()
+def _post(env, name: str, payload: bytes, password: str = PASSWORD, *, backup_password: str = BACKUP_PASSWORD):
+    client, token, _ = env
+    return client.post(
+        "/settings/restore",
+        data={"password": password, "backup_password": backup_password},
+        files={"file": (name, payload, "application/octet-stream")},
+        headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")},
+    )
+
+
+@lru_cache(maxsize=16)
+def _encrypted_payload(content: bytes, password: str, purpose: str) -> bytes:
+    # Identical immutable snapshots reuse ciphertext without reducing the production KDF cost.
+    with TemporaryDirectory(prefix="justup-encryption-fixture-") as out:
+        source = Path(out) / "source.tar.bz2"
+        destination = Path(out) / "encrypted.jupbackup"
+        source.write_bytes(content)
+        backup_encryption.encryption_backend().encrypt_file(
+            source, destination, password=password, purpose=purpose, max_bytes=backup_encryption.MAX_ARCHIVE_BYTES
+        )
+        return destination.read_bytes()
+
+
+def _named(archive: Path, *, password: str = BACKUP_PASSWORD, purpose: str = "justup-backup") -> tuple[str, bytes]:
+    return "justup_backup_20260101_000000.jupbackup", _encrypted_payload(archive.read_bytes(), password, purpose)
+
+
+def _decrypted_backup(payload: bytes, directory: Path, password: str = BACKUP_PASSWORD) -> Path:
+    source = directory / "download.jupbackup"
+    destination = directory / "download.tar.bz2"
+    source.write_bytes(payload)
+    backup_encryption.decrypt_archive(source, destination, password)
+    return destination
+
+
+def _assert_upload_rejected(env, name: str, payload: bytes, *, status: int = 400, **passwords):
+    live = env[2] / "sqlite" / "justup.db"
+    marker = env[2] / "tsdb" / "keep.txt"
+    marker.parent.mkdir(exist_ok=True)
+    marker.write_text("live metrics", encoding="utf-8")
+    before = live.read_bytes()
+    generation = maintenance.current_generation()
+    resp = _post(env, name, payload, **passwords)
+    assert resp.status_code == status, resp.text
+    assert live.read_bytes() == before
+    assert marker.read_text(encoding="utf-8") == "live metrics"
+    assert maintenance.current_generation() == generation
+    assert not maintenance.is_active()
+    assert not list(env[2].glob(".restore_staging_*"))
+    sqlite_db.close_connection(sqlite_db.connect(live))
+    return resp
 
 
 class TestRestoreEndpoint:
     def test_backup_then_restore_roundtrip(self, env):
-        client, token, data_dir = env
-        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-        resp = client.post("/settings/backup", headers=headers)
+        _client, _token, data_dir = env
+        resp = _backup(env)
         assert resp.status_code == 200, resp.text
         name = resp.headers["content-disposition"].split("filename=")[1]
-        assert backup_mod.BACKUP_NAME_RE.match(name)
+        assert name.endswith(".jupbackup")
         marker = data_dir / "tsdb" / "marker.txt"
         marker.parent.mkdir(exist_ok=True)
         marker.write_text("created after backup")
@@ -654,7 +718,7 @@ class TestRestoreEndpoint:
     def test_roundtrip_keeps_native_series_identical(self, env):
         from app.db import tsdb
 
-        client, token, data_dir = env
+        _client, _token, data_dir = env
         tsdb_dir = data_dir / "tsdb"
         now = tsdb.utcnow().replace(second=0, microsecond=0)
         for metric, days in (("ping_ms", 20), ("http_ms", 2)):
@@ -670,11 +734,11 @@ class TestRestoreEndpoint:
 
         before = snapshot()
         assert (tsdb_dir / "target-1.db").is_file()
-        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-        resp = client.post("/settings/backup", headers=headers)
+        resp = _backup(env)
         assert resp.status_code == 200, resp.text
-        with tarfile.open(fileobj=io.BytesIO(resp.content), mode="r:bz2") as tar:
-            archived = sorted(Path(n).name for n in tar.getnames() if n.startswith("data/tsdb/target-"))
+        with TemporaryDirectory() as out:
+            with tarfile.open(_decrypted_backup(resp.content, Path(out)), mode="r:bz2") as tar:
+                archived = sorted(Path(n).name for n in tar.getnames() if n.startswith("data/tsdb/target-"))
         assert archived == ["target-1.db"]
         tsdb.delete_target(tsdb_dir, 1)
         assert snapshot() == {"ping_ms": [], "http_ms": []}
@@ -688,13 +752,81 @@ class TestRestoreEndpoint:
 
     def test_tampered_archive_is_rejected(self, env, tmp_path: Path):
         name, payload = _named(_good(tmp_path / "a.tar.bz2"))
-        assert _post(env, name, payload + b"tamper").status_code == 400
+        _assert_upload_rejected(env, name, payload + b"tamper")
+
+    def test_wrong_backup_password_is_rejected_before_archive_validation(self, env, tmp_path: Path, monkeypatch):
+        name, payload = _named(_good(tmp_path / "a.tar.bz2"))
+
+        def unexpected(*_args, **_kwargs):
+            raise AssertionError("Unauthenticated plaintext must never be validated")
+
+        monkeypatch.setattr(settings_api, "inspect_backup_archive", unexpected)
+        wrong = BACKUP_PASSWORD + "-wrong"
+        resp = _assert_upload_rejected(env, name, payload, backup_password=wrong)
+        assert wrong not in resp.text and PASSWORD not in resp.text
+
+    @pytest.mark.parametrize("damage", ["ciphertext", "tag", "truncated", "header"])
+    def test_authenticated_envelope_damage_is_rejected_before_validation(self, env, tmp_path, monkeypatch, damage):
+        name, payload = _named(_good(tmp_path / "a.tar.bz2"))
+        changed = bytearray(payload)
+        if damage == "truncated":
+            changed = changed[:-1]
+        else:
+            index = {"ciphertext": 41, "tag": -1, "header": 5}[damage]
+            changed[index] ^= 1
+
+        def unexpected(*_args, **_kwargs):
+            raise AssertionError("Unauthenticated plaintext must never be validated")
+
+        monkeypatch.setattr(settings_api, "inspect_backup_archive", unexpected)
+        _assert_upload_rejected(env, name, bytes(changed))
+
+    def test_wrong_encryption_purpose_is_rejected(self, env, tmp_path):
+        name, payload = _named(_good(tmp_path / "a.tar.bz2"), purpose="another-product-backup")
+        _assert_upload_rejected(env, name, payload)
+
+    def test_arbitrarily_renamed_encrypted_backup_restores(self, env, tmp_path):
+        _name, payload = _named(_good(tmp_path / "a.tar.bz2"))
+        resp = _post(env, "arbitrary-upload.bin", payload)
+        assert resp.status_code == 200, resp.text
+        assert (env[2] / "sqlite" / "justup.db").read_bytes() == DB_BYTES
+
+    def test_renamed_plaintext_archive_is_still_rejected(self, env, tmp_path):
+        archive = _good(tmp_path / "a.tar.bz2")
+        _assert_upload_rejected(env, "renamed.jupbackup", archive.read_bytes())
+
+    @pytest.mark.parametrize("password", ["x" * 1025, "é" * 513])
+    def test_invalid_backup_password_is_rejected_without_echo(self, env, password):
+        resp = _assert_upload_rejected(env, "encrypted.jupbackup", b"GBPE\x01", backup_password=password)
+        assert password not in resp.text
+
+    @pytest.mark.parametrize("missing", ["password", "backup_password", "file"])
+    def test_restore_requires_each_multipart_field(self, env, missing):
+        client, token, _data_dir = env
+        data = {"password": PASSWORD, "backup_password": BACKUP_PASSWORD}
+        files = {"file": ("encrypted.jupbackup", b"GBPE\x01", "application/octet-stream")}
+        if missing == "file":
+            files = {}
+        else:
+            del data[missing]
+        live = env[2] / "sqlite" / "justup.db"
+        before = live.read_bytes()
+        resp = client.post(
+            "/settings/restore",
+            data=data,
+            files=files,
+            headers={"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")},
+        )
+        assert resp.status_code == 422, resp.text
+        assert live.read_bytes() == before
 
     def test_legacy_filename_is_rejected_with_message(self, env, tmp_path: Path):
         archive = _good(tmp_path / "a.tar.bz2")
-        resp = _post(env, "justup_backup_20260101_000000_0123456789abcdef.tar.bz2", archive.read_bytes())
+        resp = _assert_upload_rejected(
+            env, "justup_backup_20260101_000000_0123456789abcdef.tar.bz2", archive.read_bytes()
+        )
         assert resp.status_code == 400
-        assert "legacy backup format" in resp.json()["detail"]
+        assert "Unencrypted legacy backups" in resp.json()["detail"]
 
     def test_signed_but_unsafe_archive_is_rejected(self, env, tmp_path: Path):
         info = tarfile.TarInfo("data/sqlite/link")
@@ -748,7 +880,7 @@ class TestRestoreEndpoint:
         )
 
     def test_new_backup_carries_udp_configuration_and_port_metadata(self, env):
-        client, token, data_dir = env
+        _client, _token, data_dir = env
         live = data_dir / "sqlite" / "justup.db"
         conn = sqlite_db.connect(live)
         try:
@@ -772,8 +904,7 @@ class TestRestoreEndpoint:
             conn.commit()
         finally:
             sqlite_db.close_connection(conn)
-        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-        resp = client.post("/settings/backup", headers=headers)
+        resp = _backup(env)
         assert resp.status_code == 200, resp.text
         name = resp.headers["content-disposition"].split("filename=")[1]
         conn = sqlite_db.connect(live)
@@ -972,13 +1103,10 @@ class TestSnapshotAndIntegrity:
             backup_mod.check_sqlite_integrity(db, full=True)
 
     def test_backup_endpoint_archives_a_consistent_snapshot(self, env):
-        client, token, _data_dir = env
-        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-        resp = client.post("/settings/backup", headers=headers)
+        resp = _backup(env)
         assert resp.status_code == 200, resp.text
         with TemporaryDirectory() as out:
-            archive = Path(out) / "b.tar.bz2"
-            archive.write_bytes(resp.content)
+            archive = _decrypted_backup(resp.content, Path(out))
             with tarfile.open(archive) as tar:
                 names = tar.getnames()
                 manifest_file = tar.extractfile(backup_mod.MANIFEST_PATH)
@@ -988,8 +1116,7 @@ class TestSnapshotAndIntegrity:
                 snapshot_bytes = database_file.read()
             assert "data/sqlite/justup.db" in names
             assert backup_mod.MANIFEST_PATH in names
-            filename = resp.headers["content-disposition"].split("filename=")[1]
-            assert backup_mod.verify_backup_hmac(archive, backup_mod.parse_backup_filename(filename))
+            assert resp.content.startswith(b"GBPE\x01")
             snapshot_db = Path(out) / "snapshot.db"
             snapshot_db.write_bytes(snapshot_bytes)
             actual_snapshot_manifest = backup_mod.create_backup_manifest(snapshot_db)
@@ -1002,7 +1129,6 @@ class TestSnapshotAndIntegrity:
             backup_mod.check_sqlite_integrity(extracted / "sqlite" / "justup.db", full=True)
 
     def test_backup_temp_archive_is_private_and_removed(self, env, monkeypatch):
-        client, token, _data_dir = env
         seen: list[tuple[Path, int]] = []
         real_mkstemp = settings_api.tempfile.mkstemp
 
@@ -1012,13 +1138,12 @@ class TestSnapshotAndIntegrity:
             return fd, name
 
         monkeypatch.setattr(settings_api.tempfile, "mkstemp", spy)
-        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-        assert client.post("/settings/backup", headers=headers).status_code == 200
+        assert _backup(env).status_code == 200
         assert [mode for _p, mode in seen] == [0o600]
         assert not seen[0][0].exists()
+        assert not seen[0][0].with_suffix(".jupbackup").exists()
 
     def test_backup_temp_archive_is_removed_when_archiving_fails(self, env, monkeypatch):
-        client, token, _data_dir = env
         paths: list[Path] = []
         real_mkstemp = settings_api.tempfile.mkstemp
 
@@ -1033,8 +1158,7 @@ class TestSnapshotAndIntegrity:
             raise BackupError("boom")
 
         monkeypatch.setattr(settings_api, "snapshot_sqlite_dir", fail)
-        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-        assert client.post("/settings/backup", headers=headers).status_code == 500
+        assert _backup(env).status_code == 500
         assert paths and not paths[0].exists()
 
 
@@ -1249,14 +1373,10 @@ class TestBackupSecretRotation:
 class TestCoordinatedMaintenance:
     """Backup and restore coordinate with TSDB/SQLite writers through the maintenance state."""
 
-    def _headers(self, env):
-        client, token, _ = env
-        return {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies.get("csrf_token")}
-
     def test_backup_archives_complete_tsdb_series_while_writers_append(self, env):
         from app.db import tsdb
 
-        client, _token, data_dir = env
+        _client, _token, data_dir = env
         tsdb_dir = data_dir / "tsdb"
         for i in range(5):
             tsdb.append_point(tsdb_dir, target_id=1, metric="ping_ms", value=i, retention_days=30)
@@ -1271,14 +1391,13 @@ class TestCoordinatedMaintenance:
         t = threading.Thread(target=writer)
         t.start()
         try:
-            resp = client.post("/settings/backup", headers=self._headers(env))
+            resp = _backup(env)
         finally:
             stop.set()
             t.join(5)
         assert resp.status_code == 200, resp.text
         with TemporaryDirectory() as out:
-            archive = Path(out) / "b.tar.bz2"
-            archive.write_bytes(resp.content)
+            archive = _decrypted_backup(resp.content, Path(out))
             with tarfile.open(archive) as tar:
                 names = tar.getnames()
                 member = tar.extractfile("data/tsdb/target-1.db")
@@ -1294,11 +1413,11 @@ class TestCoordinatedMaintenance:
 
     def test_backup_is_refused_with_retry_after_during_maintenance(self, env):
         assert maintenance.begin_maintenance(timeout=1)
-        resp = client_resp = env[0].post("/settings/backup", headers=self._headers(env))
+        resp = client_resp = _backup(env)
         assert client_resp.status_code == 503
         assert resp.headers["retry-after"] == "30"
         maintenance.end_maintenance()
-        assert env[0].post("/settings/backup", headers=self._headers(env)).status_code == 200
+        assert _backup(env).status_code == 200
 
     def test_restore_waits_until_a_running_backup_snapshot_finishes(self, env, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(settings_api, "RESTORE_QUIESCE_TIMEOUT_SECONDS", 5.0)
@@ -1320,7 +1439,7 @@ class TestCoordinatedMaintenance:
         monkeypatch.setattr(maintenance._COND, "wait", observe_restore_wait)  # noqa: SLF001
         backup_responses, restore_responses = [], []
         backup = threading.Thread(
-            target=lambda: backup_responses.append(env[0].post("/settings/backup", headers=self._headers(env)))
+            target=lambda: backup_responses.append(_backup(env))
         )
         name, payload = _named(_good(tmp_path / "overlap.tar.bz2"))
         restore = threading.Thread(target=lambda: restore_responses.append(_post(env, name, payload)))

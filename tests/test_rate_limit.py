@@ -735,8 +735,9 @@ def test_backup_is_rejected_before_any_work_once_the_limit_is_used(tmp_path):
     try:
         client = TestClient(app)
         # The missing data dir makes the body fail with 404 without side effects.
-        assert [client.post("/settings/backup").status_code for _ in range(10)] == [404] * 10
-        assert client.post("/settings/backup").status_code == 429
+        body = {"backup_password": "backup passphrase " + "for tests"}
+        assert [client.post("/settings/backup", data=body).status_code for _ in range(10)] == [404] * 10
+        assert client.post("/settings/backup", data=body).status_code == 429
     finally:
         sqlite_db.close_connection(conn)
 
@@ -748,7 +749,8 @@ def test_restore_is_rejected_before_the_password_check_or_upload_is_read(tmp_pat
     try:
         client = TestClient(app)
         files = {"file": ("not-a-backup.tar.bz2", b"x")}
-        codes = [client.post("/settings/restore", data={"password": "x"}, files=files).status_code for _ in range(11)]
+        body = {"password": "x", "backup_password": "backup passphrase " + "for tests"}
+        codes = [client.post("/settings/restore", data=body, files=files).status_code for _ in range(11)]
         assert codes[:10] == [400] * 10  # invalid file name, rejected by the handler body
         assert codes[10] == 429
         assert len(calls) == 10

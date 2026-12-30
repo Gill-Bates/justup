@@ -17,7 +17,7 @@ function el(extra = {}) {
     classList: { add() {}, remove() {}, contains: () => false, toggle() {} },
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
     fire: async (type, event = { preventDefault() {} }) => { for (const fn of listeners[type] ?? []) await fn(event); },
-    setAttribute() {}, removeAttribute() {}, getAttribute: () => null, replaceChildren() {}, appendChild() {}, append() {},
+    setAttribute() {}, removeAttribute() {}, getAttribute: () => null, replaceChildren() {}, appendChild() {}, append() {}, focus() {},
     querySelector: () => null, querySelectorAll: () => [], closest: () => null,
     ...extra,
   };
@@ -25,7 +25,8 @@ function el(extra = {}) {
 const nodes = {};
 for (const id of ["purge-form", "purge-password", "purge-error", "confirm-purge-btn", "purgeModal",
   "purge-alerts-form", "purge-alerts-password", "purge-alerts-error", "confirm-purge-alerts-btn", "purgeAlertsModal", "settings-form",
-  "backup-btn", "restore-btn", "restore-file"]) {
+  "backup-btn", "restore-btn", "restore-file", "backup-create-form", "backup-create-fields", "backup-password",
+  "backup-password-confirm", "backup-create-error"]) {
   nodes[id] = el();
 }
 globalThis.document = {
@@ -38,7 +39,11 @@ const requests = [];
 let reply;
 globalThis.window = {
   justUpToast: { success: (m) => toasts.push(["success", m]), warning() {}, error() {} },
-  apiFetch: async (url, options) => { requests.push([url, JSON.parse(options.body)]); return reply(); },
+  apiFetch: async (url, options) => {
+    const body = options.body instanceof FormData ? Object.fromEntries(options.body) : JSON.parse(options.body);
+    requests.push([url, body]);
+    return reply();
+  },
   bootstrap: undefined,
 };
 globalThis.setTimeout = () => 0;
@@ -46,7 +51,7 @@ globalThis.location = { reload() {} };
 
 vm.runInContext(readFileSync(new URL("../../app/static/js/utils/api-error.js", import.meta.url), "utf8"), vm.createContext(globalThis.window));
 
-const { initStorage } = await import("../../app/static/js/settings.storage.js");
+const { initStorage, createBackup } = await import("../../app/static/js/settings.storage.js");
 initStorage();
 
 const respond = (ok, body, status = ok ? 200 : 400) => () => ({ ok, status, json: async () => body, text: async () => JSON.stringify(body) });
@@ -89,6 +94,36 @@ test("backup tab buttons are bound by script, once, without inline handlers", as
   initStorage(); // HTMX settle re-runs init: must not bind twice
   await nodes["restore-btn"].fire("click");
   assert.equal(picked, 1);
-  assert.equal(nodes["backup-btn"].dataset.clickBound, "1");
+  assert.equal(nodes["backup-create-form"].dataset.submitBound, "1");
+  assert.equal(nodes["backup-create-fields"].disabled, false);
   assert.equal(nodes["restore-file"].dataset.changeBound, "1");
+});
+
+test("backup rejects mismatched passwords before any request", async () => {
+  requests.length = 0;
+  nodes["backup-create-form"].reportValidity = () => true;
+  nodes["backup-password"].value = "backup passphrase";
+  nodes["backup-password-confirm"].value = "different passphrase";
+  await createBackup();
+  assert.equal(requests.length, 0);
+  assert.equal(nodes["backup-create-error"].textContent, "Backup passwords do not match.");
+});
+
+test("backup posts the password in a body, guards duplicate submission and retains input on failure", async () => {
+  requests.length = 0;
+  nodes["backup-create-form"].reportValidity = () => true;
+  nodes["backup-password"].value = "backup passphrase";
+  nodes["backup-password-confirm"].value = "backup passphrase";
+  let release;
+  const response = new Promise((resolve) => { release = resolve; });
+  reply = () => response;
+  const first = createBackup();
+  await createBackup();
+  release(respond(false, { detail: "Backup failed" })());
+  await first;
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0][0], "/settings/backup?scope=all");
+  assert.equal(requests[0][1].backup_password, "backup passphrase");
+  assert.equal(nodes["backup-password"].value, "backup passphrase");
+  assert.equal(nodes["backup-create-error"].textContent, "Backup failed");
 });

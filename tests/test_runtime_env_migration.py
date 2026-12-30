@@ -42,7 +42,6 @@ ALLOWED_ENV_NAMES = {
     "CACHE_DIR",
     "JUSTUP_HOST",
     "JUSTUP_PORT",
-    "JUSTUP_BACKUP_HMAC_SECRET",
     # Read only to report that HTTP monitors may leave through a proxy (Settings > Network, public egress).
     "HTTPS_PROXY",
     "https_proxy",

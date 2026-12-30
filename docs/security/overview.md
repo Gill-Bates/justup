@@ -20,7 +20,8 @@ Repeated requests and failed sign-ins have separate protections; see
 Stored service credentials are encrypted using the automatically managed
 [installation key](../configuration/environment.md#encryption-key). Protect the
 whole data directory and preserve that key separately from application backups.
-Downloaded backups are signed, not encrypted.
+Downloaded backups are encrypted with a separate password. Preserve that password and the
+original installation key for restoration.
 
 The initial administrator password appears in container output until changed.
 Complete the required password change immediately and restrict access to logs.

@@ -54,15 +54,20 @@ from ..utils.backup import (
     BackupError,
     RestoreFailedError,
     apply_restore,
-    compute_backup_hmac,
     extract_backup,
     inspect_backup_archive,
-    parse_backup_filename,
     serialize_backup_manifest,
     snapshot_pdf_reports,
     snapshot_sqlite_dir,
     validate_staged_database,
-    verify_backup_hmac,
+)
+from ..utils.backup_encryption import (
+    BACKUP_SUFFIX,
+    BackupEncryptionUnavailableError,
+    decrypt_archive,
+    encrypt_archive,
+    encryption_backend,
+    validate_password,
 )
 from ..utils.client_ip import audit_client_ip
 from ..utils.constants import (
@@ -655,20 +660,27 @@ def create_backup(
     scope: Literal["settings", "settings_metrics_7d", "all"] = Query(default="all"),
     conn=Depends(get_conn),
     _admin=Depends(require_admin),
+    backup_password: str = Form(...),
 ):
     """
     Create a backup of the data/ directory.
 
     Uses POST because this operation has side effects (snapshot and file creation).
 
-    Returns a bzip2 tarball with HMAC-SHA256 checksum in filename:
-    justup_backup_YYYYMMDD_HHMMSS_<HMAC-SHA256 hex>.tar.bz2
+    Returns an authenticated password-encrypted archive. The password is not stored.
 
     Uses a temporary file to avoid OOM on large datasets.
     SQLite databases enter the archive as online-backup snapshots (consistent while writers are active),
     never as a raw copy of the live file.
     """
     data_dir = request.app.state.data_dir
+    try:
+        validate_password(backup_password, creating=True)
+        encryption_backend()
+    except BackupEncryptionUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except BackupError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
     if not data_dir.exists():
         raise HTTPException(status_code=404, detail="Data directory not found")
@@ -684,12 +696,9 @@ def create_backup(
         selected_dirs = BACKUP_DIRECTORIES
         tsdb_max_age_days = None
 
-    # Create tarball in a temp file (avoids OOM on large backups).
-    # mkstemp only reserves a unique path here; the file is written below via
-    # tarfile.open, so no file handle is kept open outside a context manager.
-    tmp_fd, tmp_name = tempfile.mkstemp(suffix=".tar.bz2")
-    os.close(tmp_fd)
-    tmp_path = Path(tmp_name)
+    temporary = tempfile.TemporaryDirectory(prefix="justup-backup-")
+    tmp_path = Path(temporary.name) / "archive.tar.bz2"
+    encrypted_path = Path(temporary.name) / f"archive{BACKUP_SUFFIX}"
 
     try:
         # A work section keeps a restore from swapping the directories while they are being read
@@ -729,13 +738,14 @@ def create_backup(
             manifest.size = len(manifest_bytes)
             tar.addfile(manifest, io.BytesIO(manifest_bytes))
 
-        hmac_signature = compute_backup_hmac(tmp_path)
+        encrypt_archive(tmp_path, encrypted_path, backup_password)
+        tmp_path.unlink()
 
-        file_size = tmp_path.stat().st_size
+        file_size = encrypted_path.stat().st_size
 
         now = utcnow()
         timestamp = now.strftime("%Y%m%d_%H%M%S")
-        filename = f"justup_backup_{timestamp}_{hmac_signature}.tar.bz2"
+        filename = f"justup_backup_{timestamp}{BACKUP_SUFFIX}"
 
         sqlite_db.set_setting(conn, SettingKeys.LAST_BACKUP_AT, now.isoformat())
 
@@ -743,31 +753,34 @@ def create_backup(
 
         def iter_file():
             try:
-                with Path(tmp_path).open("rb") as f:
+                with encrypted_path.open("rb") as f:
                     yield from iter(lambda: f.read(1024 * 1024), b"")
             finally:
-                tmp_path.unlink(missing_ok=True)
+                temporary.cleanup()
 
         return StreamingResponse(
             iter_file(),
-            media_type="application/x-bzip2",
+            media_type="application/octet-stream",
             headers={"Content-Disposition": f"attachment; filename={filename}"},
             # Also runs when the generator never started (client left before the first chunk)
-            background=BackgroundTask(tmp_path.unlink, missing_ok=True),
+            background=BackgroundTask(temporary.cleanup),
         )
     except maintenance.MaintenanceActiveError as exc:
-        tmp_path.unlink(missing_ok=True)
+        temporary.cleanup()
         raise HTTPException(
             status_code=503,
             detail="Backup postponed: a restore is in progress. Try again shortly.",
             headers={"Retry-After": "30"},
         ) from exc
+    except BackupEncryptionUnavailableError as exc:
+        temporary.cleanup()
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "5"}) from None
     except BackupError as exc:
-        tmp_path.unlink(missing_ok=True)
+        temporary.cleanup()
         _log.error("Backup failed: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     except Exception:
-        tmp_path.unlink(missing_ok=True)
+        temporary.cleanup()
         raise
 
 
@@ -819,15 +832,16 @@ async def restore_backup(
     request: Request,
     background_tasks: BackgroundTasks,
     password: str = Form(...),
+    backup_password: str = Form(...),
     file: UploadFile = File(...),
     conn=Depends(get_conn),
     admin=Depends(require_admin),
 ):
     """
-    Restore a backup from an uploaded tarball.
+    Restore a backup from an authenticated password-encrypted archive.
 
     CRITICAL: Requires password confirmation (most destructive operation).
-    Validates HMAC signature from filename before restoring.
+    Authenticates the complete archive before extraction or live-state replacement.
     The body is capped earlier by RestoreBodyLimitMiddleware; Starlette spools the multipart
     part before this handler runs, so the copy below only bounds the file size.
     """
@@ -836,22 +850,27 @@ async def restore_backup(
     filename = file.filename or ""
 
     try:
-        expected_hmac = parse_backup_filename(filename)
+        if filename.lower().endswith(".tar.bz2"):
+            raise BackupError("Unencrypted legacy backups are not supported. Create a new encrypted backup.")
+        validate_password(backup_password)
+        encryption_backend()
+    except BackupEncryptionUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
     except BackupError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Copy the spooled upload in chunks (bounded memory); file I/O runs in worker threads
-    fd, tmp_upload_str = tempfile.mkstemp(suffix=".tar.bz2")
-    os.close(fd)
-    tmp_upload_path = Path(tmp_upload_str)
+    temporary = tempfile.TemporaryDirectory(prefix="justup-restore-")
+    tmp_upload_path = Path(temporary.name) / "backup.encrypted"
+    archive_path = Path(temporary.name) / "backup.tar.bz2"
 
     try:
         chunk_size = 1024 * 1024
-        first_chunk = True
         total_written = 0
 
-        tmp_upload = await asyncio.to_thread(tmp_upload_path.open, "wb")
+        tmp_upload = await asyncio.to_thread(tmp_upload_path.open, "xb")
         try:
+            await asyncio.to_thread(os.chmod, tmp_upload_path, 0o600)
             while True:
                 chunk = await file.read(chunk_size)
                 if not chunk:
@@ -859,32 +878,19 @@ async def restore_backup(
                 total_written += len(chunk)
                 if total_written > MAX_BACKUP_UPLOAD_BYTES:
                     raise HTTPException(status_code=413, detail="Backup file too large")
-                if first_chunk:
-                    if len(chunk) < 3 or chunk[:3] != b"BZh":
-                        _log.warning("Invalid bzip2 magic bytes in uploaded file")
-                        raise HTTPException(
-                            status_code=400,
-                            detail="Backup corrupt! Cannot be imported. (Invalid file format - not a bzip2 archive)",
-                        )
-                    first_chunk = False
                 await asyncio.to_thread(tmp_upload.write, chunk)
         finally:
             await asyncio.to_thread(tmp_upload.close)
 
         try:
-            hmac_ok = await asyncio.to_thread(verify_backup_hmac, tmp_upload_path, expected_hmac)
-        except BackupError as exc:  # unusable signing configuration, not a bad upload
-            _log.error("Backup verification impossible: %s", exc)
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
-        if not hmac_ok:
-            _log.warning("Backup HMAC mismatch for %s", filename)
-            raise HTTPException(
-                status_code=400,
-                detail="Backup corrupt! Cannot be imported. (HMAC mismatch - wrong instance or tampered file)",
-            )
+            await run_in_threadpool(decrypt_archive, tmp_upload_path, archive_path, backup_password)
+        except BackupEncryptionUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "5"}) from None
+        except BackupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
         try:
-            manifest = await asyncio.to_thread(inspect_backup_archive, tmp_upload_path)
+            manifest = await asyncio.to_thread(inspect_backup_archive, archive_path)
         except BackupError as exc:
             _log.error("Rejected backup metadata: %s", exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -911,7 +917,7 @@ async def restore_backup(
                 data_dir.mkdir(parents=True, exist_ok=True)
                 with tempfile.TemporaryDirectory(prefix=".restore_staging_", dir=data_dir) as tmpdir:
                     # Validates structure and the integrity of every contained database before anything is touched
-                    extracted = extract_backup(tmp_upload_path, Path(tmpdir), manifest=manifest)
+                    extracted = extract_backup(archive_path, Path(tmpdir), manifest=manifest)
                     schema_version = validate_staged_database(extracted)
                     restored = _quiesced_swap(extracted, data_dir, conn)
                     return restored, schema_version
@@ -947,7 +953,7 @@ async def restore_backup(
         )
     finally:
         await file.close()
-        await asyncio.to_thread(tmp_upload_path.unlink, missing_ok=True)
+        await asyncio.to_thread(temporary.cleanup)
 
     _log.warning(
         "Backup restored successfully, initiating restart",

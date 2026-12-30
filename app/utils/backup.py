@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Backup integrity (HMAC-SHA256), safe archive validation/extraction and directory swap.
+"""Safe backup archive validation, extraction and directory swap.
 
 All functions here are blocking; async callers run them via ``asyncio.to_thread``.
 """
@@ -27,7 +27,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 from ..db import sqlite as sqlite_db
-from .crypto import derive_domain_keys
+from .crypto import decrypt_secret
 
 _log = logging.getLogger(__name__)
 
@@ -37,8 +37,6 @@ APP_DB_RELPATH = PurePosixPath("sqlite/justup.db")
 _APP_DB_ARCHIVE_PATH = (PurePosixPath("data") / APP_DB_RELPATH).as_posix()
 # Schema object categories of manifest format_version 1; a new set needs a new format version.
 SCHEMA_CATEGORIES_V1 = ("tables", "indexes", "views", "triggers")
-BACKUP_HMAC_SECRET_ENV = "JUSTUP_BACKUP_HMAC_SECRET"  # noqa: S105 - env var name, not a secret value
-_HMAC_INFO = b"justup/backup-hmac/v1"
 
 MAX_BACKUP_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024  # compressed upload
 MAX_UNPACKED_BYTES = 40 * 1024 * 1024 * 1024  # sum of member sizes
@@ -46,8 +44,6 @@ MAX_MEMBERS = 500_000
 MAX_MANIFEST_BYTES = 64 * 1024
 MANIFEST_PATH = "data/backup-manifest.json"
 
-BACKUP_NAME_RE = re.compile(r"^justup_backup_\d{8}_\d{6}_([a-f0-9]{64})\.tar\.bz2$")
-LEGACY_NAME_RE = re.compile(r"^justup_backup_\d{8}_\d{6}_[a-f0-9]{16}\.tar\.bz2$")
 SQLITE_SIDE_SUFFIXES = ("-wal", "-shm", "-journal")  # a snapshot is self-contained; side files never belong in a backup
 _SHA256_RE = re.compile(r"[a-f0-9]{64}\Z")
 
@@ -237,103 +233,6 @@ class RestoreFailedError(Exception):
         self.rollback_dir = rollback_dir
 
 
-def parse_backup_filename(filename: str) -> str:
-    """Return the expected HMAC hex digest from a backup filename or raise BackupError."""
-    match = BACKUP_NAME_RE.match(filename)
-    if match:
-        return match.group(1)
-    if LEGACY_NAME_RE.match(filename):
-        raise BackupError(
-            "Unsupported legacy backup format (truncated signature, key stored in the database). "
-            "Backups from before v1.0.0 cannot be restored; create a new backup with this version."
-        )
-    raise BackupError("Backup corrupt! Cannot be imported. (Invalid filename format)")
-
-
-class BackupConfigError(BackupError):
-    """The backup signing configuration is unusable (message never contains the secret)."""
-
-
-MIN_BACKUP_SECRET_CHARS = 32
-MIN_BACKUP_SECRET_DISTINCT = 8
-
-
-def validate_backup_secret(secret: str) -> str:
-    """Reject an external backup secret that is too short or too repetitive to be a key.
-
-    A random 32-character hex or base64 string passes; ``aaaa...`` or a short passphrase does not.
-    The value is never echoed in the error.
-    """
-    if len(secret) < MIN_BACKUP_SECRET_CHARS or len(set(secret)) < MIN_BACKUP_SECRET_DISTINCT:
-        raise BackupConfigError(
-            f"{BACKUP_HMAC_SECRET_ENV} is too weak: use at least {MIN_BACKUP_SECRET_CHARS} random characters "
-            f"with at least {MIN_BACKUP_SECRET_DISTINCT} distinct ones (e.g. `openssl rand -hex 32`)."
-        )
-    return secret
-
-
-def parse_backup_secrets(raw: str) -> list[str]:
-    """Split a comma-separated rotation list (``NEW,OLD``) and validate every key on its own.
-
-    Empty entries and duplicates are rejected so a typo cannot silently drop or repeat a key.
-    Messages name the position, never the value.
-    """
-    entries = [entry.strip() for entry in raw.split(",")]
-    seen: set[str] = set()
-    for position, entry in enumerate(entries, start=1):
-        if not entry:
-            raise BackupConfigError(f"{BACKUP_HMAC_SECRET_ENV} has an empty entry at position {position}.")
-        try:
-            validate_backup_secret(entry)
-        except BackupConfigError as exc:
-            raise BackupConfigError(f"{exc} (entry {position} of {len(entries)})") from None
-        if entry in seen:
-            raise BackupConfigError(f"{BACKUP_HMAC_SECRET_ENV} contains a duplicate key at position {position}.")
-        seen.add(entry)
-    return entries
-
-
-def backup_hmac_keys() -> list[bytes]:
-    """HMAC keys for backups, primary (signing) key first.
-
-    The external override is a comma-separated rotation list ``NEW,OLD``: the first key signs, all
-    verify, each is validated individually. Without it, the signing key is derived from the
-    internally managed installation key using a separate purpose.
-    """
-    external = os.environ.get(BACKUP_HMAC_SECRET_ENV, "").strip()
-    if external:
-        return [secret.encode("utf-8") for secret in parse_backup_secrets(external)]
-    return derive_domain_keys(_HMAC_INFO)
-
-
-def compute_backup_hmacs(filepath: Path, keys: Iterable[bytes]) -> list[str]:
-    """HMAC-SHA256 hex digests of a file for several keys, reading the file only once."""
-    digests = [hmac.new(key, digestmod=hashlib.sha256) for key in keys]
-    with Path(filepath).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            for digest in digests:
-                digest.update(chunk)
-    return [digest.hexdigest() for digest in digests]
-
-
-def compute_backup_hmac(filepath: Path, key: bytes | None = None) -> str:
-    """Full HMAC-SHA256 hex digest of a file (streaming); the first configured key unless ``key`` is given."""
-    return compute_backup_hmacs(filepath, [key if key is not None else backup_hmac_keys()[0]])[0]
-
-
-def verify_backup_hmac(filepath: Path, expected_hex: str) -> bool:
-    """Check the digest against every configured key in one pass, without short-circuiting.
-
-    All keys are always evaluated and compared in constant time, so neither the matching key's
-    position nor the file is read more than once.
-    """
-    expected = expected_hex.strip().lower().encode("utf-8", errors="replace")
-    matched = False
-    for digest in compute_backup_hmacs(filepath, backup_hmac_keys()):
-        matched |= hmac.compare_digest(digest.encode("ascii"), expected)
-    return matched
-
-
 def snapshot_sqlite_dir(source: Path, dest: Path) -> None:
     """Copy ``source`` into ``dest`` with every SQLite database as a transaction-consistent snapshot.
 
@@ -438,7 +337,7 @@ def check_app_schema_compatible(db_file: Path) -> None:
 
 
 def verify_manifest_database(db_file: Path, manifest: dict[str, object]) -> None:
-    """Verify that the extracted SQLite snapshot matches the signed schema metadata."""
+    """Verify that the extracted SQLite snapshot matches the authenticated schema metadata."""
     database = manifest["database"]
     try:
         conn = _connect_snapshot_readonly(db_file)
@@ -487,10 +386,10 @@ def _assert_no_foreign_objects(db_file: Path) -> None:
 
 
 def verify_extracted_databases(extracted_data: Path, manifest: dict[str, object] | None = None) -> None:
-    """Check every SQLite database of an extracted backup; a valid HMAC does not imply a usable database.
+    """Check every SQLite database; authenticated encryption does not imply a usable database.
 
     All databases must pass integrity checks; the application database must exist and match both the
-    signed schema metadata and the current schema of this release.
+    authenticated schema metadata and the current schema of this release.
     """
     app_db = extracted_data / APP_DB_RELPATH
     sqlite_dir = app_db.parent
@@ -615,7 +514,7 @@ def _inspect_stream(raw: BinaryIO, *, max_members: int, max_bytes: int) -> dict[
 def inspect_backup_archive(
     archive: Path, *, max_members: int = MAX_MEMBERS, max_bytes: int = MAX_UNPACKED_BYTES
 ) -> dict[str, object]:
-    """Validate archive paths and signed metadata before the potentially large extraction."""
+    """Validate archive paths and authenticated metadata before the potentially large extraction."""
     try:
         with Path(archive).open("rb") as raw:
             return _inspect_stream(raw, max_members=max_members, max_bytes=max_bytes)
@@ -686,6 +585,15 @@ def validate_staged_database(extracted_data: Path) -> int:
         conn = _connect_snapshot_readonly(db_file)
         if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
             raise BackupError("Staging foreign_key_check failed; existing data was not changed.")
+        try:
+            for (value,) in conn.execute("SELECT value FROM settings WHERE value LIKE 'enc:v1:%'"):
+                decrypt_secret(value)
+            for (value,) in conn.execute("SELECT http_password FROM targets WHERE http_password LIKE 'enc:v1:%'"):
+                decrypt_secret(value)
+        except ValueError as exc:
+            raise BackupError(
+                "Stored credentials need the original installation key; existing data was not changed."
+            ) from exc
     except BackupError:
         raise
     except Exception as exc:
