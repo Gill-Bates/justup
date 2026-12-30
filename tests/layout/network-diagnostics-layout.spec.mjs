@@ -265,10 +265,7 @@ for (const viewport of IPAD_VIEWPORTS) {
 }
 // Opening the tab must not move the page sideways at any width, narrow desktop windows included. The sidebar, the
 // brand and the breadcrumb keep their position and nothing scrolls horizontally except the hop table's own wrapper.
-const JUMP_VIEWPORTS = [
-	{ name: "390x844", width: 390, height: 844 }, { name: "680x900", width: 680, height: 900 },
-	{ name: "900x700", width: 900, height: 700 }, { name: "1100x800", width: 1100, height: 800 },
-];
+const JUMP_VIEWPORTS = [{w:680,h:600},{w:680,h:900},{w:1000,h:700},{w:1280,h:720},{w:1280,h:800},{w:1366,h:768},{w:1920,h:1080}].map(({w,h})=>({name:`${w}x${h}`,width:w,height:h}));
 const JUMP_HOSTS = ["gateway.home.example.net", "dsl-rtr-01.long-carrier-name.example-backbone.net", "", "ae12-100.cr2.fra1.very-long-transit-provider.example.com"];
 const JUMP_PAYLOAD = {
 	points: PAYLOAD.points,
@@ -290,6 +287,7 @@ const measureJump = (page) => page.evaluate(() => {
 		return r.width > 0 && r.right > clientWidth + 1 && !el.closest(".tr-table-scroll, .leaflet-container, .visually-hidden, .visually-hidden-focusable");
 	}).slice(0, 5).map((el) => `${el.tagName}.${el.className} right=${Math.round(el.getBoundingClientRect().right)}`);
 	return {
+		scrollY: window.scrollY, docOverflowY: document.documentElement.scrollHeight - document.documentElement.clientHeight, mainTop: document.querySelector("main").scrollTop, mainOverflowY: document.querySelector("main").scrollHeight - document.querySelector("main").clientHeight, bodyH: document.body.getBoundingClientRect().height, shellH: document.querySelector("#app-shell").getBoundingClientRect().height, innerH: innerHeight,
 		scrollX: window.scrollX, overflowX: document.documentElement.scrollWidth - clientWidth, clientWidth, scrolled, wider,
 		sidebarLeft: rect("#app-sidebar")?.left, mainLeft: rect("main")?.left, mainRight: rect("main")?.right,
 		crumbLeft: rect("main .breadcrumb, main nav[aria-label*='readcrumb']")?.left,
@@ -305,12 +303,15 @@ for (const viewport of JUMP_VIEWPORTS) {
 		await page.route("**/ui/fragments/traceroute/*", (route) => route.fulfill({ status: 200, contentType: "text/html", headers: { "X-Measured-At": String(Date.now()) }, body }));
 		try {
 			await page.goto(`${app.base}/ui/targets/1`, { waitUntil: "load" });
+			// The content wrapper clips x overflow as a last resort (gentelella-layout.css); lift it so the cause shows.
+			await page.addStyleTag({ content: ".ju-content { overflow-x: visible !important; }" });
 			await waitForVisualStability(page);
 			const before = await measureJump(page);
 			await page.click("#target-network-diagnostics-tab");
 			await page.waitForSelector("#target-network-diagnostics-pane .hop-table", { state: "visible" });
 			await waitForVisualStability(page);
 			const after = await measureJump(page);
+			console.log("EV", viewport.name, JSON.stringify({ before, after }));
 			const detail = JSON.stringify({ before, after });
 			assert.deepEqual(errors, []);
 			assert.equal(after.scrollX, 0, `the page scrolled sideways: ${detail}`);

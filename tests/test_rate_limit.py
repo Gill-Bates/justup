@@ -748,6 +748,8 @@ def test_restore_is_rejected_before_the_password_check_or_upload_is_read(tmp_pat
     calls: list[str] = []
     monkeypatch.setattr(settings, "_verify_admin_password", lambda *_a: calls.append("verify"))
     app, conn = _admin_app(tmp_path, settings.router)
+    # The restore handler checks free space and opens its work directory inside the data directory.
+    app.state.data_dir.mkdir()
     try:
         client = TestClient(app)
         files = {"file": ("not-a-backup.tar.bz2", b"x")}

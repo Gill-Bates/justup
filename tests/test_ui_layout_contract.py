@@ -291,3 +291,12 @@ def test_shell_rules_and_about_page_have_their_owner_stylesheet() -> None:
     assert not re.search(r"^\.ju-(?:footer|logo)\b", ui, re.MULTILINE), "shell rules belong to gentelella-layout.css"
     assert re.search(r"^\.ju-footer-link\b", shell, re.MULTILINE)
     assert "<style" not in (_REPO / "app/templates/about.html").read_text(encoding="utf-8")
+
+
+def test_tables_keep_their_row_hairlines() -> None:
+    """Key-value tables such as About > Application Details separate rows like every other table."""
+    templates = (_REPO / "app/templates").rglob("*.html")
+    offenders = [p.name for p in templates if "table-borderless" in p.read_text(encoding="utf-8")]
+    assert not offenders, f"table-borderless removes the row hairlines in: {offenders}"
+    ui = (_REPO / "app/static/css/ui.css").read_text(encoding="utf-8")
+    assert re.search(r"\.ui-page \.table:not\(\.rtable\)>tbody>tr:last-child>\*\s*\{\s*border-bottom-width:\s*0", ui)
