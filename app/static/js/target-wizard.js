@@ -94,6 +94,8 @@
     checksStatus.textContent = '';
   }
   function showFieldError(field, message) {
+    const details = typeof field.closest === 'function' ? field.closest('details') : null;
+    if (details && !details.open) details.open = true;
     window.JuFieldErrors.show(form, [{ id: field.id, message }]);
   }
   // Form-level and request-level failure: alert region, no focus move.

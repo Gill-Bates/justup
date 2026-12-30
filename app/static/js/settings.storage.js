@@ -88,10 +88,10 @@ function setDestructiveOpBusy(busy) {
  * @param {HTMLElement} el - Modal element
  * @returns {Modal|null} Modal instance
  */
-function showBootstrapModal(el) {
+function showBootstrapModal(el, relatedTarget = null) {
     if (!el || !window.bootstrap || !bootstrap.Modal) return null;
     const instance = bootstrap.Modal.getOrCreateInstance(el);
-    instance.show(document.getElementById('restore-btn'));
+    instance.show(relatedTarget);
     return instance;
 }
 
@@ -351,7 +351,7 @@ export function restoreBackup(input) {
     if (filenameEl) filenameEl.textContent = file.name;
 
     const restoreModal = DOM.restoreModal();
-    showBootstrapModal(restoreModal);
+    showBootstrapModal(restoreModal, document.getElementById('restore-btn'));
 
     // Clear input so same file can be selected again
     input.value = '';
@@ -615,7 +615,7 @@ function initAuthToggle() {
         // Revert checkbox until user confirms in modal (prevents premature state change)
         checkbox.checked = pendingAuthDisabled;
 
-        showBootstrapModal(modal);
+        showBootstrapModal(modal, checkbox);
     });
 
     const form = document.getElementById('auth-toggle-form');

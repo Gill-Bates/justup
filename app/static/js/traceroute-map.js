@@ -1690,7 +1690,8 @@
 		buttons.forEach(function (btn) {
 			var code = btn.dataset.country;
 			if (!code) return;
-			btn.setAttribute('aria-label', localizeCountry(btn.getAttribute('aria-label') || '', code, names));
+			var ariaLabel = btn.getAttribute('aria-label');
+			if (ariaLabel) btn.setAttribute('aria-label', localizeCountry(ariaLabel, code, names));
 			btn.dataset.detail = localizeCountry(btn.dataset.detail || '', code, names);
 			btn.title = btn.dataset.detail;
 			var title = btn.querySelector('.tr-step-title');
@@ -1808,6 +1809,7 @@
 
 						var icon = document.createElement('span');
 						icon.className = 'material-icons me-2';
+						icon.setAttribute('aria-hidden', 'true');
 						icon.textContent = 'map';
 
 						var text = document.createTextNode('Map could not be loaded.');

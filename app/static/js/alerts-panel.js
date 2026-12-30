@@ -11,7 +11,8 @@
 		if (window.justUpToast && window.justUpToast.error) window.justUpToast.error(message);
 	}
 
-	async function post(url, failMessage, logLabel) {
+	async function post(url, failMessage, logLabel, button) {
+		if (button) button.disabled = true;
 		try {
 			const resp = await window.apiFetch(url, { method: 'POST' });
 			if (resp.ok) {
@@ -25,6 +26,7 @@
 			console.error(logLabel, e);
 			toastError('Network error: ' + e.message);
 		}
+		if (button) button.disabled = false;
 	}
 
 	const filters = document.getElementById('alert-filters');
@@ -40,7 +42,9 @@
 	if (table) {
 		table.addEventListener('click', function (event) {
 			const button = event.target.closest('button[data-alert-id]');
-			if (button) post('/alerts/' + encodeURIComponent(button.dataset.alertId) + '/acknowledge', 'Failed to acknowledge alert', 'Acknowledge failed:');
+			if (button && !button.disabled) {
+				post('/alerts/' + encodeURIComponent(button.dataset.alertId) + '/acknowledge', 'Failed to acknowledge alert', 'Acknowledge failed:', button);
+			}
 		});
 	}
 
@@ -49,7 +53,7 @@
 		closeAll.addEventListener('click', async function () {
 			if (closeAll.disabled) return;
 			const ok = await window.confirmAction({ title: 'Close all alerts', message: 'All open alerts are closed.', confirmLabel: 'Close all' });
-			if (ok) post('/alerts/acknowledge-all', 'Failed to close alerts', 'Close all failed:');
+			if (ok) post('/alerts/acknowledge-all', 'Failed to close alerts', 'Close all failed:', closeAll);
 		});
 	}
 })();

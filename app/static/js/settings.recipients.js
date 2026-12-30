@@ -273,13 +273,14 @@ async function loadRecipients() {
 					<td data-label="Status" class="text-center">${statusBadge}</td>
 					<td data-label="" class="text-end actions-cell">
 						<div class="d-flex justify-content-end gap-1 flex-nowrap">
-							<button class="btn btn-sm btn-icon btn-outline-secondary toggle-recipient-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-secondary toggle-recipient-btn"
 								data-recipient-id="${r.id}"
 								data-enabled="${r.is_enabled ? '1' : '0'}"
-								title="${r.is_enabled ? 'Pause notifications' : 'Enable notifications'}">
-								<span class="material-icons">${r.is_enabled ? 'pause_circle' : 'play_circle'}</span>
+								title="${r.is_enabled ? 'Pause notifications' : 'Enable notifications'}"
+								aria-label="${r.is_enabled ? 'Pause notifications' : 'Enable notifications'} for ${escapeHtml(r.name)}">
+								<span class="material-icons" aria-hidden="true">${r.is_enabled ? 'pause_circle' : 'play_circle'}</span>
 							</button>
-							<button class="btn btn-sm btn-icon btn-outline-secondary test-recipient-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-secondary test-recipient-btn"
 								data-recipient-id="${r.id}"
 								data-recipient-name="${escapeHtml(r.name)}"
 								title="Send test message"
@@ -294,16 +295,17 @@ async function loadRecipients() {
 								aria-label="Re-check Signal for ${escapeHtml(r.name)}">
 								<span class="material-icons" aria-hidden="true">sync</span>
 							</button>` : ''}
-							<button class="btn btn-sm btn-icon btn-outline-secondary edit-recipient-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-secondary edit-recipient-btn"
 								data-recipient-id="${r.id}"
-								title="Edit recipient">
-								<span class="material-icons">edit</span>
+								title="Edit recipient"
+								aria-label="Edit recipient ${escapeHtml(r.name)}">
+								<span class="material-icons" aria-hidden="true">edit</span>
 							</button>
-							<button class="btn btn-sm btn-icon btn-outline-danger delete-recipient-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-danger delete-recipient-btn"
 								data-recipient-id="${r.id}"
 								data-recipient-name="${escapeHtml(r.name)}"
-								${r.is_user_linked ? `data-user-linked="1" disabled aria-label="Cannot delete ${escapeHtml(r.name)}: it belongs to an application user" title="Belongs to an application user. Delete the user to remove it."` : 'title="Delete recipient"'}>
-								<span class="material-icons">delete</span>
+								${r.is_user_linked ? `data-user-linked="1" disabled aria-label="Cannot delete ${escapeHtml(r.name)}: it belongs to an application user" title="Belongs to an application user. Delete the user to remove it."` : `title="Delete recipient" aria-label="Delete recipient ${escapeHtml(r.name)}"`}>
+								<span class="material-icons" aria-hidden="true">delete</span>
 							</button>
 						</div>
 					</td>

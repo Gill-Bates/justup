@@ -494,10 +494,10 @@ async function checkAndSubmitCode(boxes) {
         statusEl.innerHTML = '<span class="text-info"><span class="spinner-border spinner-border-sm me-1"></span>Verifying...</span>';
     }
     
-    await signalVerify();
-    
-    // If verify returned early (busy guard), re-enable boxes
-    if (!isSignalBusy()) {
+    const verified = await signalVerify();
+
+    // Only re-enable boxes if verification did not succeed (e.g. busy guard or transient error)
+    if (!verified && !isSignalBusy()) {
         boxes.forEach(b => b.disabled = false);
     }
 }
@@ -637,6 +637,7 @@ export async function signalVerify() {
             });
 
             if (resp.ok) {
+                setSuccess(statusEl, 'Verification successful!');
                 verified = true;
                 setSuccess(statusEl, 'Verified! Number registered successfully');
                 notify('success', 'Phone number verified');
@@ -655,11 +656,6 @@ export async function signalVerify() {
                 autoSetProfileName();
                 
                 signalAdvanceToStep('signal-reg-step-2', 'signal-reg-step-3');
-                
-                const statusBadge = document.getElementById('signal-link-status-badge');
-                if (window.htmx && statusBadge) {
-                    htmx.trigger(statusBadge, 'load');
-                }
             } else {
                 const error = await getErrorMessage(resp);
                 setError(statusEl, error);

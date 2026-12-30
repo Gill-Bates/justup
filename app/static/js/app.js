@@ -120,7 +120,8 @@
 				'border:1px solid rgba(255,255,255,.2);background:rgba(33,37,41,.92);color:#fff;';
 			if (variant === 'danger') el.style.background = 'rgba(220,53,69,.92)';
 			if (variant === 'warning') { el.style.background = 'rgba(255,193,7,.92)'; el.style.color = '#212529'; }
-			if (variant === 'success' || variant === 'info') el.style.background = 'rgba(25,135,84,.92)';
+			if (variant === 'success') el.style.background = 'rgba(25,135,84,.92)';
+			if (variant === 'info') el.style.background = 'rgba(108,117,125,.92)';
 			if (variant === 'warning') window.JuWarning.append(el, message);
 			else el.textContent = String(message);
 			document.body.appendChild(el);

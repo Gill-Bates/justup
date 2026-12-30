@@ -156,6 +156,7 @@ export async function withSpinner(btn, fn, loadingText = null) {
     btn.replaceChildren();
     const spinner = document.createElement('span');
     spinner.className = 'spinner-border spinner-border-sm';
+    spinner.setAttribute('aria-hidden', 'true');
     btn.appendChild(spinner);
     if (loadingText) {
         btn.append(' ', loadingText);  // .append() is text-safe (no HTML parsing)

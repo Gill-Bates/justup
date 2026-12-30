@@ -139,7 +139,8 @@
 
 				if (!resp.ok) {
 					if (resp.status === 429) {
-						const retryAfter = parseInt(resp.headers.get('Retry-After') || '10', 10);
+						const parsed = parseInt(resp.headers.get('Retry-After') || '', 10);
+						const retryAfter = Number.isFinite(parsed) && parsed > 0 ? parsed : 10;
 						startCountdown(retryAfter, errBox, submitBtn);
 						return;
 					}

@@ -118,7 +118,7 @@ function _setupNetworkDiagnostics() {
 	const formatScanTime = (ms) => {
 		const options = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false };
 		if (pageConfig.useUtc) options.timeZone = 'UTC';
-		return new Date(ms).toLocaleString(navigator.language || 'de-DE', options);
+		return new Date(ms).toLocaleString(navigator.language || undefined, options);
 	};
 	const paintStatus = () => {
 		if (!refreshStatus) return;

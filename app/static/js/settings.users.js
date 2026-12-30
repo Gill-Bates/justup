@@ -371,7 +371,7 @@ async function loadUsers() {
 				<tr data-user-id="${user.id}" data-search="${escapeAttr([user.username, user.recipient?.email, user.is_admin ? 'Admin' : 'User'].filter(Boolean).join(' '))}">
 					<td data-label="Username" class="user-cell ju-cell-text">
 						<span class="d-flex align-items-center gap-2">
-							<span class="material-icons" style="font-size: 20px;" aria-hidden="true">person</span>
+							<span class="material-icons ju-icon-20" aria-hidden="true">person</span>
 							<strong>${escapeHtml(user.username)}</strong>
 						</span>
 					</td>
@@ -381,31 +381,34 @@ async function loadUsers() {
 					<td data-label="Last Login" class="user-login">${lastLoginCell}</td>
 					<td data-label="" class="text-end actions-cell user-actions">
 						<div class="d-flex justify-content-end gap-1 flex-nowrap user-action-buttons">
-							<button class="btn btn-sm btn-icon btn-outline-secondary toggle-user-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-secondary toggle-user-btn"
 								data-user-id="${user.id}"
 								data-is-active="${isActive ? '1' : '0'}"
 								${disableToggle ? 'disabled' : ''}
-								title="${disableToggle ? 'Admin users cannot be disabled' : (isActive ? 'Disable user' : 'Enable user')}">
-								<span class="material-icons">${isActive ? 'pause_circle' : 'play_circle'}</span>
+								title="${disableToggle ? 'Admin users cannot be disabled' : (isActive ? 'Disable user' : 'Enable user')}"
+								aria-label="${disableToggle ? `Cannot disable admin user ${escapeHtml(user.username)}` : `${isActive ? 'Disable' : 'Enable'} user ${escapeHtml(user.username)}`}">
+								<span class="material-icons" aria-hidden="true">${isActive ? 'pause_circle' : 'play_circle'}</span>
 							</button>
-							<button class="btn btn-sm btn-icon btn-outline-secondary edit-user-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-secondary edit-user-btn"
 								data-user-id="${user.id}"
-								title="Edit user">
-								<span class="material-icons">edit</span>
+								title="Edit user"
+								aria-label="Edit user ${escapeHtml(user.username)}">
+								<span class="material-icons" aria-hidden="true">edit</span>
 							</button>
-							<button class="btn btn-sm btn-icon btn-outline-warning revoke-sessions-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-warning revoke-sessions-btn"
 								data-user-id="${user.id}"
 								data-username="${escapeHtml(user.username)}"
 								title="Revoke all sessions"
 								aria-label="Revoke all sessions of ${escapeHtml(user.username)}">
 								<span class="material-icons" aria-hidden="true">logout</span>
 							</button>
-							<button class="btn btn-sm btn-icon btn-outline-danger delete-user-btn"
+							<button type="button" class="btn btn-sm btn-icon btn-outline-danger delete-user-btn"
 								data-user-id="${user.id}"
 								data-username="${escapeHtml(user.username)}"
 								${disableDelete ? 'disabled' : ''}
-								title="${disableDelete ? 'Admin users cannot be deleted' : 'Delete user'}">
-								<span class="material-icons">delete</span>
+								title="${disableDelete ? 'Admin users cannot be deleted' : 'Delete user'}"
+								aria-label="${disableDelete ? `Cannot delete admin user ${escapeHtml(user.username)}` : `Delete user ${escapeHtml(user.username)}`}">
+								<span class="material-icons" aria-hidden="true">delete</span>
 							</button>
 						</div>
 					</td>

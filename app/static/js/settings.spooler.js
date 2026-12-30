@@ -310,20 +310,20 @@
 			return;
 		}
 
-		let html = '<nav><ul class="pagination pagination-sm mb-0">';
+		let html = '<nav aria-label="Spooler log pages"><ul class="pagination pagination-sm mb-0">';
 		html += '<li class="page-item' + (_currentPage === 0 ? ' disabled' : '') + '">'
-			+ '<a class="page-link" href="#" data-page="' + (_currentPage - 1) + '">&laquo;</a></li>';
+			+ '<a class="page-link" href="#" data-page="' + (_currentPage - 1) + '" aria-label="Previous page"' + (_currentPage === 0 ? ' aria-disabled="true"' : '') + '>&laquo;</a></li>';
 
 		// Page numbers (show max 7)
 		const start = Math.max(0, _currentPage - 3);
 		const end = Math.min(totalPages, start + 7);
 		for (let i = start; i < end; i++) {
 			html += '<li class="page-item' + (i === _currentPage ? ' active' : '') + '">'
-				+ '<a class="page-link" href="#" data-page="' + i + '">' + (i + 1) + '</a></li>';
+				+ '<a class="page-link" href="#" data-page="' + i + '"' + (i === _currentPage ? ' aria-current="page"' : '') + '>' + (i + 1) + '</a></li>';
 		}
 
 		html += '<li class="page-item' + (_currentPage >= totalPages - 1 ? ' disabled' : '') + '">'
-			+ '<a class="page-link" href="#" data-page="' + (_currentPage + 1) + '">&raquo;</a></li>';
+			+ '<a class="page-link" href="#" data-page="' + (_currentPage + 1) + '" aria-label="Next page"' + (_currentPage >= totalPages - 1 ? ' aria-disabled="true"' : '') + '>&raquo;</a></li>';
 		html += '</ul></nav>';
 
 		container.innerHTML = html;

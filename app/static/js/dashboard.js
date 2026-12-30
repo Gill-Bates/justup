@@ -82,7 +82,8 @@
 	async function hasAnyUptimeData(since) {
 		try {
 			const resp = await window.apiFetch(
-				'/dashboard/uptime?since=' + encodeURIComponent(since) + '&limit=10'
+				'/dashboard/uptime?since=' + encodeURIComponent(since) + '&limit=10',
+				{ signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
 			);
 			if (!resp.ok) return false;
 			const data = await resp.json();

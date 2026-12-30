@@ -78,8 +78,6 @@ export async function loadSignalStatus({ forceRefresh = false } = {}) {
             testSection.classList.add('d-none');
             testSection.classList.remove('d-flex');
         }
-        const advancedActions = document.getElementById('signal-advanced-actions');
-        if (advancedActions) advancedActions.style.display = 'none';
         const linkedAccount = document.getElementById('signal-linked-account-section');
         if (linkedAccount) linkedAccount.style.display = 'none';
     };
@@ -182,17 +180,12 @@ export async function loadSignalStatus({ forceRefresh = false } = {}) {
             
             // Show/hide mode selection based on registration status
             const linkedAccountSection = document.getElementById('signal-linked-account-section');
-            const advancedActions = document.getElementById('signal-advanced-actions');
-            
             if (registered) {
                 // Hide mode selection (Link/Register buttons)
                 if (modeSelection) modeSelection.hidden = true;
                 
                 // Show linked account info section (created dynamically if needed)
                 showLinkedAccountSection(accounts);
-                
-                // Show advanced actions (unlink/unregister)
-                if (advancedActions) advancedActions.style.display = 'block';
                 
                 // Hide any active setup flows
                 const flowLink = DOM.signalFlowLink();
@@ -203,9 +196,6 @@ export async function loadSignalStatus({ forceRefresh = false } = {}) {
                 if (modeSelection) modeSelection.hidden = false;
                 
                 if (linkedAccountSection) linkedAccountSection.style.display = 'none';
-                
-                // Hide advanced actions (no account to unlink)
-                if (advancedActions) advancedActions.style.display = 'none';
             }
         } catch (e) {
             console.warn('Failed to load Signal status:', e);
@@ -254,6 +244,7 @@ function showLinkedAccountSection(accounts) {
     var icon = document.createElement('span');
     icon.className = 'material-icons align-middle me-1';
     icon.style.fontSize = '18px';
+    icon.setAttribute('aria-hidden', 'true');
     icon.textContent = 'check_circle';
     var strong = document.createElement('strong');
     strong.textContent = 'Device linked';

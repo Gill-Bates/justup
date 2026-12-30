@@ -494,7 +494,9 @@
 		if (!next || (!pop.contains(next) && next !== bell)) setOpen(false);
 	});
 	readAll.addEventListener('click', function () {
-		post('/ui/notifications/read-all').then(function () { poller.refresh(); });
+		post('/ui/notifications/read-all')
+			.then(function () { poller.refresh(); })
+			.catch(function (err) { console.error('Mark all as read failed:', err); });
 	});
 	list.addEventListener('click', function (e) {
 		var dismiss = e.target.closest('.ju-notif-dismiss-button');
@@ -529,7 +531,9 @@
 			anchor.click();
 			anchor.remove();
 		}
-		post('/ui/notifications/' + encodeURIComponent(btn.dataset.id) + '/read').then(function () { poller.refresh(); });
+		post('/ui/notifications/' + encodeURIComponent(btn.dataset.id) + '/read')
+			.then(function () { poller.refresh(); })
+			.catch(function (err) { console.error('Mark notification as read failed:', err); });
 	});
 
 	poller = createPoller({
