@@ -283,6 +283,11 @@ async def scan_selected_ports(
 
 async def _exec_bounded(command: list[str], timeout: float, timeout_message: str) -> tuple[int, bytes, bytes]:
     """Run ``command`` in its own session with bounded output; stop the whole group on timeout or cancel."""
+    setpriv = shutil.which("setpriv")
+    # Nmap has its own session, so only a parent-death signal reaches it if the worker is SIGKILLed.
+    # An unresolvable command stays unwrapped to keep its "not installed" / "not executable" error.
+    if setpriv and shutil.which(command[0]):
+        command = [setpriv, "--pdeathsig", "KILL", "--", *command]
     try:
         proc = await asyncio.create_subprocess_exec(
             *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True

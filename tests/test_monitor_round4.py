@@ -11,8 +11,8 @@
 from __future__ import annotations
 
 import asyncio
-import threading
 import socket
+import threading
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest import mock

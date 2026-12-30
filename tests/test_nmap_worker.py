@@ -14,9 +14,14 @@ A stand-in executable replaces Nmap; the Unix socket lives in a private temporar
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import os
 import shutil
+import signal
+import socket
 import stat
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -28,6 +33,8 @@ from pydantic import ValidationError
 
 from app.services import nmap_client, nmap_scanner, nmap_worker
 from app.services.nmap_scanner import NmapScannerError
+from tests import _support
+from tests.test_nmap_scanner import _assert_gone
 
 OK_BODY = """
 sys.stdout.write(
@@ -182,8 +189,6 @@ time.sleep(60)
                 assert nmap_scanner._target_locks == {}
 
         asyncio.run(scenario())
-        from tests.test_nmap_scanner import _assert_gone
-
         for pid in map(int, pids.read_text().split()):
             _assert_gone(pid)
 
@@ -313,6 +318,59 @@ class TestClient:
                 assert time.monotonic() - started < 10
 
         asyncio.run(scenario())
+
+
+# Runs the real worker entry point; only the scan itself is replaced by a long-running stub command.
+_WORKER = """
+import asyncio, sys
+from app.services import nmap_scanner, nmap_worker
+
+async def scan(host, tcp, udp, **kwargs):
+    await nmap_scanner._exec_bounded([sys.argv[1]], 60, "timeout")
+
+nmap_worker.scan_selected_ports = scan
+asyncio.run(nmap_worker.main())
+"""
+
+
+@pytest.mark.skipif(shutil.which("setpriv") is None, reason="parent-death signal needs util-linux setpriv")
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGKILL])
+def test_a_stopped_or_killed_worker_leaves_no_scan_process(sock_dir, signum):
+    pid_file, stopped = sock_dir / "pid", sock_dir / "stopped"
+    body = f"""
+import signal
+signal.signal(signal.SIGTERM, lambda *_: (open({str(stopped)!r}, 'w').close(), sys.exit(0)))
+open({str(pid_file)!r}, 'w').write(str(os.getpid()))
+time.sleep(60)
+"""
+    sock = sock_dir / "w.sock"
+    worker = subprocess.Popen(
+        [sys.executable, "-c", _WORKER, str(_fake_nmap(sock_dir, body))],
+        cwd=_support.ROOT,
+        env={**os.environ, "JUSTUP_NMAP_SOCKET": str(sock)},
+    )
+    client = socket.socket(socket.AF_UNIX)
+    try:
+        deadline = time.monotonic() + 30
+        while not sock.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        client.connect(str(sock))
+        client.sendall(b'{"host":"10.0.0.5","tcp_ports":[22]}\n')
+        while not (pid_file.exists() and pid_file.read_text()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        worker.send_signal(signum)
+        worker.wait(timeout=10)
+        _assert_gone(int(pid_file.read_text()))
+        # TERM ends the scan through its process group; after KILL only the parent-death signal is left.
+        assert stopped.exists() is (signum == signal.SIGTERM)
+        assert worker.returncode == (0 if signum == signal.SIGTERM else -signal.SIGKILL)
+    finally:
+        client.close()
+        worker.kill()
+        worker.wait()
+        if pid_file.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)
 
 
 def test_selected_port_limit_is_the_scanner_max_ports():

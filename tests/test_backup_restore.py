@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -1454,30 +1455,43 @@ class TestMetricsRestore:
         assert _series(data_dir, target_id) == [1.0]
         assert len(list((data_dir / "tsdb-retired").glob("*.db"))) == 1
 
-    def test_spooler_resends_nothing_after_restore(self, env):
-        from app.services.notifications.spooler import get_spooler
+    def test_notification_worker_sends_nothing_again_after_restore(self, env):
+        from app.monitor.scheduler import MonitorScheduler
 
         data_dir = env[2]
+        db_path = data_dir / "sqlite" / "justup.db"
         stamp = "2026-01-01T00:00:00+00:00"
         queue = (
             "INSERT INTO notification_queue(notification_type, channel_type, recipient_name, recipient_address, "
             "payload, status, next_retry_at, created_at, updated_at) "
             "VALUES ('alert', 'email', 'r', 'a@example.com', '{}', ?, ?, ?, ?)"
         )
+        outbox = (
+            "INSERT INTO alert_dispatch_outbox(alert_id, event_type, target_id, target_name, failed_service, "
+            "started_at, status, next_attempt_at, created_at, updated_at) "
+            "VALUES ('a1', 'open', 1, 't', 'ping', ?, 'pending', ?, ?, ?)"
+        )
         _live(env, *((queue, (status, stamp, stamp, stamp)) for status in ("pending", "processing", "sent", "failed")))
+        _live(env, (outbox, (stamp, stamp, stamp, stamp)))
         payload = _backup(env, scope="settings").content
 
         assert _post(env, "spooler.jupbackup", payload).status_code == 200
         _restart(env)
 
-        sent_calls: list[tuple] = []
-        spooler = get_spooler(lambda: sqlite_db.connect(data_dir / "sqlite" / "justup.db"))
-        result = spooler.process_queue_sync(
-            send_signal=lambda *a, **_k: sent_calls.append(a) or True,
-            send_email=lambda *a, **_k: sent_calls.append(a) or True,
-        )
-        assert result == (0, 0)
-        assert sent_calls == []
+        sched = MonitorScheduler(get_conn=lambda: sqlite_db.connect(db_path), tsdb_dir=data_dir / "tsdb")
+        sched._run_epoch = 1
+        sched._get_dispatcher = mock.Mock()
+        sched._send_spooler_email = mock.Mock(return_value=True)
+        sched.on_notification_failed = mock.Mock()
+
+        async def one_iteration() -> None:
+            sched.on_notification_ok = sched.request_notification_stop
+            await asyncio.wait_for(sched.run_notification_worker(), timeout=30)
+
+        asyncio.run(one_iteration())
+        sched.on_notification_failed.assert_not_called()
+        sched._get_dispatcher.assert_not_called()
+        sched._send_spooler_email.assert_not_called()
 
 
 class TestRestoreQuiescing:
@@ -2502,7 +2516,8 @@ class TestScheduledBackup:
         monkeypatch.setattr(backup_pipeline, "create_backup_file", mock.Mock(side_effect=error))
 
         for _ in range(2):
-            assert scheduled_backup.run_scheduled_backup(db_path=db_path, data_dir=data_dir)["ok"] is False
+            with pytest.raises(type(error)):
+                scheduled_backup.run_scheduled_backup(db_path=db_path, data_dir=data_dir)
 
         (row,) = _dump_failures(db_path)
         assert type(error).__name__ in row

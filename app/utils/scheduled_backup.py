@@ -350,10 +350,9 @@ def run_scheduled_backup(*, db_path: Path, data_dir: Path, expected_generation: 
         _log.error("Scheduled backup failed: %s", reason)
         return _report_failure(db_path, generation, reason)
     except Exception as exc:
-        # The text reaches the inbox, so it names only the error type.
-        _log.exception("Scheduled backup failed")
-        reason = f"Unexpected error ({type(exc).__name__}). See the application log."
-        return _report_failure(db_path, generation, reason)
+        # The text reaches the inbox, so it names only the error type; the caller logs the traceback.
+        _report_failure(db_path, generation, f"Unexpected error ({type(exc).__name__}). See the application log.")
+        raise
     finally:
         if tmp_dest is not None:
             with suppress(OSError):

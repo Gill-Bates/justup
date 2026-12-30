@@ -145,6 +145,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-${{ matrix.arch }}
+          overwrite: true
           path: ${{ runner.temp }}/wheels/
           retention-days: 1
           if-no-files-found: error
@@ -320,6 +321,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sslyze-wheel
+          overwrite: true
           path: ${{ runner.temp }}/sslyze-wheel/
           retention-days: 1
           if-no-files-found: error
@@ -553,6 +555,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-tests-${{ matrix.artifact }}
+          overwrite: true
           path: |
             ${{ runner.temp }}/browser-tests.xml
             ${{ runner.temp }}/browser-python-tests.xml
@@ -666,6 +669,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-matrix-${{ matrix.shard }}
+          overwrite: true
           path: |
             ${{ runner.temp }}/browser-shell-${{ matrix.shard }}.xml
             ${{ runner.temp }}/layout-artifacts/
@@ -829,6 +833,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-security
+          overwrite: true
           path: |
             ${{ runner.temp }}/source-trivy.json
             ${{ runner.temp }}/source-trivy-gate.json

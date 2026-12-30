@@ -2631,6 +2631,12 @@ class MonitorScheduler:
         self._next_scheduled_backup_at = now + timedelta(seconds=seconds_until_next_backup(now=now, min_gap=60.0))
         generation = maintenance.current_generation() if generation is None else generation
         self._backup_task = asyncio.create_task(self._scheduled_backup_job(now, generation))
+        self._backup_task.add_done_callback(self._log_backup_failure)
+
+    @staticmethod
+    def _log_backup_failure(task: asyncio.Task) -> None:
+        if not task.cancelled() and (error := task.exception()) is not None:
+            _log.error("Scheduled backup task failed: %s", error, exc_info=error)
 
     async def _scheduled_backup_job(self, now: datetime, generation: int) -> None:
         from app.utils.scheduled_backup import run_scheduled_backup
@@ -2646,8 +2652,6 @@ class MonitorScheduler:
                 self._next_scheduled_backup_at = now + timedelta(minutes=5)
         except maintenance.MaintenanceActiveError:
             _log.debug("Scheduled backup skipped: maintenance or stale generation")
-        except Exception:
-            _log.exception("Scheduled backup task failed")
 
     async def _run_db_maintenance(self, now: datetime, generation: int | None = None) -> None:
         """Hourly SQLite retention/WAL check, daily PRAGMA optimize; a failed or partial run retries in 5 min."""

@@ -239,6 +239,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nmap-source
+          overwrite: true
           path: ${{ runner.temp }}/nmap-source/
           if-no-files-found: error
           retention-days: 30
@@ -542,6 +543,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nmap-provenance-${{ matrix.arch }}
+          overwrite: true
           path: nmap-provenance-${{ matrix.arch }}.txt
           retention-days: 30
           if-no-files-found: error
@@ -569,6 +571,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nmap-nvd-${{ matrix.arch }}
+          overwrite: true
           path: |
             nmap-sbom-${{ matrix.arch }}.cdx.json
             nmap-nvd-${{ matrix.arch }}.json
@@ -673,6 +676,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: toolchain-${{ matrix.image_suffix }}
+          overwrite: true
           path: toolchain/${{ matrix.image_suffix }}.txt
           retention-days: 30
           if-no-files-found: error
@@ -743,6 +747,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-findings-${{ matrix.image_suffix }}
+          overwrite: true
           path: trivy-${{ matrix.image_suffix }}.json
           retention-days: 30
           if-no-files-found: error
@@ -777,6 +782,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checked-image-${{ matrix.arch }}
+          overwrite: true
           path: ${{ runner.temp }}/checked-image/
           retention-days: 30
           compression-level: 0
@@ -846,6 +852,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-digest-${{ matrix.image_suffix }}
+          overwrite: true
           path: ${{ runner.temp }}/digests/${{ matrix.image_suffix }}
           retention-days: 30
           if-no-files-found: error

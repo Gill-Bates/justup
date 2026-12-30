@@ -74,6 +74,9 @@ class TracerouteRequest(BaseModel):
         return self
 
 
+_scan_tasks: set[asyncio.Task] = set()
+
+
 class _NoReplyError(Exception):
     """Leave the request handler without an answer; the connection is still closed by its `finally`."""
 
@@ -115,6 +118,8 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) ->
                     detect_services=request.detect_services,
                 )
             )
+        _scan_tasks.add(scan_task)
+        scan_task.add_done_callback(_scan_tasks.discard)
         disconnect_task = asyncio.create_task(reader.read(1))
         done, _ = await asyncio.wait({scan_task, disconnect_task}, return_when=asyncio.FIRST_COMPLETED)
         if disconnect_task in done:
@@ -181,11 +186,17 @@ async def main() -> None:
     _prepare_socket()
     parent = os.environ.get("JUSTUP_NMAP_PARENT_PID", "")
     watcher = asyncio.create_task(_exit_with_parent(int(parent))) if parent.isdigit() else None
+    stop = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
     server = await asyncio.start_unix_server(_handle, path=str(SOCKET_PATH), limit=MAX_REQUEST_BYTES)
     await asyncio.to_thread(SOCKET_PATH.chmod, 0o660)
     try:
-        async with server:
-            await server.serve_forever()
+        await stop.wait()
+        # Not `async with server`: that would wait for every running scan to finish.
+        server.close()
+        for task in _scan_tasks:
+            task.cancel()
+        await asyncio.gather(*_scan_tasks, return_exceptions=True)
     finally:
         if watcher is not None:
             watcher.cancel()

@@ -128,6 +128,10 @@ The toolchain parity gate compares the installed versions of the direct dependen
 
 The entrypoint forwards `TERM` and `INT` to the web process and the Nmap worker supervisor, also during startup. Shutdown can take longer than Docker's default of 10 seconds: each application shutdown phase is bounded at up to 15 seconds, and the supplied Compose file allows 60 seconds (`stop_grace_period`). With `docker run`, use `--stop-timeout 60`. A restore ends the process with exit status 143; a restart policy such as `unless-stopped` starts the container again.
 
+## Re-running a failed release
+
+`create-manifest` builds the index from the pushed image digests, not from the temporary tags, which `cleanup-arch-tags` removes even after a failure. **Re-run failed jobs** therefore relies on Docker Hub still serving the untagged manifests. If it does not, the job fails before any version tag or `latest` is written; use **Re-run all jobs**, which builds and pushes the images again. Artifact uploads use `overwrite: true`, so a later attempt can replace an artifact of the same name.
+
 ## Official release versus manual build
 
 Only the tag-driven workflow `docker-build.yml` produces a release: it publishes to Docker Hub after the CI gate, Trivy, the runtime-image purity check, multi-architecture toolchain parity and the manifest verification. A manual `docker buildx build --push` to another registry (for example a private one) skips all of these and is a convenience build, not a release proof.
