@@ -228,8 +228,10 @@ def test_widget_allowlist_matches_client_registry_and_template():
     assert sum(widget_id.startswith("status-") for widget_id in template_widget_ids) == 4
     hero_ids = {f"dashboard-{widget_id}" for widget_id in template_widget_ids if widget_id.startswith("status-")}
     assert set(re.findall(r'id="(dashboard-status-[a-z]+)"', template)) == hero_ids
-    assert set(re.findall(r'id="(dashboard-status-[a-z]+)"', status_fragment)) == hero_ids
-    assert status_fragment.count('hx-swap-oob="outerHTML"') == 4
+    assert set(re.findall(r'id="(dashboard-status-[a-z]+-metric)"', status_fragment)) == {
+        f"{hero_id}-metric" for hero_id in hero_ids
+    }
+    assert status_fragment.count('hx-swap-oob="innerHTML"') == 4
     assert len(re.findall(r'data-widget-id="', template)) == len(DASHBOARD_WIDGETS)
 
 

@@ -762,13 +762,15 @@ def test_recipients_script_has_no_inline_font_size() -> None:
     assert "font-size" not in source
 
 
-def test_targets_table_status_placeholder_is_a_spinner_with_a_word() -> None:
-    """N13, DC-STATE-1 (S6): a loading status is spinner and word, not the neutral circle glyph."""
+def test_targets_table_status_renders_inline_without_load_burst() -> None:
+    """Initial table rows render target_status inline without firing per-row load requests or a circle glyph."""
     text = (TEMPLATES / "fragments" / "targets_table.html").read_text(encoding="utf-8")
-    placeholder = re.search(r'hx-get="/ui/fragments/target-status/[^>]*>\s*(.*?Loading status</span>)', text, re.DOTALL)
-    assert placeholder
-    assert "spinner-border" in placeholder.group(1)
-    assert ">circle<" not in placeholder.group(1)
+    status_cell = re.search(r'hx-get="/ui/fragments/target-status/[^>]*>\s*(.*?)</span>', text, re.DOTALL)
+    assert status_cell
+    assert 'hx-trigger="justup-target-' in status_cell.group(0)
+    assert 'hx-trigger="load' not in status_cell.group(0)
+    assert 'include "fragments/target_status.html"' in status_cell.group(1)
+    assert ">circle<" not in status_cell.group(1)
 
 
 def test_spooler_static_labels_mirror_the_script_labels() -> None:

@@ -91,7 +91,7 @@ def test_plain_checks_bucket(kind, status, bucket):
         t = _target(enable_http_check=True, http_status=status)
     else:
         t = _target(endpoints=[SimpleNamespace(**_ep("tcp", 22, status))])
-    assert _summary(_render(t)) == ["1 Checks", f"1 {bucket}"]
+    assert _summary(_render(t)) == ["1 Check", f"1 {bucket}"]
 
 
 @pytest.mark.parametrize(
@@ -107,7 +107,7 @@ def test_plain_checks_bucket(kind, status, bucket):
 )
 def test_cert_bucket(status, bucket):
     t = _target(enable_cert_expiration=True, cert_status=status)
-    assert _summary(_render(t)) == ["1 Checks", f"1 {bucket}"]
+    assert _summary(_render(t)) == ["1 Check", f"1 {bucket}"]
 
 
 def test_order_down_unknown_attention_up_and_overflow_toggle():

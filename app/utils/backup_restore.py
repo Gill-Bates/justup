@@ -79,7 +79,7 @@ def recover_interrupted_restore(data_dir: Path) -> None:
     for workspace in sorted(data_dir.glob(f"{_WORKSPACE_PREFIX}*")):
         if _needs_recovery(workspace):
             _log.warning("Undoing an interrupted restore from %s", workspace)
-            _undo(data_dir, _read_journal(workspace))
+            _undo(data_dir, workspace)
         shutil.rmtree(workspace)
 
 
@@ -134,7 +134,7 @@ def apply_restore(extracted_data: Path, data_dir: Path, *, created_at: datetime)
     except Exception as exc:
         _log.error("Restore failed during the swap: %s. Attempting rollback...", exc)
         try:
-            _undo(data_dir, _read_journal(workspace))
+            _undo(data_dir, workspace)
         except Exception as rollback_error:
             _log.critical("ROLLBACK FAILED: %s. Manual intervention required!", rollback_error)
             raise RestoreFailedError("rollback failed", rolled_back=False, rollback_dir=workspace) from rollback_error
@@ -246,19 +246,23 @@ def _write_journal(workspace: Path, data_dir: Path, moves: list[tuple[Path, Path
     _fsync_dir(data_dir)
 
 
-def _read_journal(workspace: Path) -> list[list[str]]:
-    return json.loads((workspace / _JOURNAL).read_bytes())
-
-
-def _undo(data_dir: Path, moves: list[list[str]]) -> None:
-    """Reverse the performed renames; a move that did not happen is recognised and skipped."""
+def _undo(data_dir: Path, workspace: Path) -> None:
+    """Reverse the performed renames; raise unless every original is back in place."""
+    moves = [(data_dir / a, data_dir / b) for a, b in json.loads((workspace / _JOURNAL).read_bytes())]
     failures: list[OSError] = []
-    for source_name, destination_name in reversed(moves):
-        source, destination = data_dir / source_name, data_dir / destination_name
+    for source, destination in reversed(moves):
         try:
-            if os.path.lexists(destination) and not os.path.lexists(source):
+            if not os.path.lexists(destination):
+                continue
+            # Startup recreates empty data directories before the recovery runs.
+            if source.is_dir() and not any(source.iterdir()):
+                source.rmdir()
+            if not os.path.lexists(source):
                 _rename(destination, source)
         except OSError as exc:  # keep undoing the remaining moves
             failures.append(exc)
     if failures:
         raise failures[0]
+    stranded = [b for a, b in moves if not a.is_relative_to(workspace) and os.path.lexists(b)]
+    if stranded:
+        raise OSError(f"Original data could not be moved back, kept at {stranded[0]}")

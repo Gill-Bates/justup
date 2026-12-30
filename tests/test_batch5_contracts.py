@@ -207,6 +207,8 @@ def test_killed_restore_is_undone_at_startup_and_can_be_repeated(tmp_path, monke
         with pytest.raises(Killed):
             _apply(data, workspace)
         monkeypatch.setattr(backup_restore, "_rename", real)
+        for name in ("sqlite", "tsdb"):  # load_config() does this on the next start, before the recovery
+            (data / name).mkdir(exist_ok=True)
         backup_restore.recover_interrupted_restore(data)
         assert (_snapshot(data / "sqlite"), _snapshot(data / "tsdb")) == before
     monkeypatch.setattr(backup_restore, "_rename", real)
@@ -216,6 +218,29 @@ def test_killed_restore_is_undone_at_startup_and_can_be_repeated(tmp_path, monke
     backup_restore.recover_interrupted_restore(data)
     assert (data / "tsdb" / "target-1.db").read_bytes() == b"new-1"
     assert not list(data.glob(".restore-*"))
+
+
+def test_recovery_keeps_the_originals_when_their_place_is_taken(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    _tree(data, "old")
+    real = backup_restore._rename
+    workspace = data / ".restore-killed"
+    _tree(workspace / "new" / "data", "new")
+
+    def dying(src, dst):
+        if src == workspace / "new" / "data" / "sqlite":  # the live database is already moved away
+            raise KeyboardInterrupt
+        return real(src, dst)
+
+    monkeypatch.setattr(backup_restore, "_rename", dying)
+    with pytest.raises(KeyboardInterrupt):
+        _apply(data, workspace)
+    monkeypatch.setattr(backup_restore, "_rename", real)
+    (data / "sqlite").mkdir()
+    (data / "sqlite" / "justup.db").write_bytes(b"something else")
+    with pytest.raises(OSError, match="kept at"):
+        backup_restore.recover_interrupted_restore(data)
+    assert (workspace / "old" / "sqlite" / "justup.db").is_file()
 
 
 def _members(entries: list[tuple[str, bytes | None]]) -> list[tarfile.TarInfo]:

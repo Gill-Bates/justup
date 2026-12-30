@@ -393,5 +393,11 @@ def test_info_cards_render_cert_days_and_empty_port_hint() -> None:
     assert ">14 days<" in html
     assert 'id="cert-days-hint" class="target-kpi-hint" hidden' in html
 
-    empty_ports = target(enable_ping=False, enable_udp_scan=False, enable_tcp_connect=True, tcp_ports="")
+    empty_ports = target(
+        enable_http_check=False,
+        enable_ping=False,
+        enable_tcp_connect=False,
+        enable_udp_scan=True,
+        udp_ports="",
+    )
     assert "No checks enabled" in render_cards(empty_ports)
