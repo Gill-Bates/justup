@@ -324,7 +324,7 @@ async function loadUsers() {
 					<tr>
 						<th>Username</th>
 						<th>Role</th>
-						<th class="text-center">Close Alerts</th>
+						<th class="text-center">Acknowledge Alerts</th>
 						<th class="text-center">Status</th>
 						<th>Last Login</th>
 						<th class="text-end"><span class="visually-hidden">Actions</span></th>
@@ -342,8 +342,8 @@ async function loadUsers() {
 			// Can close alerts indicator
 			const canCloseAlerts = user.is_admin || user.can_close_alerts;
 			const closeAlertsIcon = canCloseAlerts
-				? '<span class="material-icons text-body-secondary" role="img" aria-label="Can close alerts" title="Can close alerts">check_circle</span>'
-				: '<span class="material-icons text-body-secondary" role="img" aria-label="Cannot close alerts" title="Cannot close alerts">remove_circle_outline</span>';
+				? '<span class="material-icons text-body-secondary" role="img" aria-label="Can acknowledge alerts" title="Can acknowledge alerts">check_circle</span>'
+				: '<span class="material-icons text-body-secondary" role="img" aria-label="Cannot acknowledge alerts" title="Cannot acknowledge alerts">remove_circle_outline</span>';
 
 			const isActive = user.is_active !== false;
 			const statusBadge = isActive
@@ -376,7 +376,7 @@ async function loadUsers() {
 						</span>
 					</td>
 					<td data-label="Role" class="user-role">${roleBadge}</td>
-					<td data-label="Close Alerts" class="text-center user-close">${closeAlertsIcon}</td>
+					<td data-label="Acknowledge Alerts" class="text-center user-close">${closeAlertsIcon}</td>
 					<td data-label="Status" class="text-center user-status">${statusBadge}</td>
 					<td data-label="Last Login" class="user-login">${lastLoginCell}</td>
 					<td data-label="" class="text-end actions-cell user-actions">

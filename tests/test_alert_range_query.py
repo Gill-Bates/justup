@@ -88,7 +88,7 @@ def test_dashboard_alert_summary_uses_each_alerts_own_timestamp(tmp_path: Path, 
         _alert(conn, target_id, "long-resolved", now - timedelta(days=2), now - timedelta(hours=1))
         # Resolved two days ago: outside every 24 h figure.
         _alert(conn, target_id, "old-resolved", now - timedelta(days=3), now - timedelta(days=2))
-        # Acknowledged (closed) 30 minutes ago: resolved and acknowledged, no longer open.
+        # Acknowledged 30 minutes ago: still open.
         _alert(conn, target_id, "acked", now - timedelta(hours=5), None)
         monkeypatch.setattr("app.db.sqlite.alerts.utcnow", lambda: now - timedelta(minutes=30))
         assert sqlite_db.acknowledge_alert(conn, "acked", "admin")

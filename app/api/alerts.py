@@ -109,7 +109,7 @@ def acknowledge_alert(
     conn: sqlite3.Connection = Depends(get_conn),
     user=Depends(require_can_close_alerts),
 ):
-    """Acknowledge an alert. Uses authenticated user as acknowledger."""
+    """Acknowledge an alert as the authenticated user. Its status does not change; recovery resolves it."""
     alert_id_str = str(alert_id)
     row = sqlite_db.get_alert(conn, alert_id_str)
     if not row:
@@ -137,7 +137,7 @@ def acknowledge_all_alerts(
     conn: sqlite3.Connection = Depends(get_conn),
     user=Depends(require_can_close_alerts),
 ):
-    """Acknowledge all open alerts. Uses authenticated user as acknowledger."""
+    """Acknowledge all unacknowledged open alerts as the authenticated user. They stay open."""
     updated = sqlite_db.acknowledge_all_open_alerts(conn, user["username"])
     if updated:
         event_bus.publish("alert.changed", {})

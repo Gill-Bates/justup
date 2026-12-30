@@ -106,7 +106,7 @@ def require_admin(user_row: User = Depends(get_current_user)) -> User:
 
 
 def require_can_close_alerts(user_row: User = Depends(get_current_user)) -> User:
-    """FastAPI dependency that enforces the permission to close/acknowledge alerts.
+    """FastAPI dependency that enforces the permission to acknowledge alerts.
 
     Admins always have this permission implicitly.
     """

@@ -136,6 +136,8 @@ class PendingServiceDetection:
 MAX_JITTER_SECONDS = 10
 TOKEN_CLEANUP_RETRY_SECONDS = 300
 DB_MAINTENANCE_INTERVAL_SECONDS = 3600
+# Below the shutdown step bound, so stop() still returns when a backup is running.
+BACKUP_STOP_WAIT_SECONDS = 10.0
 SERVICE_PREVIEW_TTL = timedelta(minutes=5)  # service detection preview lifetime until confirmation
 
 # Housekeeping: daily rollups with 5 minutes jitter spread
@@ -442,6 +444,7 @@ class MonitorScheduler:
         self._last_db_maintenance: datetime | None = None
         self._last_db_optimize: datetime | None = None
         self._next_scheduled_backup_at: datetime | None = None
+        self._backup_task: asyncio.Task | None = None
         self._heartbeat_interval_seconds: int = 30
         # Liveness hook for the service supervisor; called once per loop iteration.
         self.on_heartbeat: Callable[[], None] | None = None
@@ -574,6 +577,7 @@ class MonitorScheduler:
                 self._run_epoch += 1
                 _RUN_EPOCH.set(self._run_epoch)
             await self._cancel_udp_tasks()
+            await self._finish_backup_task()
             await self._drain_old_threads()
             # A cancelled iteration never reached its cleanup, so drop stale in-flight markers.
             self._inflight.clear()
@@ -582,6 +586,7 @@ class MonitorScheduler:
         finally:
             if self._task is current_task:
                 await self._cancel_udp_tasks()
+                await self._finish_backup_task(BACKUP_STOP_WAIT_SECONDS if self._stop.is_set() else 0)
                 self._task = None
 
     async def run_notification_worker(self) -> None:
@@ -646,6 +651,24 @@ class MonitorScheduler:
             await asyncio.wait({task})
         else:
             await self._cancel_udp_tasks()
+            await self._finish_backup_task(BACKUP_STOP_WAIT_SECONDS)
+
+    async def _finish_backup_task(self, wait_seconds: float = 0) -> None:
+        """Wait for a running backup at most ``wait_seconds``, then stop awaiting it.
+
+        Its worker thread cannot be interrupted; the backup lock keeps a second backup from starting.
+        """
+        task = self._backup_task
+        if task is None:
+            return
+        try:
+            if not task.done() and wait_seconds > 0:
+                await asyncio.wait({task}, timeout=wait_seconds)
+        finally:
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        if self._backup_task is task:
+            self._backup_task = None
 
     async def _cancel_udp_tasks(self) -> None:
         tasks = [rt.udp_task for rt in self._rt.values() if rt.udp_task is not None and not rt.udp_task.done()]
@@ -2595,31 +2618,36 @@ class MonitorScheduler:
             self._housekeeping_due[tid] = now + timedelta(seconds=next_seconds)
 
     async def _run_scheduled_backup(self, now: datetime, generation: int | None = None) -> None:
-        """Run the daily 03:00 UTC host backup off the event loop when enabled."""
-        from app.utils.scheduled_backup import run_scheduled_backup, seconds_until_next_backup
+        """Start the daily 03:00 UTC host backup beside the loop, so checks continue while it runs."""
+        from app.utils.scheduled_backup import seconds_until_next_backup
 
         if self._next_scheduled_backup_at is None:
             self._next_scheduled_backup_at = now + timedelta(seconds=seconds_until_next_backup(now=now))
             return
         if now < self._next_scheduled_backup_at:
             return
+        if self._backup_task is not None and not self._backup_task.done():
+            return
         self._next_scheduled_backup_at = now + timedelta(seconds=seconds_until_next_backup(now=now, min_gap=60.0))
         generation = maintenance.current_generation() if generation is None else generation
-        data_dir = self._tsdb_dir.parent
+        self._backup_task = asyncio.create_task(self._scheduled_backup_job(now, generation))
+
+    async def _scheduled_backup_job(self, now: datetime, generation: int) -> None:
+        from app.utils.scheduled_backup import run_scheduled_backup
 
         try:
             result = await asyncio.to_thread(
                 self._thread_call(self._epoch_for_thread(), run_scheduled_backup),
                 db_path=self._db_path,
-                data_dir=data_dir,
+                data_dir=self._tsdb_dir.parent,
                 expected_generation=generation,
             )
             if result.get("skipped") and result.get("reason") in {"maintenance", "busy"}:
                 self._next_scheduled_backup_at = now + timedelta(minutes=5)
         except maintenance.MaintenanceActiveError:
             _log.debug("Scheduled backup skipped: maintenance or stale generation")
-        except Exception as exc:  # noqa: BLE001 - scheduler-loop resilience boundary: log and continue
-            _log.warning("Scheduled backup task failed: %s", exc)
+        except Exception:
+            _log.exception("Scheduled backup task failed")
 
     async def _run_db_maintenance(self, now: datetime, generation: int | None = None) -> None:
         """Hourly SQLite retention/WAL check, daily PRAGMA optimize; a failed or partial run retries in 5 min."""

@@ -21,6 +21,7 @@ from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import pytest
 from cryptography.fernet import Fernet
@@ -2327,6 +2328,22 @@ class TestRestoreBodyLimit:
             assert reads < 500
 
 
+def _enable_scheduled(env) -> None:
+    client, token, _ = env
+    headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
+    response = client.patch("/settings/backup/settings", json={"scheduled_enabled": True}, headers=headers)
+    assert response.status_code == 200, response.text
+
+
+def _dump_failures(db_path: Path) -> list[str]:
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM notifications WHERE event_type = 'system.scheduled_backup.failed'")
+        return [repr(row) for row in rows]
+    finally:
+        conn.close()
+
+
 class TestScheduledBackup:
     def test_restore_between_snapshot_and_publication_discards_stale_backup(self, env, monkeypatch):
         from app.utils import backup_pipeline, maintenance, scheduled_backup
@@ -2396,6 +2413,13 @@ class TestScheduledBackup:
         assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o700
         backup_file = backup_dir / res["filename"]
         assert stat.S_IMODE(backup_file.stat().st_mode) == 0o600
+        listed = client.get("/settings/backup/status", headers=headers).json()
+        assert [item["content"] for item in listed["backups"]] == ["settings_metrics_7d"]
+        assert listed["last_scheduled_backup_at"] == listed["backups"][0]["created_at"]
+        # A manual backup sets its own "last backup" time only.
+        assert _backup(env, scope="settings").status_code == 200
+        after = client.get("/settings/backup/status", headers=headers).json()
+        assert after["last_scheduled_backup_at"] == listed["last_scheduled_backup_at"]
 
         # Retention keeps the newest good backup even when expired, and ignores unrelated files
         foreign = backup_dir / "notes.txt"
@@ -2468,6 +2492,102 @@ class TestScheduledBackup:
         finally:
             sqlite_db.close_connection(conn)
 
+    @pytest.mark.parametrize("error", [sqlite3.OperationalError("secret-row-value"), KeyError("secret-row-value")])
+    def test_every_failed_run_notifies_admins_without_the_error_text(self, env, monkeypatch, error):
+        from app.utils import backup_pipeline, scheduled_backup
+
+        data_dir = env[2]
+        db_path = data_dir / "sqlite" / "justup.db"
+        _enable_scheduled(env)
+        monkeypatch.setattr(backup_pipeline, "create_backup_file", mock.Mock(side_effect=error))
+
+        for _ in range(2):
+            assert scheduled_backup.run_scheduled_backup(db_path=db_path, data_dir=data_dir)["ok"] is False
+
+        (row,) = _dump_failures(db_path)
+        assert type(error).__name__ in row
+        assert "secret-row-value" not in row
+
+    def test_leftovers_of_a_killed_backup_are_removed_and_nothing_else(self, env, tmp_path):
+        from app.utils import scheduled_backup
+
+        data_dir = env[2]
+        backup_dir = scheduled_backup.backup_dir_for(data_dir)
+        name = "justup_backup_20260101_000000_deadbeef_settings.jupbackup"
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "keep").write_text("keep")
+
+        def leave_behind():
+            work = backup_dir / ".backup-work-a1b2c_d3"
+            work.mkdir()
+            (work / "justup.db").write_text("plaintext")
+            (backup_dir / f".{name}.tmp").write_text("partial")
+            (backup_dir / ".password-encryption-a1b2c_d3").write_text("partial")
+
+        foreign = [backup_dir / name, backup_dir / ".other.tmp", backup_dir / ".backup-work-notes"]
+        for path in foreign:
+            path.write_text("keep")
+        link = backup_dir / ".backup-work-zzzzzzzz"
+        link.symlink_to(outside, target_is_directory=True)
+        expected = sorted(path.name for path in [*foreign, link])
+
+        leave_behind()
+        scheduled_backup.remove_backup_leftovers(data_dir)
+        assert sorted(path.name for path in backup_dir.iterdir()) == expected
+        leave_behind()  # a scheduled run cleans up too, even while the schedule is off
+        scheduled_backup.run_scheduled_backup(db_path=data_dir / "sqlite" / "justup.db", data_dir=data_dir)
+        assert sorted(path.name for path in backup_dir.iterdir()) == expected
+        assert (outside / "keep").exists()
+
+    def test_free_space_requirement_grows_with_the_included_files(self, env, monkeypatch):
+        from collections import namedtuple
+
+        from app.utils import scheduled_backup
+
+        data_dir = env[2]
+        db_path = data_dir / "sqlite" / "justup.db"
+        _enable_scheduled(env)
+        monkeypatch.setattr(scheduled_backup, "BACKUP_MIN_FREE_BYTES", 1)
+        required = scheduled_backup.required_free_bytes(db_path, data_dir, include_metrics=False)
+        assert required >= 3 * db_path.stat().st_size
+
+        Usage = namedtuple("Usage", ["total", "used", "free"])
+        monkeypatch.setattr(scheduled_backup.shutil, "disk_usage", lambda _p: Usage(0, 0, db_path.stat().st_size))
+        out = scheduled_backup.run_scheduled_backup(db_path=db_path, data_dir=data_dir)
+        assert out["ok"] is False
+        assert "disk space" in out["error"]
+
+    def test_stored_backup_deleted_during_use_is_reported_not_crashed(self, env, monkeypatch):
+        from app.utils import scheduled_backup
+
+        client, token, data_dir = env
+        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
+        _enable_scheduled(env)
+        out = scheduled_backup.run_scheduled_backup(db_path=data_dir / "sqlite" / "justup.db", data_dir=data_dir)
+        path = data_dir / "backup" / out["filename"]
+        decrypt = settings_api.decrypt_archive
+
+        def delete_then_decrypt(source, destination, password):
+            path.unlink()
+            decrypt(source, destination, password)
+
+        monkeypatch.setattr(settings_api, "decrypt_archive", delete_then_decrypt)
+        response = client.post(
+            f"/settings/backup/scheduled/{path.name}/restore", data={"password": PASSWORD}, headers=headers
+        )
+        assert response.status_code == 404, response.text
+
+        # Listed, then gone before its details are read
+        ghost = path.with_name("justup_backup_20260101_000000_deadbeef_settings.jupbackup")
+        iterdir = Path.iterdir
+        monkeypatch.setattr(
+            Path, "iterdir", lambda self: iter([*iterdir(self), ghost]) if self == path.parent else iterdir(self)
+        )
+        status = client.get("/settings/backup/status", headers=headers)
+        assert status.status_code == 200, status.text
+        assert status.json()["backups"] == []
+
     def test_scheduled_backup_skips_when_lock_held(self, env):
         from app.utils.scheduled_backup import release_backup_lock, run_scheduled_backup, try_acquire_backup_lock
 
@@ -2498,7 +2618,7 @@ class TestScheduledBackup:
         )
         assert (
             client.delete(
-                "/settings/backup/scheduled/justup_backup_20260101_000000_deadbeef.jupbackup",
+                "/settings/backup/scheduled/justup_backup_20260101_000000_deadbeef_settings.jupbackup",
                 headers=headers,
             ).status_code
             == 403

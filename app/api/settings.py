@@ -1045,6 +1045,9 @@ async def restore_scheduled_backup(
             raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "5"}) from None
         except BackupError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError:
+            # Deleted by retention or another administrator after the check above.
+            raise HTTPException(status_code=404, detail="Backup not found") from None
 
         return await _execute_restore(request, background_tasks, conn, admin, archive_path, safe_name)
     finally:
@@ -1067,7 +1070,10 @@ def delete_scheduled_backup(
     if backup_path.is_symlink() or not backup_path.is_file():
         raise HTTPException(status_code=404, detail="Backup not found")
 
-    backup_path.unlink()
+    try:
+        backup_path.unlink()
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Backup not found") from None
     _log.info("Deleted scheduled backup %s by %s", safe_name, admin.get("username"))
     return {"ok": True, "message": "Backup deleted"}
 

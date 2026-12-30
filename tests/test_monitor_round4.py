@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import socket
 from datetime import timedelta
 from types import SimpleNamespace
@@ -127,6 +128,59 @@ def test_ping_network_unreachable_is_retryable():
     assert checks.is_retryable_detail(result.detail)
 
 
+async def _run_backup(sched, now):
+    await sched._run_scheduled_backup(now)
+    await sched._backup_task
+
+
+def test_checks_continue_while_a_scheduled_backup_is_blocked(tmp_path, monkeypatch):
+    from app.utils import scheduled_backup
+
+    release = threading.Event()
+    calls = []
+
+    def blocked(**_kwargs):
+        calls.append(1)
+        assert release.wait(10)
+        return {"ok": True}
+
+    monkeypatch.setattr(scheduled_backup, "run_scheduled_backup", blocked)
+
+    async def scenario():
+        sched = scheduler.MonitorScheduler(get_conn=lambda: None, tsdb_dir=tmp_path / "tsdb")
+        checked = []
+
+        async def check(target_id, _now, _generation):
+            checked.append(target_id)
+
+        sched._run_target = check
+        sched._refresh_targets_async = mock.AsyncMock()
+        sched._run_quality_probe = mock.AsyncMock()
+        sched._run_housekeeping = mock.AsyncMock()
+        sched._last_heartbeat_at = utcnow()
+        loop = asyncio.get_running_loop()
+        try:
+            for _ in range(2):
+                # Due again each time: a second backup must still not start beside the running one.
+                sched._next_scheduled_backup_at = utcnow() - timedelta(seconds=1)
+                sched._rt[1] = scheduler.TargetRuntime(next_due=utcnow())
+                await asyncio.wait_for(sched._run_iteration(loop), timeout=5)
+            assert checked == [1, 1]
+            assert not sched._backup_task.done()
+
+            stopping = asyncio.create_task(sched.stop())
+            await asyncio.sleep(0.05)
+            assert not stopping.done()  # stop waits for the running backup
+            release.set()
+            await asyncio.wait_for(stopping, timeout=5)
+            assert sched._backup_task is None
+            assert calls == [1]
+        finally:
+            release.set()
+
+    asyncio.run(scenario())
+
+
 def test_scheduled_backup_receives_the_configured_database(tmp_path, monkeypatch):
     from app.utils import scheduled_backup
 
@@ -135,7 +189,7 @@ def test_scheduled_backup_receives_the_configured_database(tmp_path, monkeypatch
     sched._next_scheduled_backup_at = utcnow() - timedelta(seconds=1)
     run = mock.Mock()
     monkeypatch.setattr(scheduled_backup, "run_scheduled_backup", run)
-    asyncio.run(sched._run_scheduled_backup(utcnow()))
+    asyncio.run(_run_backup(sched, utcnow()))
     run.assert_called_once_with(db_path=db_path, data_dir=tmp_path, expected_generation=mock.ANY)
 
 
@@ -148,7 +202,7 @@ def test_scheduled_backup_retries_after_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(
         scheduled_backup, "run_scheduled_backup", lambda **_kwargs: {"skipped": True, "reason": "maintenance"}
     )
-    asyncio.run(sched._run_scheduled_backup(now))
+    asyncio.run(_run_backup(sched, now))
     assert sched._next_scheduled_backup_at == now + timedelta(minutes=5)
 
 

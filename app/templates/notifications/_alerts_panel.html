@@ -1,5 +1,5 @@
 {% from "fragments/_state_dot.html" import state_dot, status_dot %}
-{% set has_open_alerts = (open_count|default(0)|int > 0) %}
+{% set has_unacknowledged = (unacknowledged_count|default(0)|int > 0) %}
 
    <div class="card ui-card shadow-sm">
       <form method="get" action="/ui/notifications" class="row g-3" id="alert-filters">
@@ -41,8 +41,8 @@
          <div class="col-12">
             <div class="ui-form-actions sticky-actions d-flex justify-content-center justify-content-md-end gap-2 align-items-center">
                {% if can_close_alerts %}
-               <button type="button" class="btn btn-outline-primary" id="close-all-alerts-btn" {% if not has_open_alerts %}disabled title="No open alerts"{% endif %}>
-                  <span class="material-icons" aria-hidden="true">notifications</span>Close all Alerts
+               <button type="button" class="btn btn-outline-primary" id="close-all-alerts-btn" {% if not has_unacknowledged %}disabled title="No unacknowledged open alerts"{% endif %}>
+                  <span class="material-icons" aria-hidden="true">done_all</span>Acknowledge all
                </button>
                {% endif %}
                <button type="submit" class="btn btn-outline-secondary">Apply</button>
@@ -66,7 +66,7 @@
                   <th scope="col">Service</th>
                   <th scope="col">Started</th>
                   <th scope="col">Duration</th>
-                  <th scope="col">Closed by</th>
+                  <th scope="col">Acknowledged by</th>
                   <th scope="col" class="text-center">Notified</th>
                   <th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>
                </tr>
@@ -74,7 +74,7 @@
             <tbody>
 
                {% for alert in alerts %}
-               <tr {% if alert.is_acknowledged %}class="alert-row-acked" {% endif %}>
+               <tr {% if alert.is_acknowledged and alert.status == 'resolved' %}class="alert-row-acked" {% endif %}>
 
                   <td data-label="Status" class="text-center">
                      {% if alert.status == 'open' %}
@@ -128,9 +128,14 @@
                      {% endif %}
                   </td>
 
-                  <td data-label="Closed by">
-                     {% if alert.is_acknowledged and alert.acknowledged_by %}
-                     <small class="text-body-secondary">{{ alert.acknowledged_by }}</small>
+                  <td data-label="Acknowledged by">
+                     {% if alert.is_acknowledged %}
+                     <div>
+                        <small class="text-body-secondary d-block">{{ alert.acknowledged_by or 'unknown' }}</small>
+                        {% if alert.acknowledged_at %}
+                        <small class="text-body-secondary d-block local-time" data-utc="{{ alert.acknowledged_at_iso }}">{{ alert.acknowledged_at.strftime('%Y-%m-%d %H:%M') }}</small>
+                        {% endif %}
+                     </div>
                      {% else %}
                      <span class="text-body-secondary">–</span>
                      {% endif %}
@@ -159,7 +164,7 @@
                         </button>
                         {% else %}
                         <button type="button" class="btn btn-sm btn-icon btn-outline-secondary"
-                           title="No permission to close alerts" aria-label="No permission to close alerts" disabled>
+                           title="No permission to acknowledge alerts" aria-label="No permission to acknowledge alerts" disabled>
                            <span class="material-icons" aria-hidden="true">lock</span>
                         </button>
                         {% endif %}

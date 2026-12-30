@@ -59,6 +59,7 @@ const SETTINGS_API = {
 let pendingRestoreFile = null;
 let pendingScheduledFilename = null;
 let pendingDeleteFilename = null;
+let lastScheduledStatus = null;
 let backupBusy = false;
 
 /**
@@ -401,6 +402,7 @@ function initBackupControls() {
 
 function renderScheduledBackupStatus(data) {
     if (!data) return;
+    lastScheduledStatus = data;
     const enabledEl = document.getElementById('backup-scheduled-enabled');
     const scopeEl = document.getElementById('backup-scheduled-scope');
     const retentionEl = document.getElementById('backup-retention-days');
@@ -417,7 +419,8 @@ function renderScheduledBackupStatus(data) {
     if (retentionEl && data.retention_days) retentionEl.value = String(data.retention_days);
     if (warningEl) warningEl.classList.toggle('d-none', !data.disk_warning);
     if (lastEl) {
-        lastEl.textContent = data.last_backup_at ? new Date(data.last_backup_at).toLocaleString() : 'Never';
+        const last = data.last_scheduled_backup_at;
+        lastEl.textContent = last ? new Date(last).toLocaleString() : 'Never';
     }
     if (countEl) countEl.textContent = String(data.backup_count ?? 0);
     if (sizeEl) sizeEl.textContent = formatBytes(data.backup_size_bytes ?? 0);
@@ -435,6 +438,11 @@ function renderScheduledBackupStatus(data) {
         dateTd.className = 'small';
         dateTd.textContent = item.created_at ? new Date(item.created_at).toLocaleString() : item.filename;
         tr.appendChild(dateTd);
+
+        const contentTd = document.createElement('td');
+        contentTd.className = 'small';
+        contentTd.textContent = item.content === 'settings_metrics_7d' ? 'Settings + 7 days metrics' : 'Settings only';
+        tr.appendChild(contentTd);
 
         const sizeTd = document.createElement('td');
         sizeTd.className = 'small text-nowrap';
@@ -487,7 +495,7 @@ async function updateScheduledBackupSetting(payload) {
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
             notify('error', err.detail || 'Failed to update backup settings');
-            await loadScheduledBackupStatus();
+            await revertScheduledControls();
             return;
         }
         const data = await resp.json();
@@ -498,7 +506,14 @@ async function updateScheduledBackupSetting(payload) {
     } catch (e) {
         console.warn('Failed to update scheduled backup settings:', e);
         notify('error', 'Failed to update backup settings');
+        await revertScheduledControls();
     }
+}
+
+/** Undo the unsaved control state at once, then ask the server what it really stored. */
+async function revertScheduledControls() {
+    renderScheduledBackupStatus(lastScheduledStatus);
+    await loadScheduledBackupStatus();
 }
 
 function openScheduledRestoreModal(filename, triggerEl) {
@@ -531,7 +546,7 @@ async function executeScheduledRestore() {
     }
     setDestructiveOpBusy(true);
     try {
-        await withSpinner(confirmBtn, 'Restoring...', async () => {
+        await withSpinner(confirmBtn, async () => {
             showError(errorDiv, null);
             const formData = new FormData();
             formData.append('password', password);
@@ -551,7 +566,7 @@ async function executeScheduledRestore() {
             setTimeout(() => {
                 window.location.href = '/ui/dashboard';
             }, 3000);
-        });
+        }, 'Restoring...');
     } catch (e) {
         console.warn('Scheduled restore error:', e);
         showError(errorDiv, e.message || 'Restore failed');
@@ -567,7 +582,7 @@ async function executeScheduledDelete() {
     const confirmBtn = document.getElementById('confirm-delete-scheduled-btn');
     setDestructiveOpBusy(true);
     try {
-        await withSpinner(confirmBtn, 'Deleting...', async () => {
+        await withSpinner(confirmBtn, async () => {
             showError(errorDiv, null);
             const resp = await apiFetch(
                 `${SETTINGS_API.backupScheduled}/${encodeURIComponent(pendingDeleteFilename)}`,
@@ -576,12 +591,14 @@ async function executeScheduledDelete() {
             if (!resp.ok) {
                 const err = await resp.json().catch(() => ({}));
                 showError(errorDiv, err.detail || 'Delete failed');
+                if (resp.status === 404) await loadScheduledBackupStatus();
                 return;
             }
+            // Re-render first: the focus return then sees that the invoking row is gone.
+            await loadScheduledBackupStatus();
             hideModal(modal);
             notify('success', 'Scheduled backup deleted.');
-            await loadScheduledBackupStatus();
-        });
+        }, 'Deleting...');
     } catch (e) {
         console.warn('Delete scheduled backup error:', e);
         showError(errorDiv, e.message || 'Delete failed');

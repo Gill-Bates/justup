@@ -98,3 +98,26 @@ def test_udp_only_target_shows_its_udp_service(client) -> None:
 def test_all_enabled_services_are_listed_and_only_the_failed_one_is_marked(client) -> None:
     html = client.get("/ui/notifications?category=monitoring").text
     assert _services(html, "mixed") == [("HTTP", "neutral"), ("PING", "neutral"), ("TCP", "neutral"), ("UDP", "danger")]
+
+
+def test_acknowledged_open_alerts_stay_open_and_a_new_alert_re_enables_acknowledge_all(client) -> None:
+    def button(html: str) -> str:
+        return re.search(r'<button[^>]*id="close-all-alerts-btn"[^>]*>', html).group(0)
+
+    headers = {"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("csrf_token")}
+    response = client.post("/alerts/acknowledge-all", headers=headers)
+    assert response.json() == {"updated": 2}
+    html = client.get("/ui/notifications?category=monitoring").text
+    assert "disabled" in button(html)
+    assert html.count('ju-status-dot--danger" aria-hidden="true"') >= 2
+    assert "alert-row-acked" not in html
+    assert html.count('data-label="Acknowledged by"') == 2
+    assert re.search(r'local-time" data-utc="[0-9T:.+-]+">', html.split('data-label="Acknowledged by"', 1)[1])
+
+    conn = sqlite_db.connect(client.app.state.db_path)
+    try:
+        _alert(conn, "a-new", 1, "udponly", "UDP")
+        conn.commit()
+    finally:
+        sqlite_db.close_connection(conn)
+    assert "disabled" not in button(client.get("/ui/notifications?category=monitoring").text)

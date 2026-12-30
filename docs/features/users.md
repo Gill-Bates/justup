@@ -7,7 +7,7 @@ Manage access to your instance under **Settings > Users**. You need an administr
 | Role | Permissions |
 | --- | --- |
 | **User** | Read dashboards, targets, measurements, alerts and reports; change their own password and theme. |
-| **User** with **Close Alerts** permission | User permissions plus acknowledging alerts. |
+| **User** with **Can close alerts** permission | User permissions plus acknowledging alerts. |
 | **Admin** | Manage targets, groups, recipients, users, settings, backups and Signal. |
 
 Keep **Require Authentication** enabled so these permissions apply. See

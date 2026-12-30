@@ -172,7 +172,7 @@ def test_manual_open_alert_is_historical_after_recovery_and_restart(db_path, tmp
     assert restarted._rt[target_id].current_alert_id == active_id
 
 
-def test_manual_acknowledgement_clears_active_incident_state(db_path):
+def test_manual_acknowledgement_keeps_alert_open_and_incident_active(db_path):
     target_id = _target(db_path)
     conn = sqlite_db.connect(db_path)
     try:
@@ -246,6 +246,57 @@ def test_acknowledged_alert_survives_restart_and_preserves_ack_on_recovery(db_pa
         assert second["acknowledged_by"] is None
     finally:
         sqlite_db.close_connection(conn)
+
+
+def test_acknowledged_outage_through_scheduler_restart_recovery_and_next_outage(db_path, tmp_path):
+    tid = _target(db_path, enable_http_check=True)
+
+    def rows():
+        conn = sqlite_db.connect(db_path)
+        try:
+            query = "SELECT * FROM alerts ORDER BY started_at, id"
+            queued = conn.execute("SELECT COUNT(*) FROM notification_queue").fetchone()[0]
+            return list(conn.execute(query)), queued
+        finally:
+            sqlite_db.close_connection(conn)
+
+    first = _sched(db_path, tmp_path)
+    first._refresh_targets(utcnow())
+    first._rt[tid].down_since_by_service["http"] = utcnow() - timedelta(minutes=10)
+    asyncio.run(_alert(first, tid, TargetStatus.DOWN))
+    alert_id = first._rt[tid].current_alert_id
+    conn = sqlite_db.connect(db_path)
+    try:
+        assert sqlite_db.acknowledge_alert(conn, alert_id, "alice")
+    finally:
+        sqlite_db.close_connection(conn)
+    outbox, (_, queued) = _outbox(db_path), rows()
+
+    restarted = _sched(db_path, tmp_path)
+    restarted._refresh_targets(utcnow())
+    rt = restarted._rt[tid]
+    assert rt.current_alert_id == alert_id
+    rt.down_since_by_service["http"] = utcnow() - timedelta(minutes=10)
+    asyncio.run(_alert(restarted, tid, TargetStatus.DOWN))
+    alerts, queued_after = rows()
+    assert [(r["id"], r["status"]) for r in alerts] == [(alert_id, "open")]
+    assert (_outbox(db_path), queued_after) == (outbox, queued)
+
+    rt.down_since_by_service["http"] = None
+    asyncio.run(_alert(restarted, tid, TargetStatus.UP))
+    asyncio.run(_alert(restarted, tid, TargetStatus.UP))
+    (resolved,), _ = rows()
+    assert (resolved["status"], resolved["acknowledged_by"]) == ("resolved", "alice")
+    assert resolved["acknowledged_at"] is not None
+    assert [e for e in _outbox(db_path) if e[1] == "resolved"] == [(alert_id, "resolved", "pending")]
+
+    restarted._last_alert_at.pop(tid, None)
+    rt.down_since_by_service["http"] = utcnow() - timedelta(minutes=10)
+    asyncio.run(_alert(restarted, tid, TargetStatus.DOWN))
+    second_id = rt.current_alert_id
+    assert second_id and second_id != alert_id
+    second = next(r for r in rows()[0] if r["id"] == second_id)
+    assert (second["status"], second["is_acknowledged"], second["acknowledged_by"]) == ("open", 0, None)
 
 
 # ── A2: restore after restart only touches relevant, enabled services ────────

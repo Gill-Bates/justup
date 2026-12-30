@@ -1,8 +1,9 @@
 # Alerts
 
 Use **Notifications** to inspect monitoring alerts, open the affected target and
-close alerts you have handled. Alerts are **Open** or **Resolved**; acknowledging
-an alert records who closed it and when. Closing an alert does not repair the target.
+acknowledge the ones you are handling. Alerts are **Open** or **Resolved**.
+Acknowledging records who did it and when; it does not close the alert or repair
+the target.
 
 ## When an alert is created
 
@@ -16,8 +17,8 @@ an alert records who closed it and when. Closing an alert does not repair the ta
   failure during such a pause.
 - New DOWN notifications have a 5-minute cooldown. With automatic alert closing
   enabled, full recovery resolves the alert and queues a recovery notification
-  without that cooldown. With it disabled, close the alert manually; no automatic
-  recovery notification is sent.
+  without that cooldown. With it disabled, the alert stays open after recovery and
+  no recovery notification is sent.
 - Certificate alerts begin at 7 or fewer remaining days. They resolve when a later
   certificate check finds more than 7 days remaining.
 
@@ -31,7 +32,7 @@ delivery troubleshooting, see [Notifications](notifications.md).
 | Target | Link to the affected target |
 | Service | The failing check or port |
 | Started / Duration | When the alert began and how long it lasted; open alerts show Ongoing |
-| Closed by | The user who acknowledged the alert |
+| Acknowledged by | Who acknowledged the alert, and when |
 | Notified | Number of recipients recorded as notified |
 
 Filter the list by **Target**, **Status** or **Date range**. Filters apply when you
@@ -40,10 +41,14 @@ change them; **Reset** clears them.
 ## Acknowledging
 
 1. Find the alert and open its target if you need to investigate the failure.
-2. Choose **Acknowledge** on the alert row. An open alert becomes resolved.
-3. To close every open alert, choose **Close all Alerts** and confirm **Close all**.
+2. Choose **Acknowledge** on the alert row. An open alert stays open.
+3. To acknowledge every open alert, choose **Acknowledge all** and confirm.
    This affects all open alerts, not just the filtered rows.
 
-Only administrators and users with permission to close alerts can acknowledge
+An acknowledged alert continues through a restart of justUp!: no second alert or
+DOWN notification is created for the same outage. Recovery resolves it and keeps
+who acknowledged it and when. A later outage creates a new, unacknowledged alert.
+
+Only administrators and users with the **Can close alerts** permission can acknowledge
 them. A disabled action may mean you lack permission or the alert was already
 acknowledged. See [Users & roles](users.md).

@@ -208,20 +208,16 @@ def deactivate_alert(conn: sqlite3.Connection, alert_id: str) -> None:
         )
 
 
-def list_open_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """List all currently open alerts.
-
-    Returns:
-            List of alert rows with columns: target_id, id, started_at, failed_service
-    """
-    return conn.execute("SELECT target_id, id, started_at, failed_service FROM alerts WHERE status = 'open'").fetchall()
-
-
 def list_active_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """List open alerts that still represent an active incident."""
     return conn.execute(
         "SELECT target_id, id, started_at, failed_service FROM alerts WHERE status = 'open' AND active_incident = 1"
     ).fetchall()
+
+
+def count_unacknowledged_open_alerts(conn: sqlite3.Connection) -> int:
+    """Number of open alerts that nobody has acknowledged yet."""
+    return conn.execute("SELECT COUNT(*) FROM alerts WHERE status = 'open' AND is_acknowledged = 0").fetchone()[0]
 
 
 def acknowledge_alert(

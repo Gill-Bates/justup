@@ -55,7 +55,7 @@ from .services.notifications.signal_backend import (
     reset_signal_backend,
 )
 from .services.service_alerts import ServiceAlertSink
-from .utils import backup_restore, bootstrap, config
+from .utils import backup_restore, bootstrap, config, scheduled_backup
 from .utils.banner import print_banner
 from .utils.config import ConfigValidationError, load_config
 from .utils.crypto import MissingEncryptionKeyError, validate_encryption_key
@@ -174,6 +174,7 @@ async def _lifespan(app: FastAPI):
         # ─── BOOTSTRAP ───────────────────────────────────────────
         # Before anything opens the database: a killed restore may have left it moved away.
         await asyncio.to_thread(backup_restore.recover_interrupted_restore, cfg.data_dir)
+        await asyncio.to_thread(scheduled_backup.remove_backup_leftovers, cfg.data_dir)
         try:
             # Off the loop: the first start may download the GeoIP database (up to minutes).
             admin_created = await asyncio.to_thread(bootstrap.bootstrap, cfg.db_path, cfg.tsdb_dir, cfg.data_dir)

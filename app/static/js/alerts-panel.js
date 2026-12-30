@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //
 
-/** Alerts panel on the notifications page: filter auto-submit, acknowledge and close-all actions. */
+/** Alerts panel on the notifications page: filter auto-submit, acknowledge and acknowledge-all actions. */
 (function () {
 	'use strict';
 	function toastError(message) {
@@ -48,12 +48,12 @@
 		});
 	}
 
-	const closeAll = document.getElementById('close-all-alerts-btn');
-	if (closeAll) {
-		closeAll.addEventListener('click', async function () {
-			if (closeAll.disabled) return;
-			const ok = await window.confirmAction({ title: 'Close all alerts', message: 'All open alerts are closed.', confirmLabel: 'Close all' });
-			if (ok) post('/alerts/acknowledge-all', 'Failed to close alerts', 'Close all failed:', closeAll);
+	const ackAll = document.getElementById('close-all-alerts-btn');
+	if (ackAll) {
+		ackAll.addEventListener('click', async function () {
+			if (ackAll.disabled) return;
+			const ok = await window.confirmAction({ title: 'Acknowledge all alerts', message: 'All open alerts are acknowledged, not only the filtered ones. They stay open until they are resolved.', confirmLabel: 'Acknowledge all' });
+			if (ok) post('/alerts/acknowledge-all', 'Failed to acknowledge alerts', 'Acknowledge all failed:', ackAll);
 		});
 	}
 })();

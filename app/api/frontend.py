@@ -1188,7 +1188,7 @@ def _alerts_panel_context(
         page_size=page_size,
     )
 
-    _, open_total = sqlite_db.list_alerts(conn, status="open", page=1, page_size=1)
+    unacknowledged_count = sqlite_db.count_unacknowledged_open_alerts(conn)
 
     alerts = [row_to_alert_dict(row) for row in alerts_rows]
 
@@ -1233,7 +1233,7 @@ def _alerts_panel_context(
         "alerts": alerts,
         "targets": targets,
         "total": total,
-        "open_count": open_total,
+        "unacknowledged_count": unacknowledged_count,
         "page": page,
         "page_size": page_size,
         "total_pages": total_pages,

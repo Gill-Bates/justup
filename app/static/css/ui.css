@@ -1452,7 +1452,7 @@ textarea.smtp-editor-frame {
 
 /* ----- Alerts ----- */
 
-/* When an alert is acknowledged, render the whole row in a muted/closed state. */
+/* A resolved, acknowledged alert needs no attention; an ongoing one is never muted. */
 .alert-row-acked,
 .alert-row-acked a {
 	color: var(--bs-secondary-color) !important;
