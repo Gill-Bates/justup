@@ -10,6 +10,9 @@ import { test } from "./fixtures.mjs";
 
 test.use({ trace: "off", video: "off" });
 
+for (const viewport of [{ width: 320, height: 568 }, { width: 768, height: 600 }, { width: 1280, height: 720 }]) {
+test.describe(`${viewport.width}x${viewport.height}`, () => {
+test.use({ viewport });
 test("backup password form encrypts a download and preserves a failed restore @backup-encryption", async ({ page, app, adminState }) => {
     await page.context().addCookies(adminState.cookies);
     const errors = [];
@@ -23,6 +26,8 @@ test("backup password form encrypts a download and preserves a failed restore @b
     await page.goto(`${app.base}/ui/settings`);
     await page.getByRole("tab", { name: "Backup", exact: true }).click();
     await expect(page.getByRole("button", { name: "Download Backup" })).toBeEnabled();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
     const labels = await page.locator("#backup-create-form label").allTextContents();
     expect(labels.map((label) => label.trim())).toEqual(["Backup content", "Backup password", "Confirm backup password"]);
     const form = page.locator("#backup-create-form");
@@ -67,3 +72,5 @@ test("backup password form encrypts a download and preserves a failed restore @b
     await expect(page.getByRole("button", { name: "Restore Backup" })).toBeFocused();
     expect(errors).toEqual([]);
 });
+});
+}
