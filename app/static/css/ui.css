@@ -2550,12 +2550,19 @@ textarea.smtp-editor-frame {
 }
 
 /* Persistent action bar at every width (DC-SHELL-4): sticks to the bottom edge of <main>, directly above the footer.
- * Below 400px of viewport height (200% zoom of a 720px window and beyond) the page header and the tabs leave the form no room above the bar,
- * so it could not stick and would cover most of the scroll area; there it stays at the end of the content. */
-@media (height >=400px) {
-	.sticky-actions--always {
-		--ui-action-bar-h: 4.5rem;
+ * When <main> is shorter than 17rem (landscape phones, enlarged text) the page header and the tabs leave the form no room above the bar,
+ * so it could not stick and would cover most of the scroll area; there it stays at the end of the content.
+ * The rem threshold follows the text size, which a viewport media query cannot. */
+.ju-content>main:has(.sticky-actions--always) {
+	--ui-action-bar-h: 4.5rem;
+	container: action-main / size;
 
+	/* Focus targets and scroll-into-view stop above the bar, not under it. */
+	scroll-padding-bottom: calc(var(--ui-action-bar-h) + 0.5rem);
+}
+
+@container action-main (height >=17rem) {
+	.sticky-actions--always {
 		position: sticky;
 		bottom: 0;
 		z-index: 10;
@@ -2575,22 +2582,15 @@ textarea.smtp-editor-frame {
 	.sticky-actions--always .btn-primary {
 		padding-inline: 1.5rem;
 	}
-
-	/* Focus targets and scroll-into-view stop above the bar, not under it. */
-	.ju-content>main:has(.sticky-actions--always) {
-		--ui-action-bar-h: 4.5rem;
-
-		scroll-padding-bottom: calc(var(--ui-action-bar-h) + 0.5rem);
-	}
 }
 
-@media (height >=400px) and (width <=400px) {
+@container action-main (height >=17rem) and (width <=400px) {
 	.sticky-actions--always .btn-primary {
 		padding-inline: 1rem;
 	}
 }
 
-@media (height <400px) {
+@container action-main (height <17rem) {
 	.sticky-actions--always {
 		position: static;
 	}

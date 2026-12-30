@@ -2,7 +2,8 @@
 .ju-content>main:has(.target-wizard-page) {
 	display: flex;
 	flex-direction: column;
-	overflow: hidden;
+	overflow: hidden auto;
+	container: wizard-main / size;
 }
 
 .target-wizard-page {
@@ -317,12 +318,9 @@
 	}
 }
 
-/* Landscape phones: the card cannot hold header, step and buttons, so the page scrolls in <main>. */
-@media (height <=520px) {
-	.ju-content>main:has(.target-wizard-page) {
-		overflow-y: auto;
-	}
-
+/* Landscape phones and enlarged text: the card cannot hold header, step and buttons, so the page scrolls in <main>.
+   The threshold is in rem so that it follows the text size. */
+@container wizard-main (height < 19rem) {
 	.target-wizard-page {
 		flex: 0 0 auto;
 		overflow: visible;
@@ -342,6 +340,28 @@
 
 	.target-type-card--custom {
 		grid-column: auto;
+	}
+	/* Enlarged text makes the 40rem threshold wider than the card: stack labels and actions as on phones. */
+	.wizard-step-marker {
+		flex-direction: column;
+		gap: 0.35rem;
+		text-align: center;
+	}
+	.wizard-progress-label {
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+	.wizard-actions {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.wizard-actions .btn {
+		width: 100%;
+	}
+	#wizard-next,
+	#wizard-save {
+		min-width: 0;
+		margin-left: 0;
 	}
 }
 

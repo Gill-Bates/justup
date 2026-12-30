@@ -49,11 +49,6 @@ SHA256SUMS
 /trivy-*.json
 /trivy-*.status
 /trivy-*.log
-# ─── Vendored wheels: only the hash-pinned SSLyze wheel is committed ───
-# Rebuild instructions: docker/vendor/sslyze/build-wheel.sh. Use dir/* (not dir/) so the re-include works.
-docker/vendor/wheels/*
-!docker/vendor/wheels/sslyze-6.3.1+justup.1-py3-none-any.whl
-
 # ─── Archives & dumps ───
 *.zip
 *.tar

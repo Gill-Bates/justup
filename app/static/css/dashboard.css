@@ -37,6 +37,11 @@
 	min-height: 0;
 	overflow: auto;
 	overscroll-behavior: contain;
+	container-type: inline-size;
+}
+/* Enlarged text must not push the score past the card: the size follows the card width. */
+.dashboard-grid [data-widget-id="quality"] .dashboard-widget-value {
+	font-size: min(var(--ju-dashboard-value-size), 40cqi) !important;
 }
 
 .dashboard-grid .dashboard-hero-body {
@@ -157,7 +162,7 @@
 	flex: 0 0 auto;
 	z-index: 2;
 	display: flex;
-	flex-wrap: nowrap;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--ui-stat-gap);
 	min-height: 3rem;
@@ -168,7 +173,8 @@
 }
 
 .dashboard-widget-header > :first-child {
-	flex: 0 0 auto;
+	flex: 0 1 auto;
+	min-width: 0;
 }
 
 .dashboard-widget-body {
@@ -426,6 +432,10 @@
 .dashboard-monitor-title {
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+.dashboard-monitor-status {
+	max-width: 100%;
+	white-space: normal;
 }
 
 .dashboard-monitor-body {
