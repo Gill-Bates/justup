@@ -11,8 +11,6 @@ license = "MPL-2.0"
 license-files = ["LICENSE"]
 # Private packages ship as compiled wheels; uv.lock records the source commits behind their release tags.
 dependencies = [
-    # Required by gillbates-geoip; the gillbates wheels are installed with --no-deps.
-    "geoip2==5.4.0",
     "gillbates-auth-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-auth-toolkit-v0.3.6#subdirectory=packages/auth-toolkit",
     "gillbates-country-flags @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-country-flags-v0.6.3#subdirectory=packages/country-flags",
     "gillbates-github-release-checker @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-github-release-checker-v0.3.5#subdirectory=packages/github-release-checker",
@@ -27,7 +25,9 @@ dependencies = [
     "defusedxml==0.7.1",
     "dnspython==2.9.2",
     "email-validator==2.4.0",
-    "fastapi==0.170.6",
+    "fastapi==0.170.7",
+    # Required by gillbates-geoip; the gillbates wheels are installed with --no-deps.
+    "geoip2==5.4.0",
     "httpx==0.29.0",
     "jinja2==3.1.6",
     "markdown==3.11.5",

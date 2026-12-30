@@ -60,14 +60,17 @@ import asyncio, json, os, sys
 
 async def probe():
     reader, writer = await asyncio.open_unix_connection(os.environ["JUSTUP_NMAP_SOCKET"])
-    writer.write(b"{\"host\":\"probe\",\"protocols\":[]}\n")
-    await writer.drain()
-    response = json.loads(await reader.readline())
-    writer.close()
-    return isinstance(response.get("error"), dict)
+    try:
+        writer.write(b"{\"host\":\"probe\",\"protocols\":[]}\n")
+        await writer.drain()
+        response = json.loads(await reader.readline())
+        return isinstance(response, dict) and isinstance(response.get("error"), dict)
+    finally:
+        writer.close()
+        await writer.wait_closed()
 
-sys.exit(0 if asyncio.run(asyncio.wait_for(probe(), 5)) else 1)
-' 2> /dev/null
+sys.exit(0 if asyncio.run(asyncio.wait_for(probe(), min(5, float(sys.argv[1])))) else 1)
+' "$1" 2> /dev/null
 }
 
 # kill -0 cannot be used: with cap_drop ALL the root supervisor lacks CAP_KILL and gets EPERM for
@@ -93,7 +96,7 @@ wait_ready() {
         worker_alive "$worker_pid" || return 2
         # No -S test: root lacks DAC_OVERRIDE and cannot even stat inside the worker's 0750 directory,
         # so readiness is decided by the connection of the web user alone.
-        if handshake; then
+        if handshake "$((deadline - SECONDS))"; then
             return 0
         fi
         sleep 0.5

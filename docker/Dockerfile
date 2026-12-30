@@ -51,7 +51,7 @@ import hashlib, pathlib, tomllib, zipfile
 from email.parser import BytesParser
 
 wheel = pathlib.Path('/tmp/libs-wheels/sslyze-7.1.0-py3-none-any.whl')
-dependencies = tomllib.loads(pathlib.Path('/build/pyproject.toml').read_text())['project']['dependencies']
+dependencies = tomllib.loads(pathlib.Path('/build/pyproject.toml').read_text(encoding='utf-8'))['project']['dependencies']
 if [dep for dep in dependencies if dep.lower().startswith('sslyze')] != ['sslyze==7.1.0']:
     raise SystemExit('SSLyze manifest pin must be sslyze==7.1.0')
 if wheel.is_symlink() or not wheel.is_file():
@@ -78,8 +78,7 @@ RUN rm -rf /usr/local/lib/python3.14/site-packages/pip* \
            /usr/local/lib/python3.14/site-packages/wheel* \
            /usr/local/lib/python3.14/site-packages/_distutils_hack* \
            /usr/local/lib/python3.14/site-packages/pkg_resources* \
-           /usr/local/lib/python3.14/site-packages/distutils-precedence.pth \
- && find /usr/local/lib/python3.14/site-packages -type d -name "tests" -prune -exec rm -rf {} +
+           /usr/local/lib/python3.14/site-packages/distutils-precedence.pth
 
 
 # ──────────────────────────────────────────────────────────────
@@ -230,7 +229,7 @@ ARG SIGNAL_CLI_SHA256=""
 RUN <<'EOF'
 set -eu
 python3 - <<'PY'
-import hashlib, json, os, shutil, tarfile, urllib.request
+import hashlib, json, os, re, shutil, tarfile, urllib.request
 
 version = os.environ.get("SIGNAL_CLI_VERSION", "").strip().removeprefix("v")
 pinned_sha256 = os.environ.get("SIGNAL_CLI_SHA256", "").strip().lower()
@@ -238,13 +237,18 @@ api = "https://api.github.com/repos/AsamK/signal-cli/releases/"
 with urllib.request.urlopen(api + (f"tags/v{version}" if version else "latest"), timeout=60) as resp:
     release = json.load(resp)
 version = release["tag_name"].removeprefix("v")
+if not re.fullmatch(r"[0-9][0-9A-Za-z._-]*", version):
+    raise SystemExit("Invalid signal-cli release tag")
 name = f"signal-cli-{version}.tar.gz"
-asset = next(a for a in release["assets"] if a["name"] == name)
+asset = next((a for a in release["assets"] if a["name"] == name), None)
+if asset is None:
+    raise SystemExit(f"Missing release asset {name}")
 # Integrity check against the SHA-256 digest GitHub publishes for the asset (and optional pinned ARG)
 algo, _, expected = (asset.get("digest") or "").partition(":")
+algo, expected = algo.strip().lower(), expected.strip().lower()
 if algo != "sha256" or not expected:
     raise SystemExit(f"No sha256 digest published for {name}")
-if pinned_sha256 and pinned_sha256 != expected.lower():
+if pinned_sha256 and pinned_sha256 != expected:
     raise SystemExit(f"SIGNAL_CLI_SHA256 mismatch for {name}: pinned {pinned_sha256}, upstream {expected}")
 archive = "/tmp/signal-cli.tar.gz"
 with urllib.request.urlopen(asset["browser_download_url"], timeout=300) as resp, open(archive, "wb") as fh:
@@ -299,7 +303,7 @@ host="$(rustc -vV | sed -n 's|host: ||p')"
 # The cross toolchain is only needed when the build host is not the target architecture.
 if [ "$host" = "$target" ]; then cross_pkgs=""; fi
 
-apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y # Keep this! This is wanted!
+apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
 # shellcheck disable=SC2086  # cross_pkgs is a deliberate word list
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates git clang libclang-dev cmake make protobuf-compiler libprotobuf-dev python3 file \
@@ -359,7 +363,7 @@ COPY --from=libsignal-native / /libsignal-native/
 RUN <<'EOF'
 set -eu
 python3 - <<'PY'
-import os, platform, subprocess, zipfile
+import os, platform, subprocess, tempfile, zipfile
 
 # --- trim native libraries to the target architecture (after verification) ---
 arch = os.environ.get("TARGETARCH") or {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
@@ -370,20 +374,21 @@ NATIVE_SUFFIXES = (".so", ".dylib", ".dll", ".jnilib")
 
 
 def strip_debug(data):
-    lib = "/tmp/native.so"
-    with open(lib, "wb") as fh:
-        fh.write(data)
-    subprocess.run(["strip", "--strip-debug", lib], check=True)
-    with open(lib, "rb") as fh:
-        data = fh.read()
-    os.remove(lib)
-    return data
+    with tempfile.TemporaryDirectory() as directory:
+        lib = os.path.join(directory, "native.so")
+        with open(lib, "wb") as fh:
+            fh.write(data)
+        subprocess.run(["strip", "--strip-debug", lib], check=True)
+        with open(lib, "rb") as fh:
+            return fh.read()
 
 
 def rewrite(jar, keep, add=()):
     tmp = jar + ".tmp"
     kept = []
     with zipfile.ZipFile(jar) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as dst:
+        if any(n.upper().startswith("META-INF/") and n.upper().endswith((".SF", ".RSA", ".DSA", ".EC")) for n in src.namelist()):
+            raise SystemExit(f"Cannot rewrite signed jar: {jar}")
         for info in src.infolist():
             if not keep(info.filename):
                 continue
@@ -391,7 +396,10 @@ def rewrite(jar, keep, add=()):
             kept.append(info.filename)
         for name, path in add:
             with open(path, "rb") as fh:
-                dst.writestr(name, strip_debug(fh.read()))
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                dst.writestr(info, strip_debug(fh.read()))
             kept.append(name)
     with zipfile.ZipFile(tmp) as check:
         if check.testzip() is not None:
@@ -552,7 +560,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIA
  && printf '#!/bin/sh\nexec /usr/local/bin/signal-cli --config "${SIGNAL_DATA_DIR:-/app/data/signal}" "$@"\n' \
      > /usr/local/bin/signal \
  && chmod +x /usr/local/bin/signal \
- # Security: Grant raw socket capability for ping (required as non-root)
+ # File capability works when privilege escalation is allowed; Compose uses ping sockets instead.
  && setcap cap_net_raw+ep /bin/ping \
  && chmod u-s /bin/ping \
  && apt-get autoremove -y \
@@ -688,9 +696,8 @@ EXPOSE 8000
 
 # Health-Check using Python (curl removed from runtime for security)
 # NOTE: Spawns Python interpreter (~30 MB RSS) per check. Acceptable at 30s intervals.
-# For lower overhead, use: CMD ["/src/app/justup-cli", "healthcheck"] if implemented.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import os,sys,urllib.request; r=urllib.request.urlopen(f'http://localhost:{os.environ.get(\"JUSTUP_PORT\",8000)}/healthz',timeout=3); sys.exit(0 if r.status==200 else 1)"
+    CMD python -c "import sys,urllib.request; from app.utils.config import load_config; p=load_config(create_directories=False).port; r=urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f'http://localhost:{p}/healthz',timeout=3); sys.exit(0 if r.status==200 else 1)"
 
 # Environment variables
 # Security: Use dedicated home directory instead of /tmp

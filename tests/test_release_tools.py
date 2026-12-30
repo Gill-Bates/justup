@@ -15,10 +15,27 @@ import json
 import re
 import subprocess
 import sys
+import types
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+
+if importlib.util.find_spec("gillbates_ci_toolkit") is None:
+    _stub = types.ModuleType("gillbates_ci_toolkit")
+
+    class _GateError(Exception):
+        pass
+
+    def _compare_toolchains(observations, *, architectures, fields):
+        for field in fields:
+            values = {observations[arch][field] for arch in architectures}
+            if len(values) > 1:
+                raise _GateError(f"mismatch on {field}")
+
+    _stub.GateError = _GateError
+    _stub.compare_toolchains = _compare_toolchains
+    sys.modules["gillbates_ci_toolkit"] = _stub
 
 ROOT = Path(__file__).resolve().parent.parent
 

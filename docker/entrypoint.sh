@@ -23,15 +23,6 @@ export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
 # Build JAVA_TOOL_OPTIONS from customizable env vars (signal-cli memory tuning)
 export JAVA_TOOL_OPTIONS="-Dsignal-cli.home=${SIGNAL_DATA_DIR:-/app/data/signal} -Xms${JAVA_XMS:-64m} -Xmx${JAVA_XMX:-256m}"
 
-# Read version from single source of truth (pyproject.toml)
-VERSION=$(python -c "from app.utils.version import get_version; print(get_version())" 2>/dev/null || echo "dev")
-
-echo "=============================================================="
-echo "  justUp! v${VERSION}"
-echo "  Lightweight Uptime Monitor — done right."
-echo "=============================================================="
-echo ""
-
 # ------------------------------------------------------------------
 # PUID/PGID Support (LinuxServer.io pattern)
 # ------------------------------------------------------------------
@@ -71,6 +62,13 @@ fi
 if [ "$(id -u justup)" != "$PUID" ]; then
     usermod -o -u "$PUID" justup
 fi
+
+VERSION=$(gosu justup python -c "from app.utils.version import get_version; print(get_version())" 2>/dev/null || echo "dev")
+echo "=============================================================="
+echo "  justUp! v${VERSION}"
+echo "  Lightweight Uptime Monitor — done right."
+echo "=============================================================="
+echo ""
 
 # ------------------------------------------------------------------
 # Ensure data directories exist and have correct ownership
