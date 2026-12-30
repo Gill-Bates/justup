@@ -30,6 +30,10 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 768, height: 600 }
             expect(overflow).toBeLessThanOrEqual(1);
             const labels = await page.locator("#backup-create-form label").allTextContents();
             expect(labels.map((label) => label.trim())).toEqual(["Backup content", "Backup password", "Confirm backup password"]);
+            const content = page.getByLabel("Backup content", { exact: true });
+            await expect(content).toHaveValue("settings");
+            expect(await content.locator("option").evaluateAll((options) => options.map((option) => option.value)))
+                .toEqual(["settings", "settings_metrics_7d"]);
             const form = page.locator("#backup-create-form");
             const password = form.getByLabel("Backup password", { exact: true });
             const confirmation = form.getByLabel("Confirm backup password", { exact: true });

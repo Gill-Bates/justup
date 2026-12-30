@@ -125,9 +125,16 @@ and storage problems need an instance administrator with access to the container
 ## Backup cannot be restored
 
 Check the backup password and that you are restoring to the same application version.
-Use an encrypted `.jupbackup` file and keep the original installation key. A validation failure does not replace live data; the error
-message identifies the problem. If recovery after replacement also failed, stop retrying and ask
-the instance administrator to recover the retained data. See [Backup & restore](features/backup.md).
+Use an encrypted `.jupbackup` file and keep the original installation key. A validation failure does
+not replace live data; the error message identifies the problem. If recovery after replacement also
+failed, restart the application to retry it, and keep the reported directory. See
+[Backup & restore](features/backup.md).
+
+## Backup cannot be created
+
+A failed check means that a database is damaged, and no file is produced. If the message names a
+target's metrics, use **Backup Settings only** until they are repaired or
+[reset](configuration/storage.md#freeing-storage).
 
 ## Gathering logs
 

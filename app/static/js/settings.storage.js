@@ -305,7 +305,7 @@ export async function createBackup() {
     try {
         await withSpinner(btn, async () => {
             try {
-                const scope = DOM.backupScope()?.value || 'all';
+                const scope = DOM.backupScope()?.value || 'settings';
                 const body = new FormData();
                 body.append('backup_password', password);
                 const resp = await apiFetch(`${SETTINGS_API.backup}?scope=${encodeURIComponent(scope)}`, { method: 'POST', body });

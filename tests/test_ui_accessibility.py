@@ -876,3 +876,14 @@ def test_elevation_has_three_levels_and_no_literal_blur_shadow() -> None:
                     continue
                 offenders.append(f"{name}: {layer}")
     assert not offenders, f"an elevation shadow that does not read an elevation token (DC-TOK-2, DC-TOK-5): {offenders}"
+
+
+def test_secret_carrying_forms_never_submit_natively_as_get() -> None:
+    """A submit before or without the page script must not put a password or key into the URL."""
+    offenders = []
+    for path in TEMPLATES.rglob("*.html"):
+        text = path.read_text(encoding="utf-8")
+        for tag, body in re.findall(r"(<form\b[^>]*>)(.*?)</form>", text, flags=re.DOTALL):
+            if re.search(r'type="password"|secret_field\(', body) and 'method="post"' not in tag:
+                offenders.append(f"{path.name}: {tag}")
+    assert not offenders, offenders

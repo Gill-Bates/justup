@@ -473,6 +473,8 @@ function initUsersHandlers() {
 			e.preventDefault();
 			saveEditedUser();
 		});
+		const editSubmit = document.getElementById('edit-user-btn');
+		if (editSubmit) editSubmit.disabled = false;
 	}
 }
 
@@ -738,6 +740,8 @@ document.addEventListener('DOMContentLoaded', () => {
 			e.preventDefault();
 			createUser();
 		});
+		const createSubmit = document.getElementById('create-user-btn');
+		if (createSubmit) createSubmit.disabled = false;
 	}
 
 	// Toggle can_close_alerts visibility based on admin checkbox (Create Modal)

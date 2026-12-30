@@ -7,9 +7,10 @@ administrator account and, for a restore, your administrator password.
 
 1. Open **Settings > Backup**.
 2. Choose **Backup content**:
-   - **Backup Settings only**: configuration, users, targets, alerts and notifications (no metrics or PDF reports).
-   - **Backup Settings + Metrics last 7 Days**: configuration plus measurement history from the last 7 days (no PDF reports).
-   - **Backup Everything** (default): configuration, complete measurement history and generated PDF reports.
+   - **Backup Settings only** (default): configuration, users, targets, alerts and notifications.
+   - **Backup Settings + Metrics last 7 Days**: the same plus measurement history from the last 7 days.
+
+   A backup never contains older history or PDF reports.
 3. Enter a **Backup password** of at least 12 characters and confirm it.
 4. Select **Download Backup** and wait for the download to finish.
 5. Store the encrypted `.jupbackup` file in an access-protected location and save its password separately.
@@ -17,33 +18,40 @@ administrator account and, for a restore, your administrator password.
 Monitoring continues while the backup is created. Each included database is copied consistently,
 but the databases are not all captured at exactly the same instant.
 
+The copy is checked, cleaned up, compressed, signed and encrypted. Your running installation is not
+changed. The copy omits what must not return with a restore: login sessions and login lockouts,
+scheduler locks, notifications that are not yet delivered, and unfinished PDF report jobs.
+
+A damaged database produces no backup. If a target's metrics are damaged, the message names the
+target; **Backup Settings only** still works.
+
 !!! warning "Keep your backup password safe"
     The password is not stored and cannot be recovered. Changing or resetting your administrator
     password does not change the password needed for an existing backup.
 
 ### Confidentiality
 
-Backups use password-based authenticated encryption. It protects their contents and detects
-modification. A separate signing secret is not needed, and the filename does not carry a signature.
-Keep the file and password protected; anyone with both can read the backup.
+Backups use password-based authenticated encryption and are signed with a key derived from the
+installation key. You can rename the file. Keep the file and password protected; anyone with both
+can read the backup.
 
 !!! warning "Keep the installation key separately"
     The backup does not contain the installation's `crypto/` directory, Signal account state or
     GeoLite2 databases. Preserve the original [installation key](../configuration/environment.md#encryption-key)
-    separately. It is needed to decrypt the credentials already stored inside the backup.
-    The backup password protects the archive, not the installation's stored-secret key.
+    separately. A restore needs it to verify the signature and to decrypt the credentials stored inside
+    the backup.
 
 ### Format and validation
 
-Use the downloaded archive unchanged. justUp! checks its encryption, contents, application version
-and database compatibility before replacing live data. An archive that fails these checks is rejected.
+Use the downloaded archive unchanged. justUp! checks its encryption, signature, contents, application
+version and database compatibility before replacing live data. An archive that fails is rejected.
 See [Compatibility](#compatibility) before choosing a backup to restore.
 
 ## Restore
 
 !!! danger "Restoring replaces current data"
-    Save a fresh backup first. The selected archive replaces its corresponding settings,
-    measurement history and reports. Choose a maintenance window and keep the installation key safe.
+    Save a fresh backup first. The restore replaces settings, users, targets and alerts, and in some
+    cases measurement history. Choose a maintenance window and keep the installation key safe.
 
 1. Check that the installed version matches the backup's version.
 2. Open **Settings > Backup** and select **Restore Backup**.
@@ -52,8 +60,23 @@ See [Compatibility](#compatibility) before choosing a backup to restore.
 5. Wait for validation and restoration. The application pauses background work while replacing data.
 6. After the application restarts, reopen it, sign in and check your targets and history.
 
-Only data contained in the archive is replaced: restoring a **Backup Settings only** file keeps the
-metrics and PDF report files already on the server.
+### Metrics
+
+Existing metrics win. For each target in the backup:
+
+| Metrics on the server | Result |
+| --- | --- |
+| Belong to this target and contain data from the 7 days before the backup was created | Kept unchanged, including older history. |
+| Missing, unreadable, or without data in those 7 days | Replaced with the backup's metrics. Samples newer than the backup are lost. Without backup metrics, the file stays. |
+| Belong to a different target with the same number | Moved to `data/tsdb-retired/`, then replaced with the backup's metrics if it has any. |
+
+Measurements are never merged. A **Backup Settings only** file replaces no metrics. If the current
+database cannot be read, ownership cannot be established and existing metrics files are moved to
+`data/tsdb-retired/`. PDF report files stay on the server. The result message states how many targets
+kept their metrics and how many were filled from the backup.
+
+If the application stops during a restore, the next start puts the previous data back. Run the
+restore again.
 
 The supplied container configuration restarts the application after a successful restore.
 For an installation without automatic restart, ask the instance administrator to start it again.
@@ -66,6 +89,7 @@ If an upload times out, check the [reverse proxy](../configuration/reverse-proxy
 | Same application version and current supported database structure | Can be restored after validation. |
 | Different application version or unsupported database structure | Rejected without replacing live data. |
 | Wrong backup password, modified or damaged encrypted file | Rejected before live data is changed. |
+| Different installation key or invalid signature | Rejected before live data is changed. |
 | Unencrypted `.tar.bz2` file | Rejected before live data is changed. |
 
 A development-build backup also needs a matching, verifiable build identity. Restore does not
@@ -78,8 +102,8 @@ the restore is rejected before replacement.
 
 If another restore is running, wait and try again. A validation failure leaves live data unchanged.
 If replacement fails, justUp! attempts to restore the original data. When that recovery also fails,
-the instance stays in maintenance mode and reports the retained recovery directory. Stop retrying
-and ask the instance administrator to recover it from the saved data.
+the instance stays in maintenance mode and reports the retained recovery directory. Restart the
+application to retry the recovery. It does not start while the recovery fails; keep that directory.
 
 ## Storage and purge
 

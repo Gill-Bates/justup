@@ -114,8 +114,11 @@
 				<p class="ju-modal-lead">Are you sure you want to restore from this backup?</p>
 				<p>File: <code id="restore-filename"></code></p>
 				<p class="ju-modal-consequence" id="restoreModalDesc"><span class="material-icons ju-icon-inline"
-						aria-hidden="true">warning</span><span>This will replace all current data. The application will
-						restart automatically.</span></p>
+						aria-hidden="true">warning</span><span>This replaces the settings, targets, users and alerts with the
+						backup. The application will restart automatically.</span></p>
+				<p class="ju-modal-note">A target keeps its metrics on this server if they include data from the 7 days
+					before the backup was created. Otherwise the backup's metrics replace them, including newer
+					samples. A backup with settings only replaces no metrics.</p>
 				<p class="ju-modal-note">The application version and database schema must match. The original
 					installation key is required for encrypted settings. Unencrypted backups are not supported.</p>
 				<form id="restore-form" class="ju-modal-form" method="post" action="/settings/restore" enctype="multipart/form-data">
@@ -464,7 +467,7 @@
 				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 			</div>
 			<div class="modal-body">
-				<form id="create-user-form" class="ju-modal-form">
+				<form id="create-user-form" class="ju-modal-form" method="post">
 					<p class="ju-modal-note">Fields marked * are required.</p>
 					<div class="ju-field">
 						<label for="new-user-username" class="form-label">Username <span class="ju-required"
@@ -546,7 +549,7 @@
 			</div>
 			<div class="modal-footer">
 				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-				<button type="submit" form="create-user-form" class="btn btn-primary" id="create-user-btn">
+				<button type="submit" form="create-user-form" class="btn btn-primary" id="create-user-btn" disabled>
 					<span class="material-icons" aria-hidden="true">check</span>Create User
 				</button>
 			</div>
@@ -565,7 +568,7 @@
 				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 			</div>
 			<div class="modal-body">
-				<form id="edit-user-form" class="ju-modal-form" autocomplete="off">
+				<form id="edit-user-form" class="ju-modal-form" method="post" autocomplete="off">
 					<input type="hidden" id="edit-user-id">
 					<p class="ju-modal-note">Fields marked * are required.</p>
 					<div class="ju-field">
@@ -660,7 +663,7 @@
 			</div>
 			<div class="modal-footer">
 				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-				<button type="submit" form="edit-user-form" class="btn btn-primary" id="edit-user-btn">
+				<button type="submit" form="edit-user-form" class="btn btn-primary" id="edit-user-btn" disabled>
 					<span class="material-icons" aria-hidden="true">check</span>Save Changes
 				</button>
 			</div>

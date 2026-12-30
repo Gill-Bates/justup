@@ -122,7 +122,7 @@ test("backup posts the password in a body, guards duplicate submission and retai
   release(respond(false, { detail: "Backup failed" })());
   await first;
   assert.equal(requests.length, 1);
-  assert.equal(requests[0][0], "/settings/backup?scope=all");
+  assert.equal(requests[0][0], "/settings/backup?scope=settings");
   assert.equal(requests[0][1].backup_password, "backup passphrase");
   assert.equal(nodes["backup-password"].value, "backup passphrase");
   assert.equal(nodes["backup-create-error"].textContent, "Backup failed");
