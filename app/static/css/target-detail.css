@@ -311,7 +311,7 @@
 }
 
 .target-kpi-pair .target-kpi-label {
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
 
 .target-kpi-pair>div+div {
@@ -324,11 +324,8 @@
 }
 
 .target-kpi-badges .ju-status-item {
-	max-width: 100%;
 	font-size: 0.8125rem;
 	font-weight: 600;
-	overflow-wrap: anywhere;
-	white-space: normal;
 }
 
 /* ---- 3. Control toolbar ---- */
@@ -1130,7 +1127,7 @@
 	}
 
 	.target-toolbar-field {
-		flex: 1 1 0;
+		flex: 1 1 6rem;
 		min-width: 0;
 		gap: 0.375rem;
 	}

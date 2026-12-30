@@ -1493,6 +1493,7 @@ textarea.smtp-editor-frame {
 .ui-page .accordion-button {
 	padding-left: var(--page-gutter);
 	padding-right: var(--page-gutter);
+	overflow-wrap: anywhere;
 }
 
 .ui-page .accordion-button>i {
@@ -1878,7 +1879,8 @@ textarea.smtp-editor-frame {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--ui-control-gap, 0.5rem);
-	white-space: nowrap;
+	max-width: 100%;
+	overflow-wrap: anywhere;
 }
 
 .ju-status-dot {
@@ -2591,6 +2593,19 @@ textarea.smtp-editor-frame {
 @container action-main (height >=17rem) and (width <=400px) {
 	.sticky-actions--always .btn-primary {
 		padding-inline: 1rem;
+	}
+}
+
+/* Text enlarged on a phone: two buttons no longer fit side by side, so they wrap and the bar stays at the end of the content. */
+@container action-main (width <16rem) {
+	.sticky-actions--always {
+		position: static;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+
+	.sticky-actions--always .btn {
+		flex: 1 1 100%;
 	}
 }
 

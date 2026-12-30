@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from gillbates_country_flags import bundled_flags_dir
+from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api import alerts as alerts_api
@@ -521,6 +522,15 @@ class BootstrapGateMiddleware:
         await response(scope, receive, send)
 
 
+class _RevalidatedStaticFiles(StaticFiles):
+    # Settings fragments are served no-store while ES module imports carry no version, so a heuristically
+    # cached script can run against newer markup (disabled backup form never enabled). Revalidate via ETag.
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
     print_banner()
@@ -566,7 +576,7 @@ def create_app() -> FastAPI:
         return maintenance_unavailable_response()
 
     static_dir = Path(__file__).parent / "static"
-    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+    app.mount("/static", _RevalidatedStaticFiles(directory=str(static_dir)), name="static")
     app.mount("/flags", StaticFiles(directory=str(bundled_flags_dir())), name="country-flags")
 
     @app.get("/robots.txt", response_class=PlainTextResponse)

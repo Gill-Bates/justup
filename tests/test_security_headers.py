@@ -306,3 +306,12 @@ def test_report_sink_stops_reading_an_oversized_chunked_body_early(app):
     asyncio.run(app(scope, receive, send))
     assert next(m["status"] for m in responses if m["type"] == "http.response.start") == 413
     assert chunks_read <= csp_report.MAX_REPORT_BYTES // 1024 + 2  # never drains the endless stream
+
+
+def test_static_assets_are_revalidated_so_scripts_cannot_outlive_their_markup(app):
+    client = TestClient(app)
+    first = client.get("/static/js/settings.storage.js")
+    assert first.status_code == 200
+    assert first.headers["Cache-Control"] == "no-cache"
+    again = client.get("/static/js/settings.storage.js", headers={"If-None-Match": first.headers["ETag"]})
+    assert again.status_code == 304
