@@ -466,7 +466,11 @@
 }
 
 .target-panel-title {
+	margin: 0;
 	color: var(--ju-title);
+	font-size: inherit;
+	font-weight: inherit;
+	line-height: inherit;
 }
 
 .target-availability-plot {

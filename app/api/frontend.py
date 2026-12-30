@@ -1399,6 +1399,12 @@ def fragment_targets_table(
         else:
             # No cache = show defaults (scheduler hasn't run yet)
             t.update(get_status_defaults())
+        t["overall_status"] = (
+            "disabled"
+            if not bool(r["is_enabled"])
+            else ((cached["overall_status"] or "unknown") if cached else "unknown")
+        )
+        t["has_availability_metrics"] = bool(enabled_availability_metrics(r))
 
         t["endpoints"] = build_endpoint_views(t, stored_ports.get(target_id, []))
         targets.append(t)

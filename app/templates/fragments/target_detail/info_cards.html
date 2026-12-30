@@ -33,7 +33,8 @@
 					{% for endpoint in target.endpoints|default([]) if endpoint.kind == 'port' %}
 					{{ state_dot(endpoint.protocol|upper ~ ':' ~ endpoint.port, endpoint.status, endpoint.state_note or endpoint.name) }}
 					{% endfor %}
-					{% if not (target.enable_http_check or target.enable_ping or target.enable_cert_expiration or target.enable_tcp_connect or target.enable_udp_scan) %}
+					{% set has_port_endpoints = (target.endpoints|default([])|selectattr('kind', 'equalto', 'port')|list|length) > 0 %}
+					{% if not (target.enable_http_check or target.enable_ping or target.enable_cert_expiration or has_port_endpoints) %}
 					<span class="target-kpi-hint">No checks enabled</span>
 					{% endif %}
 				</div>
@@ -46,8 +47,9 @@
 			<div class="card-body">
 				<p class="target-kpi-label">Cert expiry</p>
 				{% set cl = cert_level(target.cert_status)|trim %}
-				<p id="cert-days-value" class="target-kpi-value text-{{ 'body-secondary' if cl == 'neutral' else cl ~ '-emphasis' }}">--</p>
-				<p id="cert-days-hint" class="target-kpi-hint">No certificate data yet</p>
+				{% set has_cert_days = target.cert_days_left is defined and target.cert_days_left is not none %}
+				<p id="cert-days-value" class="target-kpi-value text-{{ 'body-secondary' if cl == 'neutral' else cl ~ '-emphasis' }}">{{ target.cert_days_left ~ ' days' if has_cert_days else '--' }}</p>
+				<p id="cert-days-hint" class="target-kpi-hint"{% if has_cert_days %} hidden{% endif %}>No certificate data yet</p>
 			</div>
 		</div>
 		{% endif %}

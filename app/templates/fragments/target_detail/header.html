@@ -10,7 +10,7 @@
 </nav>
 <nav class="target-detail-back" aria-label="Back navigation">
 	<a href="/ui/targets" class="target-detail-back-link" aria-label="Back to Targets">
-		<i class="material-icons" aria-hidden="true">arrow_back</i><span>Targets</span>
+		<span class="material-icons" aria-hidden="true">arrow_back</span><span>Targets</span>
 	</a>
 	{% if target.group %}<span class="target-detail-back-group text-break">{{ target.group }}</span>{% endif %}
 </nav>
@@ -22,7 +22,7 @@
 				<div class="target-detail-title-row">
 					<h1 class="target-detail-title text-break">{{ target.name }}</h1>
 					<span id="target-status" class="target-detail-status"
-						hx-get="/ui/fragments/target-status/{{ target.id }}?labelled=1" hx-trigger="load, justup-target-{{ target.id }} from:body throttle:1s, justup-live-sync from:body throttle:1s" hx-swap="innerHTML">
+						hx-get="/ui/fragments/target-status/{{ target.id }}?labelled=1" hx-trigger="justup-target-{{ target.id }} from:body throttle:1s, justup-live-sync from:body throttle:1s" hx-swap="innerHTML">
 						{% with status=target.overall_status, labelled=true %}
 						{% include "fragments/target_status.html" %}
 						{% endwith %}
@@ -35,13 +35,13 @@
 			<p class="target-run-again-status" id="traceroute-refresh-status" role="status" aria-live="polite" hidden></p>
 			{% if user and user.is_admin %}
 			<a href="/ui/targets/{{ target.id }}/edit" class="btn btn-outline-secondary btn-icon" title="Edit target" aria-label="Edit target">
-				<i class="material-icons" aria-hidden="true">edit</i>
+				<span class="material-icons" aria-hidden="true">edit</span>
 			</a>
 			{% endif %}
 			{% if pdf_export_enabled %}
 			<p class="target-run-again-status" id="pdf-export-status" role="status" aria-live="polite" hidden></p>
 			<button type="button" class="btn btn-outline-secondary btn-icon" id="export-pdf-btn" title="Export PDF report" aria-label="Export PDF report">
-				<i class="material-icons" id="pdf-icon" aria-hidden="true">picture_as_pdf</i>
+				<span class="material-icons" id="pdf-icon" aria-hidden="true">picture_as_pdf</span>
 				<span class="spinner-border spinner-border-sm d-none" id="pdf-spinner" aria-hidden="true"></span>
 			</button>
 			{% endif %}
@@ -49,13 +49,13 @@
 			<button type="button" class="btn btn-outline-info btn-icon" id="test-alert-btn"
 				{% if not has_recipients %}disabled{% endif %}
 				title="{% if has_recipients %}Send test alert to all configured recipients{% else %}No recipients configured - add recipients in target settings{% endif %}" aria-label="{% if has_recipients %}Send test alert to all configured recipients{% else %}No recipients configured - add recipients in target settings{% endif %}">
-				<i class="material-icons" id="test-alert-icon" aria-hidden="true">notifications_active</i>
+				<span class="material-icons" id="test-alert-icon" aria-hidden="true">notifications_active</span>
 				<span class="spinner-border spinner-border-sm d-none" id="test-alert-spinner" aria-hidden="true"></span>
 			</button>
 			{% endif %}
 			<button type="button" class="btn btn-outline-secondary btn-icon target-run-again" id="traceroute-run-again" hidden
 				aria-controls="traceroute-container" title="Run new scan" aria-label="Run new scan">
-				<i class="material-icons" id="traceroute-run-again-icon" aria-hidden="true">refresh</i>
+				<span class="material-icons" id="traceroute-run-again-icon" aria-hidden="true">refresh</span>
 				<span class="spinner-border spinner-border-sm d-none" id="traceroute-run-again-spinner" aria-hidden="true"></span>
 			</button>
 			{% if user and user.is_admin %}
@@ -64,7 +64,7 @@
 			<div class="dropdown target-detail-more">
 				<button type="button" class="btn btn-outline-secondary btn-icon target-detail-more-toggle" id="target-more-toggle"
 					data-bs-toggle="dropdown" aria-expanded="false" title="More actions" aria-label="More actions">
-					<i class="material-icons" aria-hidden="true">more_vert</i>
+					<span class="material-icons" aria-hidden="true">more_vert</span>
 				</button>
 				<ul class="dropdown-menu dropdown-menu-end target-detail-more-menu" aria-labelledby="target-more-toggle">
 					<li>
@@ -72,10 +72,11 @@
 							data-ju-confirm data-confirm-title="Reset metrics" data-confirm-label="Reset metrics"
 							data-confirm-message="All metrics of '{{ target.name }}' are deleted permanently. The target itself stays."
 							hx-swap="none"
+							hx-disabled-elt="this"
 							data-success-toast="Metrics reset"
 							data-success-reload="1"
 							title="Reset metrics" aria-label="Reset metrics">
-							<i class="material-icons" aria-hidden="true">recycling</i>
+							<span class="material-icons" aria-hidden="true">recycling</span>
 							<span class="target-detail-more-label">Reset metrics</span>
 						</button>
 					</li>
@@ -84,11 +85,12 @@
 						<button type="button" class="dropdown-item target-detail-more-item target-detail-more-item--danger" hx-delete="/targets/{{ target.id }}"
 							data-ju-confirm data-confirm-title="Delete target" data-confirm-label="Delete target"
 							data-confirm-message="'{{ target.name }}' and all its metrics are deleted permanently." hx-swap="none"
+							hx-disabled-elt="this"
 							data-success-toast="Target deleted"
 							data-success-redirect="/ui/targets"
 							data-success-delay="500"
 							title="Delete target" aria-label="Delete target">
-							<i class="material-icons" aria-hidden="true">delete</i>
+							<span class="material-icons" aria-hidden="true">delete</span>
 							<span class="target-detail-more-label">Delete target</span>
 						</button>
 					</li>

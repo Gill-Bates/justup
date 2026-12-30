@@ -3,7 +3,7 @@
 <div class="card target-panel target-combined-card" id="combined-card">
 	<div class="card-header target-panel-header">
 		<div class="target-panel-heading">
-			<span class="target-panel-title"><i class="material-icons" aria-hidden="true">show_chart</i> Response time &amp; status</span>
+			<h2 class="target-panel-title"><span class="material-icons" aria-hidden="true">show_chart</span> Response time &amp; status</h2>
 		</div>
 	</div>
 	<div class="card-body">
@@ -20,13 +20,13 @@
 					<canvas id="chart-combined" role="img" aria-label="Response time and HTTP status over time. Loading data."></canvas>
 				</div>
 				<div id="combined-empty" class="combined-empty" role="status" hidden>
-					<i class="material-icons" aria-hidden="true">query_stats</i>
+					<span class="material-icons" aria-hidden="true">query_stats</span>
 					<span data-role="message"></span>
 				</div>
 			</div>
 			{% if target.enable_http_check %}
 			<section class="combined-donut" aria-labelledby="status-donut-title">
-				<h2 id="status-donut-title" class="combined-donut-title">HTTP status codes</h2>
+				<h3 id="status-donut-title" class="combined-donut-title">HTTP status codes</h3>
 				<div id="status-donut-plot" class="combined-donut-plot">
 					<canvas id="chart-status-code" role="img" aria-label="HTTP status code distribution. Loading data."></canvas>
 					<p id="status-donut-total" class="combined-donut-total" hidden></p>
@@ -44,14 +44,14 @@
 <div class="card target-panel target-combined-card" id="combined-card">
 	<div class="card-header target-panel-header">
 		<div class="target-panel-heading">
-			<span class="target-panel-title"><i class="material-icons" aria-hidden="true">show_chart</i> Response time &amp; status</span>
+			<h2 class="target-panel-title"><span class="material-icons" aria-hidden="true">show_chart</span> Response time &amp; status</h2>
 		</div>
 	</div>
 	<div class="card-body">
 		<div class="combined-empty combined-empty--panel" role="status">
-			<i class="material-icons" aria-hidden="true">toggle_off</i>
-			<span>No checks are enabled for this target, so no response times or status codes are recorded.
-				<a href="/ui/targets/{{ target.id }}/edit">Enable HTTP, Ping, TCP or UDP checks in Edit</a>.</span>
+			<span class="material-icons" aria-hidden="true">toggle_off</span>
+			<span>{% if target.enable_cert_expiration %}Only certificate expiration checks are enabled for this target, so no response times or status codes are recorded.{% else %}No checks are enabled for this target, so no response times or status codes are recorded.{% endif %}
+				{% if user and user.is_admin %}<a href="/ui/targets/{{ target.id }}/edit">Enable HTTP, Ping, TCP or UDP checks in Edit</a>.{% endif %}</span>
 		</div>
 	</div>
 </div>
@@ -62,7 +62,7 @@
 	<div class="card target-panel target-availability-card" id="availability-card">
 		<div class="card-header target-panel-header">
 			<div class="target-panel-heading">
-				<span class="target-panel-title"><i class="material-icons" aria-hidden="true">bar_chart</i> Availability (Up / Down)</span>
+				<h2 class="target-panel-title"><span class="material-icons" aria-hidden="true">bar_chart</span> Availability (Up / Down)</h2>
 			</div>
 		</div>
 		<div class="card-body">
@@ -70,7 +70,7 @@
 				<canvas id="chart-uptime" role="img" aria-label="Availability per check over time. Loading data."></canvas>
 			</div>
 			<div id="availability-empty" class="combined-empty" role="status" hidden>
-				<i class="material-icons" aria-hidden="true">query_stats</i>
+				<span class="material-icons" aria-hidden="true">query_stats</span>
 				<span data-role="message"></span>
 			</div>
 		</div>
@@ -79,7 +79,7 @@
 	<div class="card target-panel target-downtime-card" id="downtime-history-card">
 		<div class="card-header target-panel-header">
 			<div class="target-panel-heading">
-				<span class="target-panel-title"><i class="material-icons" aria-hidden="true">history</i> Downtimes <span class="downtime-range" id="downtime-header-label">30d</span></span>
+				<h2 class="target-panel-title"><span class="material-icons" aria-hidden="true">history</span> Downtimes <span class="downtime-range" id="downtime-header-label">30d</span></h2>
 			</div>
 		</div>
 		<div class="card-body">

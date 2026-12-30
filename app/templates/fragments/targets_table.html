@@ -12,7 +12,7 @@
 		<div class="accordion-item">
 			<h2 class="accordion-header">
 				<button class="accordion-button targets-group-header" type="button" data-bs-toggle="collapse"
-					data-bs-target="#group-{{ group_id }}" aria-expanded="true"
+					data-bs-target="#group-{{ group_id }}" aria-controls="group-{{ group_id }}" aria-expanded="true"
 					data-group-key="targets_group_{{ group_id }}">
 					{% if is_ungrouped %}
 					<span class="group-icon text-body-secondary"><span class="material-icons" aria-hidden="true">inbox</span></span>
@@ -42,11 +42,13 @@
 						<tbody>
 							{% for t in group_targets %}
 			{# data-search lists the fields the targets search matches: name, host, URL, ports, group #}
-			<tr data-search="{{ [t.name, t.host, t.http_url, (t.tcp_ports if t.enable_tcp_connect), (t.udp_ports if t.enable_udp_scan), group_name] | select | join(' ') }}" data-target-id="{{ t.id }}">
+			<tr data-search="{{ [t.name, t.host, t.http_url, (t.tcp_ports if t.enable_tcp_connect else ''), (t.udp_ports if t.enable_udp_scan else ''), group_name] | select | join(' ') }}" data-target-id="{{ t.id }}">
 								<td data-label="Status" class="text-center ju-cell-icon">
-									<span hx-get="/ui/fragments/target-status/{{ t.id }}" hx-trigger="load, justup-target-{{ t.id }} from:body throttle:1s"
+									<span hx-get="/ui/fragments/target-status/{{ t.id }}" hx-trigger="justup-target-{{ t.id }} from:body throttle:1s"
 										hx-swap="innerHTML">
-										<span class="spinner-border spinner-border-sm status-unknown" aria-hidden="true"></span><span class="visually-hidden">Loading status</span>
+										{% with status=t.overall_status|default('unknown'), labelled=false %}
+										{% include "fragments/target_status.html" %}
+										{% endwith %}
 									</span>
 								</td>
 								<td data-label="Name" class="ju-cell-text">
@@ -73,7 +75,7 @@
 					{% endfor %}
 					{% set all_checks = checks.down + checks.unknown + checks.attention + checks.up %}
 									<div class="targets-check-summary">
-										<span>{{ all_checks|length }} Checks</span>
+										<span>{{ all_checks|length }} {{ 'Check' if all_checks|length == 1 else 'Checks' }}</span>
 										{% if checks.down %}<span>{{ checks.down|length }} Down</span>{% endif %}
 										{% if checks.unknown %}<span>{{ checks.unknown|length }} Unknown</span>{% endif %}
 										{% if checks.attention %}<span title="Checks with a certificate alert">{{ checks.attention|length }} Cert alert</span>{% endif %}
@@ -93,21 +95,23 @@
 								<td data-label="Uptime">
 									{% if t.uptime_percent is not none %}
 									<span class="uptime-value uptime-{{ t.uptime_level }}">{{ t.uptime_percent|format_availability }}</span>
-									{% else %}
+									{% elif t.has_availability_metrics|default(true) %}
 									<span class="text-body-secondary" hx-get="/ui/fragments/uptime/{{ t.id }}"
-										hx-trigger="load" hx-swap="outerHTML" aria-label="Loading uptime">…</span>
+										hx-trigger="load" hx-swap="outerHTML"><span aria-hidden="true">…</span><span class="visually-hidden">Loading uptime</span></span>
+									{% else %}
+									<span class="text-body-secondary" title="No availability measurements in the last 24 hours">—</span>
 									{% endif %}
 								</td>
 									<td data-label="Actions" class="text-end actions-cell">
 										<div class="action-buttons">
-											<a href="/ui/targets/{{ t.id }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View Details" aria-label="View details">
+											<a href="/ui/targets/{{ t.id }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View Details" aria-label="View details for {{ t.name }}">
 												<span class="material-icons" aria-hidden="true">visibility</span>
 											</a>
 											{% if user and user.is_admin %}
-											<a href="/ui/targets/{{ t.id }}/edit" class="btn btn-sm btn-icon btn-outline-secondary" title="Edit" aria-label="Edit target">
+											<a href="/ui/targets/{{ t.id }}/edit" class="btn btn-sm btn-icon btn-outline-secondary" title="Edit" aria-label="Edit target {{ t.name }}">
 												<span class="material-icons" aria-hidden="true">edit</span>
 											</a>
-											<button type="button" class="btn btn-sm btn-icon btn-outline-secondary" title="Reset Metrics" aria-label="Reset Metrics"
+											<button type="button" class="btn btn-sm btn-icon btn-outline-secondary" title="Reset Metrics" aria-label="Reset metrics for {{ t.name }}"
 												hx-post="/targets/{{ t.id }}/reset"
 												data-ju-confirm data-confirm-title="Reset metrics" data-confirm-label="Reset metrics"
 												data-confirm-message="All metrics of '{{ t.name }}' are deleted permanently. The target itself stays."
@@ -116,9 +120,9 @@
 												data-success-toast="Metrics reset"
 												data-success-trigger="#targets-table"
 												data-success-event="refresh">
-												<i class="material-icons" aria-hidden="true">recycling</i>
+												<span class="material-icons" aria-hidden="true">recycling</span>
 											</button>
-											<button type="button" class="btn btn-sm btn-icon btn-outline-danger" title="Delete" aria-label="Delete"
+											<button type="button" class="btn btn-sm btn-icon btn-outline-danger" title="Delete" aria-label="Delete {{ t.name }}"
 												hx-delete="/targets/{{ t.id }}"
 												data-ju-confirm data-confirm-title="Delete target" data-confirm-label="Delete target"
 												data-confirm-message="'{{ t.name }}' and all its metrics are deleted permanently."
@@ -152,27 +156,29 @@
     <div class="text-body-secondary small">
         Page {{ page }} of {{ total_pages }} ({{ total }} targets)
     </div>
-    <ul class="pagination pagination-sm m-0">
-        <li class="page-item {% if page <= 1 %}disabled{% endif %}">
-            <button type="button" class="page-link" aria-label="Previous page"
-                    hx-get="/ui/fragments/targets-table?page={{ page - 1 }}" 
-                    hx-target="#targets-table" 
-                    hx-swap="innerHTML"
-                    {% if page <= 1 %}disabled{% endif %}>
-                <span class="material-icons ju-icon-14 ju-icon-middle" aria-hidden="true">chevron_left</span>
-            </button>
-        </li>
-        
-        <li class="page-item {% if page >= total_pages %}disabled{% endif %}">
-            <button type="button" class="page-link" aria-label="Next page"
-                    hx-get="/ui/fragments/targets-table?page={{ page + 1 }}" 
-                    hx-target="#targets-table" 
-                    hx-swap="innerHTML"
-                    {% if page >= total_pages %}disabled{% endif %}>
-                <span class="material-icons ju-icon-14 ju-icon-middle" aria-hidden="true">chevron_right</span>
-            </button>
-        </li>
-    </ul>
+    <nav aria-label="Targets pages">
+        <ul class="pagination pagination-sm m-0">
+            <li class="page-item {% if page <= 1 %}disabled{% endif %}">
+                <button type="button" class="page-link" aria-label="Previous page"
+                        hx-get="/ui/fragments/targets-table?page={{ page - 1 }}" 
+                        hx-target="#targets-table" 
+                        hx-swap="innerHTML"
+                        {% if page <= 1 %}disabled{% endif %}>
+                    <span class="material-icons ju-icon-14 ju-icon-middle" aria-hidden="true">chevron_left</span>
+                </button>
+            </li>
+            
+            <li class="page-item {% if page >= total_pages %}disabled{% endif %}">
+                <button type="button" class="page-link" aria-label="Next page"
+                        hx-get="/ui/fragments/targets-table?page={{ page + 1 }}" 
+                        hx-target="#targets-table" 
+                        hx-swap="innerHTML"
+                        {% if page >= total_pages %}disabled{% endif %}>
+                    <span class="material-icons ju-icon-14 ju-icon-middle" aria-hidden="true">chevron_right</span>
+                </button>
+            </li>
+        </ul>
+    </nav>
 </div>
 {% endif %}
 

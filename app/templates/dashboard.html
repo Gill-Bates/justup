@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "fragments/status_summary.html" import status_hero_metric %}
 {% block title %}Dashboard – justUp!{% endblock %}
 
 {% block styles %}
@@ -49,76 +50,36 @@
 		</section>
 	</div>
 	{% endmacro %}
+	{% macro status_hero_body(status_key, label, icon, icon_tone='text-body-secondary') %}
+		<div class="grid-stack-item-content">
+			<button type="button" class="dashboard-widget-handle" hidden
+				aria-label="Move or resize widget: {{ label }}. Arrow keys move it, Shift with arrow keys resizes it.">
+				<span class="material-icons" aria-hidden="true">drag_indicator</span>
+			</button>
+			<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-{{ status_key }}" data-status="{{ status_key }}">
+				<div id="dashboard-status-{{ status_key }}-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="{{ label }} summary">
+					<div id="dashboard-status-{{ status_key }}-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
+						{{ status_hero_metric(icon, icon_tone, '–', 'text-body-secondary') }}
+					</div>
+					<div class="dashboard-widget-label text-body-secondary small text-uppercase">{{ label }}</div>
+				</div>
+			</div>
+		</div>
+	{% endmacro %}
 	<div class="grid-stack dashboard-grid dashboard-grid--loading" id="dashboard-grid" data-is-admin="{{ 'true' if user.is_admin else 'false' }}">
 
-		{# Four independently movable status heroes. #}
+		{# Four independently movable status heroes; outer wrappers keep literal data-widget-id attributes. #}
 		<div class="grid-stack-item" gs-id="status-online" data-widget-id="status-online">
-			<div class="grid-stack-item-content">
-				<button type="button" class="dashboard-widget-handle" hidden
-					aria-label="Move or resize widget: Online. Arrow keys move it, Shift with arrow keys resizes it.">
-					<span class="material-icons" aria-hidden="true">drag_indicator</span>
-				</button>
-				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-online" data-status="online">
-					<div id="dashboard-status-online-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Online summary">
-					<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-						<span class="material-icons text-success fs-5" aria-hidden="true">check_circle</span>
-						<span class="dashboard-widget-value fs-3 fw-bold text-body-secondary">–</span>
-					</div>
-					<div class="dashboard-widget-label text-body-secondary small text-uppercase">Online</div>
-					</div>
-				</div>
-			</div>
+			{{ status_hero_body('online', 'Online', 'check_circle', 'text-success') }}
 		</div>
 		<div class="grid-stack-item" gs-id="status-offline" data-widget-id="status-offline">
-			<div class="grid-stack-item-content">
-				<button type="button" class="dashboard-widget-handle" hidden
-					aria-label="Move or resize widget: Offline. Arrow keys move it, Shift with arrow keys resizes it.">
-					<span class="material-icons" aria-hidden="true">drag_indicator</span>
-				</button>
-				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-offline" data-status="offline">
-					<div id="dashboard-status-offline-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Offline summary">
-					<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-						<span class="material-icons text-body-secondary fs-5" aria-hidden="true">cancel</span>
-						<span class="dashboard-widget-value fs-3 fw-bold text-body-secondary">–</span>
-					</div>
-					<div class="dashboard-widget-label text-body-secondary small text-uppercase">Offline</div>
-					</div>
-				</div>
-			</div>
+			{{ status_hero_body('offline', 'Offline', 'cancel') }}
 		</div>
 		<div class="grid-stack-item" gs-id="status-disabled" data-widget-id="status-disabled">
-			<div class="grid-stack-item-content">
-				<button type="button" class="dashboard-widget-handle" hidden
-					aria-label="Move or resize widget: Disabled. Arrow keys move it, Shift with arrow keys resizes it.">
-					<span class="material-icons" aria-hidden="true">drag_indicator</span>
-				</button>
-				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-disabled" data-status="disabled">
-					<div id="dashboard-status-disabled-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Disabled summary">
-					<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-						<span class="material-icons text-body-secondary fs-5" aria-hidden="true">pause_circle</span>
-						<span class="dashboard-widget-value fs-3 fw-bold text-body-secondary">–</span>
-					</div>
-					<div class="dashboard-widget-label text-body-secondary small text-uppercase">Disabled</div>
-					</div>
-				</div>
-			</div>
+			{{ status_hero_body('disabled', 'Disabled', 'pause_circle') }}
 		</div>
 		<div class="grid-stack-item" gs-id="status-total" data-widget-id="status-total">
-			<div class="grid-stack-item-content">
-				<button type="button" class="dashboard-widget-handle" hidden
-					aria-label="Move or resize widget: Total. Arrow keys move it, Shift with arrow keys resizes it.">
-					<span class="material-icons" aria-hidden="true">drag_indicator</span>
-				</button>
-				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-total" data-status="total">
-					<div id="dashboard-status-total-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Total summary">
-					<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-						<span class="material-icons text-body-secondary fs-5" aria-hidden="true">gps_fixed</span>
-						<span class="dashboard-widget-value fs-3 fw-bold text-body-secondary">–</span>
-					</div>
-					<div class="dashboard-widget-label text-body-secondary small text-uppercase">Total</div>
-					</div>
-				</div>
-			</div>
+			{{ status_hero_body('total', 'Total', 'gps_fixed') }}
 		</div>
 
 		{# quality #}

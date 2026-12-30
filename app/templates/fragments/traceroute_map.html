@@ -2,7 +2,7 @@
 {# All values are rendered through Jinja autoescape; nothing here is marked |safe. #}
 {% from "fragments/_state_dot.html" import status_dot %}
 {% macro country_flag(country_code, title_text='') %}
-{% if country_code and country_code|length == 2 %}
+{% if country_code and country_code is string and country_code|length == 2 and country_code.isascii() and country_code.isalpha() %}
 <span class="country-flag-wrap" title="{{ title_text or country_code|upper }}">
     <img class="country-flag-svg" src="/flags/{{ country_code|lower }}.svg"
         alt="" loading="lazy" decoding="async">
@@ -55,9 +55,9 @@
             <div class="tr-route-head-main">
                 <h2 class="tr-panel-title" id="tr-route-title">Network route</h2>
                 <p class="tr-route-meta">{{ tl.hop_count }} hop{{ '' if tl.hop_count == 1 else 's' }} ·
-                    <span class="tr-route-addr" title="{{ tl.first_ip }}">{{ tl.first_ip or 'no reply' }}</span>
-                    <span aria-label="to">→</span>
-                    <span class="tr-route-addr" title="{{ tl.last_ip }}">{{ tl.last_ip or 'unknown' }}</span></p>
+                    <span class="tr-route-addr"{% if tl.first_ip %} title="{{ tl.first_ip }}"{% endif %}>{{ tl.first_ip or 'no reply' }}</span>
+                    <span aria-hidden="true">→</span><span class="visually-hidden"> to </span>
+                    <span class="tr-route-addr"{% if tl.last_ip %} title="{{ tl.last_ip }}"{% endif %}>{{ tl.last_ip or 'unknown' }}</span></p>
             </div>
             {% if tl.first_hop is not none %}
             <span class="tr-route-range">Hop {{ tl.first_hop }}{% if tl.last_hop != tl.first_hop %}–{{ tl.last_hop }}{% endif %}</span>

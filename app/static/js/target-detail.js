@@ -456,7 +456,7 @@ async function loadCharts({ silent = false } = {}) {
 			if (_livePending) _scheduleLiveRefresh();
 			if (btn) {
 				btn.disabled = false;
-				btn.innerHTML = '<i class="material-icons" aria-hidden="true">refresh</i> Load';
+				btn.innerHTML = '<span class="material-icons" aria-hidden="true">refresh</span> Load';
 			}
 		}
 	}

@@ -1,44 +1,25 @@
 {# Status Summary Cards Fragment (HTMX) #}
-<div id="dashboard-status-online" class="card ui-card card-status dashboard-widget-card dashboard-hero shadow-sm" data-status="online" hx-swap-oob="outerHTML">
-	<div id="dashboard-status-online-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Online summary">
-	<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-		<span class="material-icons text-success fs-5" aria-hidden="true">check_circle</span>
-		<span class="dashboard-widget-value fs-3 fw-bold text-success" aria-hidden="true" title="{{ stats.up }}">{{ stats.up | format_compact_count }}</span>
-		<span class="visually-hidden">{{ stats.up }}</span>
-	</div>
-	<div class="dashboard-widget-label text-body-secondary small text-uppercase">Online</div>
-	</div>
+{# Targeted innerHTML OOB swaps keep the focusable -body container in the DOM across live updates. #}
+{% macro status_hero_metric(icon, icon_tone, value_display, value_tone, raw_value=none) -%}
+<span class="material-icons fs-5 {{ icon_tone }}" aria-hidden="true">{{ icon }}</span>
+<span class="dashboard-widget-value fs-3 fw-bold {{ value_tone }}"{% if raw_value is not none %} aria-hidden="true" title="{{ raw_value }}"{% endif %}>{{ value_display }}</span>
+{%- if raw_value is not none %}<span class="visually-hidden">{{ raw_value }}</span>{% endif -%}
+{%- endmacro %}
+
+<div id="dashboard-status-online-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2" hx-swap-oob="innerHTML">
+	{{ status_hero_metric('check_circle', 'text-success', stats.up | format_compact_count, 'text-success', stats.up) }}
 </div>
 
-<div id="dashboard-status-offline" class="card ui-card card-status dashboard-widget-card dashboard-hero shadow-sm" data-status="offline" hx-swap-oob="outerHTML">
-	<div id="dashboard-status-offline-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Offline summary">
-	<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-		<span class="material-icons fs-5 {% if stats.down > 0 %}text-danger{% else %}text-body-secondary{% endif %}" aria-hidden="true">cancel</span>
-		<span class="dashboard-widget-value fs-3 fw-bold {% if stats.down > 0 %}text-danger{% else %}text-body-secondary{% endif %}" aria-hidden="true" title="{{ stats.down }}">{{ stats.down | format_compact_count }}</span>
-		<span class="visually-hidden">{{ stats.down }}</span>
-	</div>
-	<div class="dashboard-widget-label text-body-secondary small text-uppercase">Offline</div>
-	</div>
+<div id="dashboard-status-offline-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2" hx-swap-oob="innerHTML">
+	{% set offline_tone = 'text-danger' if stats.down > 0 else 'text-body-secondary' %}
+	{{ status_hero_metric('cancel', offline_tone, stats.down | format_compact_count, offline_tone, stats.down) }}
 </div>
 
-<div id="dashboard-status-disabled" class="card ui-card card-status dashboard-widget-card dashboard-hero shadow-sm" data-status="disabled" hx-swap-oob="outerHTML">
-	<div id="dashboard-status-disabled-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Disabled summary">
-	<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-		<span class="material-icons text-body-secondary fs-5" aria-hidden="true">pause_circle</span>
-		<span class="dashboard-widget-value fs-3 fw-bold text-body-secondary" aria-hidden="true" title="{{ stats.disabled }}">{{ stats.disabled | format_compact_count }}</span>
-		<span class="visually-hidden">{{ stats.disabled }}</span>
-	</div>
-	<div class="dashboard-widget-label text-body-secondary small text-uppercase">Disabled</div>
-	</div>
+<div id="dashboard-status-disabled-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2" hx-swap-oob="innerHTML">
+	{{ status_hero_metric('pause_circle', 'text-body-secondary', stats.disabled | format_compact_count, 'text-body-secondary', stats.disabled) }}
 </div>
 
-<div id="dashboard-status-total" class="card ui-card card-status dashboard-widget-card dashboard-hero shadow-sm" data-status="total" hx-swap-oob="outerHTML">
-	<div id="dashboard-status-total-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="Total summary">
-	<div class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-		<span class="material-icons fs-5 {% if stats.total > 0 %}text-primary{% else %}text-body-secondary{% endif %}" aria-hidden="true">gps_fixed</span>
-		<span class="dashboard-widget-value fs-3 fw-bold {% if stats.total > 0 %}text-primary{% else %}text-body-secondary{% endif %}" aria-hidden="true" title="{{ stats.total }}">{{ stats.total | format_compact_count }}</span>
-		<span class="visually-hidden">{{ stats.total }}</span>
-	</div>
-	<div class="dashboard-widget-label text-body-secondary small text-uppercase">Total</div>
-	</div>
+<div id="dashboard-status-total-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2" hx-swap-oob="innerHTML">
+	{% set total_tone = 'text-primary' if stats.total > 0 else 'text-body-secondary' %}
+	{{ status_hero_metric('gps_fixed', total_tone, stats.total | format_compact_count, total_tone, stats.total) }}
 </div>
