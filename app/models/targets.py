@@ -67,7 +67,7 @@ def _normalize_group(v):
     return v
 
 
-_HOST_LABEL_RE = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
+_HOST_LABEL_RE = re.compile(r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)")
 
 
 def validate_host(value: str | None) -> str | None:
@@ -95,7 +95,7 @@ def validate_host(value: str | None) -> str | None:
     except UnicodeError as exc:
         raise ValueError(f"Invalid host '{host}': invalid internationalized domain") from exc
     name = host.removesuffix(".")
-    if len(name) > 253 or not all(_HOST_LABEL_RE.match(label) for label in name.split(".")):
+    if len(name) > 253 or not all(_HOST_LABEL_RE.fullmatch(label) for label in name.split(".")):
         raise ValueError(f"Invalid host '{host}': expected an RFC 1123 hostname or an IP literal")
     return host
 

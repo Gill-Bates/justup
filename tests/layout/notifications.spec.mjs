@@ -136,3 +136,39 @@ for (const theme of ["light", "dark"]) {
 		assert.equal(state.boxShadow, "none", "no box-shadow ring");
 	});
 }
+
+test("the bell popover stays open for clicks inside it and closes when focus leaves it @notifications", async ({ page, browserName, notificationApp }) => {
+	await page.goto(`${notificationApp.app.base}/ui/notifications`, { waitUntil: "load" });
+	const bell = page.locator("#notif-bell");
+	const popover = page.locator("#notif-popover");
+	const open = async () => {
+		await bell.click();
+		await popover.waitFor({ state: "visible" });
+		await popover.locator(".ju-notif-pop-btn").first().waitFor();
+	};
+
+	await open();
+	for (const selector of ["#notif-pop-title", "#notif-pop-count", ".ju-notif-pop-head"]) {
+		await page.locator(selector).click();
+		assert.equal(await popover.isVisible(), true, `${browserName}: clicking ${selector} keeps the popover open`);
+	}
+	assert.equal(await popover.evaluate((el) => getComputedStyle(el).outlineStyle), "none", "no focus ring after a pointer click");
+
+	await popover.locator("a[href='/ui/notifications']").focus();
+	await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+	await popover.waitFor({ state: "hidden" });
+
+	await open();
+	await page.locator("#notif-pop-title").click();
+	await page.keyboard.press("Escape");
+	await popover.waitFor({ state: "hidden" });
+	assert.equal(await bell.evaluate((el) => el === document.activeElement), true, "Escape returns focus to the bell");
+
+	await open();
+	await page.locator("#user-info").click();
+	await popover.waitFor({ state: "hidden" });
+
+	await open();
+	await page.locator("#notif-read-all").click();
+	await page.waitForFunction(() => document.getElementById("notif-badge").hidden);
+});

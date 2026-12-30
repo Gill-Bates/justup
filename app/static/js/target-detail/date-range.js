@@ -140,6 +140,7 @@ function formatDateForInput(date, roundUp = false) {
 function _usesUtc() {
   return typeof pageConfig !== "undefined" && pageConfig.useUtc === true;
 }
+
 /**
  * First instant of the current month or year, in UTC when pageConfig.useUtc is set.
  * @private
@@ -147,7 +148,6 @@ function _usesUtc() {
  * @param {boolean} wholeYear - true for January 1st, false for the 1st of the month
  * @returns {Date}
  */
-
 function _calendarStart(now, wholeYear) {
   const utc = _usesUtc();
   if (utc) {

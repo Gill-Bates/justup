@@ -24,6 +24,22 @@
   var LOGO_PLACEHOLDER_RE = /\{\{logo_url\}\}/g;
   var LOGO_CID_RE = /cid:justup-logo/g;
 
+  // The HTML parser moves bare text out of tables, so block markers travel through the DOM as comments.
+  // Comments, raw-text elements and tags are matched first so markers inside them stay untouched.
+  var BLOCK_MARKER_RE = /<!--[\s\S]*?(?:-->|$)|<(style|script|textarea|title)\b(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?<\/\1\s*>|<[a-z!\/](?:"[^"]*"|'[^']*'|[^'">])*>|(\{\{[#\/]if\s+[a-z0-9_]+\s*\}\})/gi;
+  var BLOCK_COMMENT_RE = /<!--ju-block:(\{\{[#\/]if\s+[a-z0-9_]+\s*\}\})-->/gi;
+  var DOCUMENT_TAG_RE = /<(!doctype|html|head|body)\b/i;
+
+  function protectBlockMarkers(html) {
+    return html.replace(BLOCK_MARKER_RE, function (match, rawTag, marker) {
+      return marker ? '<!--ju-block:' + marker + '-->' : match;
+    });
+  }
+
+  function restoreBlockMarkers(html) {
+    return html.replace(BLOCK_COMMENT_RE, '$1');
+  }
+
   // Track current mode and WYSIWYG initialization
   let currentMode = 'preview';
   let wysiwygInitialized = false;
@@ -112,10 +128,7 @@
     doc.body.contentEditable = 'true';
       
       // Load initial content from source textarea
-      const source = document.getElementById('email_html_source');
-      if (source) {
-        doc.body.innerHTML = sanitizeTemplateDocument(source.value || '').body.innerHTML;
-      }
+      syncSourceToWysiwyg();
     }
 
     // Bind toolbar buttons
@@ -238,14 +251,14 @@
     const doc = getWysiwygDocument();
     const source = document.getElementById('email_html_source');
     if (doc?.body && source) {
-      source.value = mergeBodyIntoSource(source.value || '', doc.body.innerHTML);
+      source.value = restoreBlockMarkers(mergeBodyIntoSource(source.value || '', doc.body.innerHTML));
     }
   }
 
   // The editor only holds the body; keep the stored template's doctype, <html> and <head>.
   function mergeBodyIntoSource(sourceHtml, bodyHtml) {
-    if (!/<(!doctype|html|head|body)\b/i.test(sourceHtml)) return bodyHtml;
-    const original = new DOMParser().parseFromString(sourceHtml, 'text/html');
+    if (!DOCUMENT_TAG_RE.test(sourceHtml)) return bodyHtml;
+    const original = new DOMParser().parseFromString(protectBlockMarkers(sourceHtml), 'text/html');
     original.body.innerHTML = bodyHtml;
     const doctype = original.doctype ? new XMLSerializer().serializeToString(original.doctype) + '\n' : '';
     return doctype + original.documentElement.outerHTML;
@@ -255,7 +268,10 @@
     const doc = getWysiwygDocument();
     const source = document.getElementById('email_html_source');
     if (doc?.body && source) {
-      doc.body.innerHTML = sanitizeTemplateDocument(source.value || '').body.innerHTML;
+      let html = protectBlockMarkers(source.value || '');
+      // Without a <body>, a leading comment would be parsed outside it and lost.
+      if (!DOCUMENT_TAG_RE.test(html)) html = '<body>' + html;
+      doc.body.innerHTML = sanitizeTemplateDocument(html).body.innerHTML;
     }
   }
 

@@ -73,7 +73,6 @@ from ..utils.client_ip import audit_client_ip
 from ..utils.constants import (
     DEFAULT_GEOIP_AUTO_UPDATE,
     DEFAULT_PDF_PAGE_SIZE,
-    VALID_PDF_PAGE_SIZES,
     SettingKeys,
 )
 from ..utils.deps import get_conn, get_tsdb_dir
@@ -163,12 +162,6 @@ def update_settings(payload: SettingsUpdate, conn=Depends(get_conn), _admin=Depe
     transformed = {}
     for k, v in patch.items():
         value = v
-        if k == "pdf_page_size" and value is not None:
-            value = str(value).lower()
-            if value not in VALID_PDF_PAGE_SIZES:
-                raise HTTPException(
-                    status_code=400, detail=f"pdf_page_size must be one of: {', '.join(sorted(VALID_PDF_PAGE_SIZES))}"
-                )
         if (
             k
             in {

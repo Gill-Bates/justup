@@ -10,7 +10,6 @@
  * This module initializes all sub-modules and sets up the page.
  */
 
-import { DOM } from './settings.core.js';
 import { initSignal, toggleSignalPanel, loadSignalStatus } from './settings.signal.js';
 import { initStorage } from './settings.storage.js';
 import { initTagInputs } from './utils/tag-input.js';
@@ -23,31 +22,6 @@ function initTooltips() {
         bootstrap.Tooltip.getOrCreateInstance(el);
     });
 }
-
-function initRegisteredAccountDisplay(senderNumber) {
-    if (!senderNumber) return;
-    
-    const modeSelection = DOM.signalModeSelection();
-    if (modeSelection) {
-        modeSelection.innerHTML = '';
-        const alert = document.createElement('div');
-        alert.className = 'alert alert-success py-2 mb-0';
-
-        const icon = document.createElement('span');
-        icon.className = 'material-icons align-middle me-1';
-        icon.style.fontSize = '16px';
-        icon.textContent = 'check_circle';
-
-        const strong = document.createElement('strong');
-        strong.textContent = 'Connected:';
-
-        alert.appendChild(icon);
-        alert.appendChild(strong);
-        alert.appendChild(document.createTextNode(' ' + String(senderNumber)));
-        modeSelection.appendChild(alert);
-    }
-}
-
 
 document.addEventListener('DOMContentLoaded', () => {
     initTooltips();
@@ -74,6 +48,3 @@ document.addEventListener('DOMContentLoaded', () => {
     window.toggleSignalPanel = toggleSignalPanel;
     window.loadSignalStatus = loadSignalStatus;
 });
-
-
-export { initRegisteredAccountDisplay };

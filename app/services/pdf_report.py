@@ -189,14 +189,6 @@ TCP_PORT_COLORS = [
     "#0dcaf0",  # info cyan
 ]
 
-# Spacing Design Tokens (consistent layout rhythm)
-SPACE_XS = 1 * mm  # Minimal: dividers, tight padding
-SPACE_SM = 2 * mm  # Small: inner cell padding
-SPACE_MD = 4 * mm  # Medium: between elements
-SPACE_LG = 8 * mm  # Large: section spacing
-SPACE_XL = 12 * mm  # Extra large: page breaks, major sections
-
-
 # Traceroute route data
 
 
@@ -585,10 +577,6 @@ def _break_gaps(ts: list[datetime], vals: list[float]) -> tuple[list[datetime], 
 
 # Latency scale and peaks
 
-PEAK_COLOR = "#b02a5b"  # solid interval bars; the SLA line stays orange and dashed
-_MAX_PEAK_MARKS = 6
-_PEAK_LABEL = "Peak within interval (bucket maximum)"
-_ABOVE_LABEL = "Above scale (value labelled)"
 # An SLA line widens the Y axis only when it is within this factor of the plotted data; a distant
 # threshold is marked at the top edge instead of compressing the normal latencies.
 _SLA_SCALE_FACTOR = 2.5

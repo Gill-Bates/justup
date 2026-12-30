@@ -246,7 +246,7 @@
 				probeFailures = 0;
 				return Promise.resolve().then(function () { return deps.fetchSession(); }).catch(function () { return 0; })
 					.then(function (status) {
-						if (closed) return;
+						if (closed || state === 'connected' || state === 'authentication-lost') { recovering = false; return; }
 						if (status === 401 || status === 403) { authLost(); return; }
 						attempts++;
 						setState(attempts >= FALLBACK_AFTER_ATTEMPTS || !deps.EventSource ? 'fallback' : 'reconnecting');

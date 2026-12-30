@@ -32,7 +32,15 @@ class HostValidationTests(unittest.TestCase):
                 self.assertEqual(validate_host(value), value)
 
     def test_rejects_free_text_and_option_like_hosts(self):
-        for value in ("-oProxyCommand=x", "exa mple.com", "http://example.com", "a..b", "-a.example.com", "x;y"):
+        for value in (
+            "-oProxyCommand=x",
+            "exa mple.com",
+            "http://example.com",
+            "a..b",
+            "-a.example.com",
+            "x;y",
+            "a\n.example.com",
+        ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_host(value)
 

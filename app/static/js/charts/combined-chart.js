@@ -842,7 +842,7 @@ function _bindCombinedPointKeys(canvas) {
     chart.update("none");
     var label = chart.data.datasets[selected.datasetIndex].label;
     announcement.textContent = label + ", " +
-      new Date(selected.point.x).toLocaleString(navigator.language || undefined) + ": " +
+      _fmtDateTime(selected.point.x) + ": " +
       formatChartValue("ms", Math.round(selected.point.y)) +
       ". Point " + (next + 1) + " of " + points.length + ".";
   });

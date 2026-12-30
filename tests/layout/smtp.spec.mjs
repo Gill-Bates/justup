@@ -6,10 +6,12 @@
 
 import { existsSync } from "node:fs";
 import path from "node:path";
+import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { renderTemplates, startStaticAppServer } from "./test-support.mjs";
 import { collectPageErrors } from "./page-errors.mjs";
+import { test as appTest } from "./fixtures.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE_SMTP = {
@@ -301,4 +303,60 @@ test.describe("SMTP settings browser regressions @smtp-ui", () => {
 		expect(testMailCalls).toHaveLength(0);
 		expect(await page.evaluate(() => window.__errors.includes("Could not save settings. Test email was not sent."))).toBe(true);
 	});
+});
+
+appTest("the visual editor keeps the conditional blocks of the default template @smtp-ui", async ({ browser, app, adminState }) => {
+	const context = await browser.newContext({ storageState: adminState });
+	const page = await context.newPage();
+	const errors = [];
+	collectPageErrors(page, errors);
+	// Per flag: the text each marker pair encloses, in source order.
+	const blocks = () => page.evaluate(() => {
+		const html = document.getElementById("email_html_source").value;
+		return [...html.matchAll(/\{\{#if (\w+)\}\}([\s\S]*?)\{\{\/if \1\}\}/g)].map(([, name, body]) => {
+			const holder = document.createElement("template");
+			holder.innerHTML = body;
+			return [name, holder.content.querySelectorAll("tr").length, holder.content.textContent.replace(/\s+/g, " ").trim()];
+		});
+	});
+	const editorReady = () => page.waitForFunction(() => document.getElementById("wysiwyg_frame")?.contentDocument?.body?.isContentEditable
+		&& document.getElementById("wysiwyg_frame").contentDocument.querySelector("table"));
+	try {
+		await page.goto(app.base + "/ui/settings", { waitUntil: "load" });
+		await page.click("#smtp-tab");
+		await page.click("#btn-mode-html");
+		const before = await blocks();
+		assert.deepEqual(before.map(([name]) => name).sort(), ["cta", "group", "sla"], "the default template is loaded");
+		// Markers inside a comment or an attribute value are not block boundaries and must stay as written.
+		const extras = ['<!-- keep {{#if sla}} here -->', 'title="{{#if cta}}x{{/if cta}}"'];
+		await page.evaluate(([comment, attribute]) => {
+			const source = document.getElementById("email_html_source");
+			source.value = source.value.replace("</body>", `${comment}<p ${attribute}>y</p></body>`);
+		}, extras);
+		const expected = await blocks();
+
+		await page.click("#btn-mode-edit");
+		await editorReady();
+		await page.evaluate(() => window.dispatchEvent(new CustomEvent("theme-changed")));
+		await page.click("#btn-mode-html");
+		assert.deepEqual(await blocks(), expected);
+		await page.click("#btn-mode-edit");
+		await editorReady();
+		await page.click("#btn-mode-html");
+		assert.deepEqual(await blocks(), expected, "a second round trip through the existing editor");
+
+		const saved = await page.locator("#email_html_source").inputValue();
+		for (const extra of extras) assert.ok(saved.includes(extra), extra);
+		assert.ok(!saved.includes("ju-block"), "no transport comment reaches the stored template");
+
+		// A body-only template that starts with a marker.
+		const fragment = "{{#if sla}}<p>only with SLA</p>{{/if sla}}";
+		await page.locator("#email_html_source").fill(fragment);
+		await page.click("#btn-mode-edit");
+		await page.click("#btn-mode-html");
+		assert.equal(await page.locator("#email_html_source").inputValue(), fragment);
+		assert.deepEqual(errors, []);
+	} finally {
+		await context.close();
+	}
 });

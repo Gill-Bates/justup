@@ -546,6 +546,7 @@ export async function signalRegister() {
     clearStatus(statusEl);
     const normalizedNumber = normalizeE164(number);
 
+    let alreadyRegistered = false;
     setSignalBusy(true);
     try {
         await withSpinner(btn, async () => {
@@ -581,7 +582,7 @@ export async function signalRegister() {
                     setWarning(statusEl, 'Captcha required - solve it and paste the token below, then try again');
                 } else if (code === 'already_registered') {
                     notify('info', 'This number is already registered');
-                    refreshStatus();
+                    alreadyRegistered = true;
                 } else {
                     setError(statusEl, error);
                 }
@@ -593,6 +594,8 @@ export async function signalRegister() {
     } finally {
         setSignalBusy(false);
     }
+    // loadSignalStatus() skips while busy, so refresh only after the busy flag is cleared
+    if (alreadyRegistered) refreshStatus();
 }
 
 /**

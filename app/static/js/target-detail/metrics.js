@@ -202,12 +202,12 @@ async function fetchMetricGuarded(targetId, metric, loadToken, signal, plotWidth
 
 let _lastFetchErrorTime = 0;
 const FETCH_ERROR_DEBOUNCE_MS = 2000;
+
 /**
  * Show user-visible error feedback when a fetch fails.
  * Debounced to prevent toast spam when multiple metrics fail simultaneously.
  * @param {string} message - Error message
  */
-
 function showFetchError(message) {
   console.warn("Fetch error:", message);
   const now = Date.now();

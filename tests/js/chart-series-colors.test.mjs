@@ -155,6 +155,7 @@ test("keyboard point inspection skips gaps and announces the selected metric", (
     document: { createElement: () => announcement },
     Chart: { getChart: () => chart }, navigator: { language: "en-US" },
     formatChartValue: (_, value) => `${value} ms`,
+    pageConfig: { useUtc: true },
   });
   context._bindCombinedPointKeys(canvas);
   assert.equal(canvas.tabIndex, 0);
@@ -165,6 +166,7 @@ test("keyboard point inspection skips gaps and announces the selected metric", (
   assert.equal(prevented, 4);
   assert.deepEqual(active.filter((_, index) => index % 2 === 0).map((item) => item[0].index), [0, 2, 0, 2]);
   assert.match(announcement.textContent, /HTTP.*30 ms.*Point 2 of 2/);
+  assert.ok(announcement.textContent.includes(new Date(3).toLocaleString(undefined, { timeZone: "UTC" })), "time follows the UTC setting");
   context._bindCombinedPointKeys(canvas);
   assert.deepEqual(Object.keys(listeners).sort(), ["click", "keydown"], "rebuilds do not add another listener");
 });

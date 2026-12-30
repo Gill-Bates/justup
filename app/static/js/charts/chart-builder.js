@@ -372,7 +372,7 @@ function _renderStatusDonutLegend(listEl, keys, colors, clsOf, values, shares) {
   keys.forEach((k, i) => {
     const cls = CombinedChartData.STATUS_CLASSES[clsOf(k)];
     const item = _el("li", "combined-donut-legend-item");
-    item.appendChild(_swatch(cls ? cls.shape : "circle", colors[i], false));
+    item.appendChild(_swatch(cls ? cls.shape : "circle", colors[i]));
     const name = _el("span", "combined-donut-legend-name", k === "Error" ? "Error" : "HTTP " + k);
     if (cls) {
       name.appendChild(document.createTextNode(" "));

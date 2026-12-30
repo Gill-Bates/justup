@@ -40,8 +40,10 @@ let respond;
 globalThis.window.apiFetch = async () => respond();
 await import("../../app/static/js/utils/warning.js");
 await import("../../app/static/js/utils/api-error.js");
+const core = await import("../../app/static/js/settings.core.js");
 const registration = await import("../../app/static/js/settings.signal-registration.js");
 let statusReloads = 0;
+let busyAtReload = null;
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 const el = id => document.getElementById(id);
 
@@ -50,7 +52,7 @@ async function register(response) {
   el("signal-captcha-section").classList.add("d-none");
   toasts.length = 0;
   statusReloads = 0;
-  registration.setStatusLoader(() => { statusReloads += 1; });
+  registration.setStatusLoader(() => { statusReloads += 1; busyAtReload = core.isSignalBusy(); });
   respond = () => response;
   await registration.signalRegister();
 }
@@ -65,6 +67,8 @@ test("an already_registered code notifies and reloads the status whatever the me
   await register(json(400, { detail: { code: "already_registered", message: "reworded text" } }));
   assert.deepEqual(toasts, [["info", "This number is already registered"]]);
   assert.equal(statusReloads, 1);
+  // loadSignalStatus() returns early while busy, so a reload during the busy phase is lost.
+  assert.equal(busyAtReload, false);
 });
 
 test("an unknown error shows its message and ignores keywords in the text", async () => {
