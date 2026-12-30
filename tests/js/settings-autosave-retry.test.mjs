@@ -130,3 +130,15 @@ test("the Signal enable switch is not saved by the generic autosave", async () =
   await form.fire("change", { target: field });
   assert.equal(sent.length, 0);
 });
+test("the scheduled backup controls are not saved by the generic autosave", async () => {
+  sent.length = 0;
+  responses = [ok, ok, ok];
+  const inCard = (field) => ({ ...field, closest: (selector) => selector.split(",").some((part) => part.trim() === "#backup-scheduled-card") ? {} : null });
+  const fields = [
+    { ...input("checkbox", "scheduled_enabled", "on", ""), checked: true },
+    { ...input("select-one", "scheduled_scope", "settings_metrics_7d", ""), tagName: "SELECT" },
+    { ...input("select-one", "retention_days", "7", ""), tagName: "SELECT" },
+  ];
+  for (const field of fields) await form.fire("change", { target: inCard(field) });
+  assert.equal(sent.length, 0);
+});

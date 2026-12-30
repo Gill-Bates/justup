@@ -1542,6 +1542,10 @@ textarea.smtp-editor-frame {
 	font-weight: 650;
 }
 
+.targets-group .accordion-button strong {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
 /* Optional: visually contain header to card edge */
 .targets-group-header {
 	margin: 0;
@@ -3169,6 +3173,18 @@ textarea.smtp-editor-frame {
 	}
 
 	@container ju-table (width <288px) {
+		/* The uptime figure moves under the name so that a long name keeps the row width. */
+		.ui-page .targets-table>tbody>tr {
+			grid-template-columns: 1.375rem minmax(0, 1fr);
+			grid-template-areas:
+				"status name"
+				"status uptime"
+				"checks checks"
+				"actions actions";
+		}
+		.ui-page .targets-table td[data-label="Uptime"] {
+			justify-content: flex-start;
+		}
 		.ui-page .targets-table td[data-label="Checks"] {
 			text-align: center;
 		}
@@ -3918,6 +3934,8 @@ main[tabindex]:focus-visible {
 
 .about-meta-value {
 	display: inline-block;
+	max-width: 100%;
+	overflow-wrap: anywhere;
 	font-size: 0.8rem;
 	font-weight: 500;
 	color: var(--bs-body-color);

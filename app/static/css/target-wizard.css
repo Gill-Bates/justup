@@ -423,3 +423,10 @@
 		transition: none;
 	}
 }
+
+/* Enlarged text on a phone: the icon sits above the text so that the text keeps the card width. */
+@container ju-page (width < 16rem) {
+	.target-type-card {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

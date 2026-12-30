@@ -1182,7 +1182,7 @@ function bindAutoSaveForm(form) {
 
 /** True for fields inside a form or flow that saves itself, so the delegated settings handlers must skip them. */
 function isHandledElsewhere(target) {
-    return Boolean(target.closest('form[data-settings-autosave], #backup-create-form, #restore-form, #signal-setup-collapse, #signal-flow-link, #signal-flow-register'));
+    return Boolean(target.closest('form[data-settings-autosave], #backup-create-form, #backup-scheduled-card, #restore-form, #signal-setup-collapse, #signal-flow-link, #signal-flow-register'));
 }
 
 /** Surface the browser's validation message for an invalid field. */
