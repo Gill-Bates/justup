@@ -1239,11 +1239,6 @@
 			var markerGroups = groupNearbyHopPoints(routePoints, function (_point, index) {
 				return { x: projectedRoute[index].x, y: projectedRoute[index].y };
 			}, 36);
-			markerGroups = markerGroups.filter(function (group) {
-				var hasStart = routeStartIsMapped && group.members.some(function (member) { return pointContainsHop(member.point, routeStartHop); });
-				var hasDestination = group.members.some(function (member) { return Boolean(member.point._destination); });
-				return !(hasStart && hasDestination);
-			});
 			markerGroups.forEach(function (group) {
 				var groupInfo = describeMarkerGroup(group, routeStartHop, routeStartIsMapped);
 				group.markerWidth = Math.max(32, groupInfo.visibleLabel.length * 8 + 16);

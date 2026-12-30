@@ -348,7 +348,9 @@
 		if (collapse) bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
 	}
 
-	document.getElementById('target-form').addEventListener('submit', async (e) => {
+	const targetForm = document.getElementById('target-form');
+	if (targetForm) targetForm.noValidate = true;
+	targetForm?.addEventListener('submit', async (e) => {
 		e.preventDefault();
 		const form = e.target;
 		const udpValue = form.udp_ports.value.trim();

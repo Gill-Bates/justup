@@ -84,16 +84,21 @@ function _readPageConfig() {
 	pageConfig.rawRetentionDays = parseInt(d.rawRetentionDays, 10) || pageConfig.rawRetentionDays;
 	pageConfig.tcpPorts = (d.tcpPorts || '80').split(',').map(p => p.trim()).filter(Boolean);
 
+	const parseNum = (val, fallback) => {
+		const n = parseFloat(val);
+		return Number.isFinite(n) ? n : fallback;
+	};
 	pageConfig.slaConfig = {
 		enabled: d.slaEnabled === 'true',
-		availabilityPct: parseFloat(d.slaAvailability) || 99.9,
-		responseTimeMs: parseFloat(d.slaResponseTime) || 500,
-		pingLatencyMs: parseFloat(d.slaPingLatency) || 100,
+		availabilityPct: parseNum(d.slaAvailability, 99.9),
+		responseTimeMs: parseNum(d.slaResponseTime, 500),
+		pingLatencyMs: parseNum(d.slaPingLatency, 100),
 	};
 
 	pageConfig.enableHttp = d.enableHttp === 'true';
 	pageConfig.enablePing = d.enablePing === 'true';
 	pageConfig.enableTcp = d.enableTcp === 'true';
+	pageConfig.enableUdp = d.enableUdp === 'true';
 	pageConfig.enableCert = d.enableCert === 'true';
 }
 
@@ -415,6 +420,20 @@ async function loadCharts({ silent = false } = {}) {
 				range: appState.range,
 			});
 			if (pageConfig.enableHttp) buildStatusCodeChart('chart-status-code', statusData || { points: [] });
+		} else {
+			const plot = document.getElementById('combined-plot');
+			const empty = document.getElementById('combined-empty');
+			const canvas = document.getElementById('chart-combined');
+			const msg = pageConfig.enableUdp
+				? 'UDP checks record availability only; no response times or HTTP status codes are collected.'
+				: 'No response time data available for the enabled checks.';
+			if (plot) plot.hidden = true;
+			if (empty) {
+				const text = empty.querySelector('[data-role="message"]');
+				if (text) text.textContent = msg;
+				empty.hidden = false;
+			}
+			if (canvas) canvas.setAttribute('aria-label', msg);
 		}
 
 		// Availability chart (per-service, not aggregated)

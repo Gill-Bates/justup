@@ -534,7 +534,7 @@ function syncChannelFields(scope) {
 	const hint = scope.querySelector('[data-channel-hint]');
 	if (hint) hint.hidden = !anyOn;
 }
-// Signal switch gate: without a registered Signal account (same /signal/status as the Signal tab)
+// Signal switch gate: without a registered Signal account (same payload as /settings/signal/status)
 // Signal cannot be switched on; an already active switch may only be switched off.
 let _signalAccountOk = null; // null = unknown, never blocks
 async function refreshSignalAccountStatus() {

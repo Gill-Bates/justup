@@ -655,10 +655,9 @@ export async function initSignal() {
     initUnregisterModal();
     initUnlinkDeviceModal();
     initCaptchaInput();
-    initEnableToggle();
     initTemplatePreview();
 
-    // Import and initialize status module
+    // Import and initialize status module before initEnableToggle() triggers loadSignalStatus()
     const statusModule = await import('./settings.signal-status.js');
     statusModule.initSignalStatus();
 
@@ -668,6 +667,8 @@ export async function initSignal() {
     // Import registration functions for window exports and dependency injection
     const registration = await import('./settings.signal-registration.js');
     statusModule.setSelectModeHandler(registration.signalSelectMode);
+
+    initEnableToggle();
 
     // Window exports for onclick handlers in HTML
     window.signalSelectMode = registration.signalSelectMode;

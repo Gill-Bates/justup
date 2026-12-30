@@ -187,10 +187,12 @@ export async function signalLoadQrCode(number) {
             const stepNumber = document.getElementById('signal-link-step-number');
             const stepQr = document.getElementById('signal-link-step-qr');
             const statusEl = DOM.signalLinkStatus();
+            const numberStatusEl = document.getElementById('signal-link-number-status');
             
             if (stepQr) stepQr.hidden = true;
             if (stepNumber) stepNumber.style.display = 'block';
-            if (statusEl) setError(statusEl, errorMessage);
+            if (statusEl) setError(statusEl, null);
+            if (numberStatusEl) setError(numberStatusEl, errorMessage);
             container.innerHTML = '';
             
             revokeCurrentQrBlobUrl();
