@@ -1367,15 +1367,12 @@
 	}
 
 	.target-detail-page:has(#target-network-diagnostics-pane.active .traceroute-diagnostics) {
-		--target-detail-gap: 0.75rem;
-
 		grid-template-rows: auto minmax(0, 1fr);
 		align-content: stretch;
 
-		/* Floor: route card, KPI row and the table/map row at its own floor (.traceroute-fragment);
-		   a lower main area scrolls instead of squeezing the map. */
-		min-height: 49rem;
-		padding-block: 1rem;
+		/* Floor: route card, KPI row and the table/map row at its own floor (.traceroute-fragment) plus the
+		   page padding and header gap shared with the dashboard; a lower main area scrolls instead. */
+		min-height: 52.25rem;
 		overflow: visible;
 	}
 
@@ -1624,6 +1621,14 @@
 	.target-run-again-status {
 		flex: 1 1 100%;
 		text-align: start;
+	}
+	/* The scan line owns its own row in both views, so opening Network diagnostics does not push the tabs down. */
+	#traceroute-refresh-status[hidden] {
+		display: block;
+		visibility: hidden;
+	}
+	#traceroute-refresh-status {
+		min-block-size: 1lh;
 	}
 
 	.target-detail-more {

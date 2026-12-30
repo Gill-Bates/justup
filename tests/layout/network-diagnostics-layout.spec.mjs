@@ -265,7 +265,10 @@ for (const viewport of IPAD_VIEWPORTS) {
 }
 // Opening the tab must not move the page sideways at any width, narrow desktop windows included. The sidebar, the
 // brand and the breadcrumb keep their position and nothing scrolls horizontally except the hop table's own wrapper.
-const JUMP_VIEWPORTS = [{w:680,h:900},{w:1280,h:720},{w:1280,h:800},{w:1920,h:1080}].map(({w,h})=>({name:`${w}x${h}`,width:w,height:h}));
+const JUMP_VIEWPORTS = [
+	{ name: "390x844", width: 390, height: 844 }, { name: "680x900", width: 680, height: 900 },
+	{ name: "900x700", width: 900, height: 700 }, { name: "1100x800", width: 1100, height: 800 },
+];
 const JUMP_HOSTS = ["gateway.home.example.net", "dsl-rtr-01.long-carrier-name.example-backbone.net", "", "ae12-100.cr2.fra1.very-long-transit-provider.example.com"];
 const JUMP_PAYLOAD = {
 	points: PAYLOAD.points,
@@ -305,14 +308,11 @@ for (const viewport of JUMP_VIEWPORTS) {
 			// The content wrapper clips x overflow as a last resort (gentelella-layout.css); lift it so the cause shows.
 			await page.addStyleTag({ content: ".ju-content { overflow-x: visible !important; }" });
 			await waitForVisualStability(page);
-			const hdr = () => page.evaluate(() => { const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), +b.top.toFixed(1), Math.round(b.width), +b.height.toFixed(1)]; }; const m = document.querySelector("main"); return { mainTop: m.scrollTop, winY: scrollY, crumb: r(".target-detail-breadcrumb"), back: r(".target-detail-back"), eyebrow: r(".target-detail-eyebrow"), h1: r(".target-detail-title"), h1fs: getComputedStyle(document.querySelector(".target-detail-title")).fontSize, actions: r(".target-detail-actions"), tabs: r(".ju-tabs"), page: r(".target-detail-page"), pagePad: getComputedStyle(document.querySelector(".target-detail-page")).paddingTop, mainPad: getComputedStyle(m).paddingTop, firstCard: r(".tab-pane.active .card, .tab-pane.active section"), mainBox: r("main"), topbar: r(".ju-topbar") }; });
-			const H1 = await hdr();
 			const before = await measureJump(page);
 			await page.click("#target-network-diagnostics-tab");
 			await page.waitForSelector("#target-network-diagnostics-pane .hop-table", { state: "visible" });
 			await waitForVisualStability(page);
 			const after = await measureJump(page);
-			console.log("HDR", viewport.name, "\n DASH", JSON.stringify(H1), "\n DIAG", JSON.stringify(await hdr()));
 			const detail = JSON.stringify({ before, after });
 			assert.deepEqual(errors, []);
 			assert.equal(after.scrollX, 0, `the page scrolled sideways: ${detail}`);
@@ -322,6 +322,46 @@ for (const viewport of JUMP_VIEWPORTS) {
 			for (const key of ["sidebarLeft", "mainLeft", "crumbLeft"]) {
 				assert.equal(after[key], before[key], `${key} moved after the click: ${detail}`);
 			}
+		} finally {
+			await context.close();
+		}
+	});
+}
+// Dashboard and Network diagnostics share one page header: breadcrumb, title, tab row and the gap below the tabs
+// must sit at the same place and size in both views, including the desktop fill modes (>= 1200x800).
+const HEADER_VIEWPORTS = [{ w: 1280, h: 720 }, { w: 1200, h: 800 }, { w: 1280, h: 800 }, { w: 1920, h: 1080 }, { w: 680, h: 900 }]
+	.map(({ w, h }) => ({ name: `${w}x${h}`, width: w, height: h }));
+const measureHeader = (page) => page.evaluate(() => {
+	const box = (selector) => {
+		const el = [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length);
+		if (!el) return null;
+		const r = el.getBoundingClientRect();
+		return { top: Math.round(r.top * 10) / 10, left: Math.round(r.left * 10) / 10, bottom: r.bottom };
+	};
+	const page = document.querySelector(".target-detail-page");
+	const tabs = box(".target-detail-page .ju-tabs");
+	const pane = box(".tab-pane.active");
+	return {
+		crumb: box(".target-detail-breadcrumb, .target-detail-back"), eyebrow: box(".target-detail-eyebrow"), title: box(".target-detail-title"), tabs: tabs && { top: tabs.top, left: tabs.left },
+		titleSize: getComputedStyle(document.querySelector(".target-detail-title")).fontSize, pagePadTop: getComputedStyle(page).paddingTop,
+		tabsToPane: tabs && pane ? Math.round((pane.top - tabs.bottom) * 10) / 10 : null,
+	};
+});
+for (const viewport of HEADER_VIEWPORTS) {
+	test(`network diagnostics: page header matches the dashboard view at ${viewport.name} @network-diagnostics-layout`, async ({ browser, app, adminState }) => {
+		const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, storageState: adminState });
+		const page = await context.newPage();
+		const body = render(JUMP_PAYLOAD);
+		await page.route("**/ui/fragments/traceroute/*", (route) => route.fulfill({ status: 200, contentType: "text/html", headers: { "X-Measured-At": String(Date.now()) }, body }));
+		try {
+			await page.goto(`${app.base}/ui/targets/1`, { waitUntil: "load" });
+			await waitForVisualStability(page);
+			const dashboard = await measureHeader(page);
+			await page.click("#target-network-diagnostics-tab");
+			await page.waitForSelector("#target-network-diagnostics-pane .hop-table", { state: "visible" });
+			await waitForVisualStability(page);
+			const diagnostics = await measureHeader(page);
+			assert.deepEqual(diagnostics, dashboard, `header block differs: dashboard ${JSON.stringify(dashboard)} vs diagnostics ${JSON.stringify(diagnostics)}`);
 		} finally {
 			await context.close();
 		}
