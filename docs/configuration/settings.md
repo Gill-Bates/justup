@@ -103,6 +103,7 @@ statistics, the **Flush queue** availability and recent log entries update live 
 authenticated Server-Sent Events stream while connected; if the stream is interrupted, the status
 line notes that displayed data may be stale. Filter the **Delivery Queue Log** by **Status** and
 **Channel**, and use pagination for older entries.
+A log entry that belongs to an alert links to its target at the time range of that event.
 
 **Flush queue** deletes pending and failed entries after confirmation. It stays disabled while
 the queue state is unknown, when there are no entries to flush, and while a flush is running.

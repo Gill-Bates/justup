@@ -19,7 +19,9 @@ import { applyScrollbarMode, probeScrollbar, SCROLLBAR_MODES, waitForVisualStabi
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TARGET_ACTIONS = readFileSync(path.join(ROOT, "app", "templates", "target_form.html"), "utf8")
-	.match(/<div class="ui-form-actions sticky-actions sticky-actions--always[^>]*>[\s\S]*?<\/div>/)?.[0];
+	.match(/<div class="ui-form-actions sticky-actions sticky-actions--always[^>]*>[\s\S]*?<\/div>/)?.[0]
+	// target-form.js enables Save once its submit handler is bound; this static page loads no script.
+	.replace(/ disabled>/g, ">");
 const ALERT_FILTER_ACTIONS = readFileSync(path.join(ROOT, "app", "templates", "notifications", "_alerts_panel.html"), "utf8")
 	.match(/<div class="ui-form-actions sticky-actions[^>]*>[\s\S]*?<\/div>/)?.[0]
 	.replace(/\{%[\s\S]*?%\}/g, "");

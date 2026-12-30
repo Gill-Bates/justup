@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -26,8 +27,8 @@ from app.api import users as users_api
 from app.api.auth import get_current_user
 from app.db import sqlite as sqlite_db
 from app.models.users import RequiredPasswordChangeRequest, hash_password, hash_token, new_token, verify_password
+from app.utils import backup as backup_mod
 from app.utils import bootstrap, bootstrap_credentials, crypto
-from app.utils.backup import BACKUP_DIRECTORIES
 from tests import _support
 
 _STUB_HASH = "stub-hash"  # not a credential; never verified
@@ -328,7 +329,8 @@ def test_credentials_file_is_private_and_banner_repeats_every_start(conn, pendin
     assert first not in "\n".join(r.getMessage() for r in caplog.records)
     row = sqlite_db.get_user_by_username(conn, "admin")
     assert first not in str(tuple(row))  # the database holds only the hash
-    assert pending_file.name not in BACKUP_DIRECTORIES
+    with pytest.raises(backup_mod.BackupError, match="Unexpected content"):
+        backup_mod.validate_members([tarfile.TarInfo(f"data/{pending_file.name}")])
     assert pending_file.parent.name == "data"  # data root, outside sqlite/tsdb/pdf_reports
 
 

@@ -41,20 +41,17 @@ PGID=${PGID:-1000}
 
 echo "📋 Running with UID=$PUID, GID=$PGID"
 
-if ! [[ "$PUID" =~ ^[0-9]+$ && "$PGID" =~ ^[0-9]+$ ]]; then
-    echo "Error: PUID and PGID must be numeric" >&2
+# No leading zeros: usermod would read 010001 as 10001 while a string compare would not.
+if ! [[ "$PUID" =~ ^[1-9][0-9]*$ && "$PGID" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: PUID and PGID must be positive integers without leading zeros" >&2
     exit 1
 fi
 
-if [[ "$PUID" =~ ^0+$ || "$PGID" =~ ^0+$ ]]; then
-    echo "Error: PUID and PGID must be non-zero" >&2
-    exit 1
-fi
-
-# Fixed identity of the Nmap worker (docker/Dockerfile); the web user must never share it.
-NMAP_ID=10001
-if [ "$PUID" = "$NMAP_ID" ] || [ "$PGID" = "$NMAP_ID" ]; then
-    echo "Error: PUID and PGID must differ from the reserved Nmap worker id $NMAP_ID" >&2
+# The web user must never share the identity of the Nmap worker (docker/Dockerfile).
+NMAP_UID=$(id -u justup-nmap)
+NMAP_GID=$(id -g justup-nmap)
+if [ "$PUID" = "$NMAP_UID" ] || [ "$PGID" = "$NMAP_GID" ]; then
+    echo "Error: PUID and PGID must differ from the reserved Nmap worker ids $NMAP_UID:$NMAP_GID" >&2
     exit 1
 fi
 
@@ -85,22 +82,32 @@ REQUIRED_DIRS=(/app/data /app/data/sqlite /app/data/tsdb /app/data/pdf_reports /
 # create entries inside a bind mount owned by another UID.
 # A changed PUID/PGID must also remap existing files; avoid this scan on normal restarts.
 if [ "$(stat -c '%u:%g' /app/data)" != "$PUID:$PGID" ]; then
+    # Without DAC_OVERRIDE, root can only enter a foreign 0700 directory after owning it.
+    find /app/data -type d -exec chown -h 0:0 {} \;
     chown -R "$PUID:$PGID" /app/data
 fi
 
-# Create as the service user so the result does not depend on root's capabilities.
+# Create and inspect as the service user: root cannot search a 0700 mount it just handed over.
 for dir in "${REQUIRED_DIRS[@]}"; do
-    if [ ! -d "$dir" ]; then
+    if ! gosu justup test -d "$dir"; then
         echo "📁 Creating directory: $dir"
         gosu justup mkdir -p "$dir"
     fi
 done
 
+# Separate mounts (e.g. the pdf_reports tmpfs) can have their own owner.
+foreign_dirs=()
 for dir in "${REQUIRED_DIRS[@]}"; do
-    if [ "$(stat -c '%u:%g' "$dir")" != "$PUID:$PGID" ]; then
-        chown "$PUID:$PGID" "$dir"
+    owner=$(gosu justup stat -c '%u:%g' "$dir")
+    if [ "$owner" != "$PUID:$PGID" ]; then
+        foreign_dirs+=("$dir")
     fi
 done
+if [ "${#foreign_dirs[@]}" -gt 0 ]; then
+    chown 0:0 /app/data
+    chown "$PUID:$PGID" "${foreign_dirs[@]}"
+    chown "$PUID:$PGID" /app/data
+fi
 
 # UID/GID remapping must also leave the service home writable.
 if [ -d /home/justup ] && [ "$(stat -c '%u:%g' /home/justup)" != "$PUID:$PGID" ]; then
@@ -113,7 +120,7 @@ if ! gosu justup test -w /app/data; then
 fi
 
 # Check if database exists (informational only)
-if [ ! -f /app/data/sqlite/justup.db ]; then
+if ! gosu justup test -f /app/data/sqlite/justup.db; then
     echo "📦 First run detected – database will be initialized."
 fi
 
@@ -130,7 +137,7 @@ echo ""
 # which runs below without raw-socket rights.
 export JUSTUP_NMAP_SOCKET=${JUSTUP_NMAP_SOCKET:-/run/justup/nmap.sock}
 /usr/local/bin/nmap-worker.sh &
-echo "🔎 Nmap worker supervisor started (status: /run/justup-nmap.status)"
+echo "🔎 Nmap worker supervisor started (status: ${NMAP_WORKER_STATUS_FILE:-/run/justup-nmap.status})"
 
 # ------------------------------------------------------------------
 # Drop privileges and exec

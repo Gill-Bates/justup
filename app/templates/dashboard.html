@@ -45,13 +45,13 @@
 				{# Hand-written item: the JS hooks (id, role, aria-live) need it. Loading is S6 (word, aria-busy, no dot); the script swaps in the S3 dot (DC-STATE-1). #}
 				{% if status_id %}<span id="{{ status_id }}" class="ju-status-item dashboard-monitor-status ms-auto" role="status" aria-live="polite" aria-busy="true">Loading</span>{% endif %}
 			</div>
-			<div class="card-body dashboard-widget-body dashboard-monitor-body{% if status_id %} dashboard-monitor-body--compact{% endif %}" tabindex="0" role="region" aria-label="{{ title }} details" aria-live="polite"><span aria-label="Loading">–</span></div>
+			<div class="card-body dashboard-widget-body dashboard-monitor-body{% if status_id %} dashboard-monitor-body--compact{% endif %}" tabindex="0" role="region" aria-label="{{ title }} details" aria-live="polite"><span aria-hidden="true">–</span><span class="visually-hidden">Loading</span></div>
 		</section>
 	</div>
 	{% endmacro %}
 	<div class="grid-stack dashboard-grid dashboard-grid--loading" id="dashboard-grid" data-is-admin="{{ 'true' if user.is_admin else 'false' }}">
 
-		<!-- Four independently movable status heroes. -->
+		{# Four independently movable status heroes. #}
 		<div class="grid-stack-item" gs-id="status-online" data-widget-id="status-online">
 			<div class="grid-stack-item-content">
 				<button type="button" class="dashboard-widget-handle" hidden
@@ -121,7 +121,7 @@
 			</div>
 		</div>
 
-		<!-- quality -->
+		{# quality #}
 		<div class="grid-stack-item" gs-id="quality" data-widget-id="quality">
 			<div class="grid-stack-item-content">
 				<button type="button" class="dashboard-widget-handle" hidden aria-label="Move or resize widget: Monitor quality. Arrow keys move it, Shift with arrow keys resizes it.">
@@ -131,7 +131,7 @@
 			</div>
 		</div>
 
-		<!-- downtime -->
+		{# downtime #}
 		<div class="grid-stack-item" gs-id="downtime" data-widget-id="downtime">
 			<div class="grid-stack-item-content">
 				<button type="button" class="dashboard-widget-handle" hidden aria-label="Move or resize widget: Downtime overview (24h). Arrow keys move it, Shift with arrow keys resizes it.">
@@ -143,7 +143,7 @@
 							<span class="badge bg-danger d-none" id="downtime-count-badge"></span>
 						</div>
 						<div class="card-body dashboard-widget-body dashboard-widget-body--flush" id="downtime-content">
-							<!-- Downtime Table -->
+							{# Downtime Table #}
 							<div id="downtime-table-container" class="ju-table-viewport dashboard-downtime-table d-none" tabindex="0" role="region" aria-label="Downtime overview (24h) table">
 								<table class="table table-sm table-hover align-middle rtable ju-data-table mb-0 table-clickable">
 									<thead class="table-light sticky-top">
@@ -163,25 +163,25 @@
 								<span id="downtime-page-status" aria-live="polite"></span>
 								<button id="downtime-next" type="button" class="btn btn-sm btn-outline-secondary">Next</button>
 							</nav>
-							<!-- Empty State: All systems operational -->
+							{# Empty State: All systems operational #}
 							<div id="downtime-success" class="dashboard-widget-empty text-success d-none">
 								<span class="material-icons fs-1 d-block mb-2" aria-hidden="true">check_circle</span>
 								<p class="mb-0">All systems operational</p>
 								<small class="text-body-secondary">No downtime in the last 24 hours.</small>
 							</div>
-							<!-- Empty State: No metrics -->
+							{# Empty State: No metrics #}
 							<div id="downtime-empty" class="dashboard-widget-empty text-body-secondary d-none">
 								<span class="material-icons fs-1 d-block mb-2" aria-hidden="true">trending_down</span>
 								<p class="mb-0">No metrics available yet.</p>
 								<small>Data will appear once monitoring starts collecting metrics.</small>
 							</div>
-							<!-- Error State: request failed -->
+							{# Error State: request failed #}
 							<div id="downtime-error" class="dashboard-widget-empty text-danger d-none" role="alert">
 								<span class="material-icons fs-1 d-block mb-2" aria-hidden="true">error_outline</span>
 								<p class="mb-0">Downtime data could not be loaded.</p>
 								<small class="text-body-secondary">The next refresh retries automatically.</small>
 							</div>
-							<!-- Loading State -->
+							{# Loading State #}
 							<div id="downtime-loading" class="dashboard-widget-empty text-body-secondary">
 								<div class="spinner-border spinner-border-sm text-body-secondary" role="status">
 									<span class="visually-hidden">Loading...</span>

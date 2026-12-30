@@ -10,13 +10,12 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
 import os
 import signal
-import tarfile
 import tempfile
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -49,26 +48,23 @@ from ..services.notifications.email_template import (
 from ..services.notifications.smtp_settings import load_public_smtp_settings
 from ..utils import maintenance
 from ..utils.backup import (
-    BACKUP_DIRECTORIES,
     MAX_BACKUP_UPLOAD_BYTES,
+    SCOPE_METRICS,
+    SCOPE_SETTINGS,
     BackupError,
-    RestoreFailedError,
-    apply_restore,
     extract_backup,
     inspect_backup_archive,
-    serialize_backup_manifest,
-    snapshot_pdf_reports,
-    snapshot_sqlite_dir,
     validate_staged_database,
 )
 from ..utils.backup_encryption import (
     BACKUP_SUFFIX,
     BackupEncryptionUnavailableError,
     decrypt_archive,
-    encrypt_archive,
     encryption_backend,
     validate_password,
 )
+from ..utils.backup_pipeline import create_backup_file
+from ..utils.backup_restore import RestoreFailedError, RestoreResult, apply_restore, restore_workspace
 from ..utils.client_ip import audit_client_ip
 from ..utils.constants import (
     DEFAULT_GEOIP_AUTO_UPDATE,
@@ -650,21 +646,16 @@ async def get_db_health(request: Request, quick_check: bool = False, _admin=Depe
 @router.post("/backup", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
 def create_backup(
     request: Request,
-    scope: Literal["settings", "settings_metrics_7d", "all"] = Query(default="all"),
+    scope: Literal["settings", "settings_metrics_7d"] = Query(default=SCOPE_SETTINGS),
     conn=Depends(get_conn),
     _admin=Depends(require_admin),
     backup_password: str = Form(...),
 ):
     """
-    Create a backup of the data/ directory.
+    Create a signed, password-encrypted backup of the settings, optionally with 7 days of metrics.
 
-    Uses POST because this operation has side effects (snapshot and file creation).
-
-    Returns an authenticated password-encrypted archive. The password is not stored.
-
-    Uses a temporary file to avoid OOM on large datasets.
-    SQLite databases enter the archive as online-backup snapshots (consistent while writers are active),
-    never as a raw copy of the live file.
+    Uses POST because this operation has side effects. The password is not stored.
+    The archive is built in a temporary directory to avoid OOM on large datasets.
     """
     data_dir = request.app.state.data_dir
     try:
@@ -679,61 +670,17 @@ def create_backup(
         raise HTTPException(status_code=404, detail="Data directory not found")
 
     _log.info("Creating backup of %s (scope=%s)", data_dir, scope)
-    if scope == "settings":
-        selected_dirs = ("sqlite",)
-        tsdb_max_age_days = None
-    elif scope == "settings_metrics_7d":
-        selected_dirs = ("sqlite", "tsdb")
-        tsdb_max_age_days = 7
-    else:
-        selected_dirs = BACKUP_DIRECTORIES
-        tsdb_max_age_days = None
-
     temporary = tempfile.TemporaryDirectory(prefix="justup-backup-")
-    tmp_path = Path(temporary.name) / "archive.tar.bz2"
     encrypted_path = Path(temporary.name) / f"archive{BACKUP_SUFFIX}"
 
     try:
-        # A work section keeps a restore from swapping the directories while they are being read
-        with (
-            maintenance.work_section(),
-            tempfile.TemporaryDirectory(prefix="justup-backup-snapshot-") as snapshot_root,
-            tarfile.open(tmp_path, mode="w:bz2") as tar,
-        ):
-            sqlite_snapshot: Path | None = None
-            # Only backup selected directories (sqlite, optional tsdb/pdf_reports)
-            # Other files like GeoLite2-City.mmdb are excluded
-            for subdir in selected_dirs:
-                subdir_path = data_dir / subdir
-                if not subdir_path.exists():
-                    if subdir == "sqlite":
-                        raise BackupError("Backup failed: application database directory is missing")
-                    continue
-                if subdir == "sqlite":
-                    snapshot = Path(snapshot_root) / "sqlite"
-                    snapshot_sqlite_dir(subdir_path, snapshot)
-                    subdir_path = snapshot
-                    sqlite_snapshot = snapshot / "justup.db"
-                elif subdir == "tsdb":
-                    snapshot = Path(snapshot_root) / "tsdb"
-                    tsdb_db.snapshot_tsdb(subdir_path, snapshot, max_age_days=tsdb_max_age_days)
-                    subdir_path = snapshot
-                elif subdir == "pdf_reports":
-                    snapshot = Path(snapshot_root) / "pdf_reports"
-                    snapshot_pdf_reports(subdir_path, snapshot)
-                    subdir_path = snapshot
-                tar.add(subdir_path, arcname=f"data/{subdir}")
-                _log.debug("Added %s to backup", subdir)
-            if sqlite_snapshot is None or not sqlite_snapshot.is_file():
-                raise BackupError("Backup failed: application database data/sqlite/justup.db is missing")
-            manifest_bytes = serialize_backup_manifest(sqlite_snapshot)
-            manifest = tarfile.TarInfo("data/backup-manifest.json")
-            manifest.size = len(manifest_bytes)
-            tar.addfile(manifest, io.BytesIO(manifest_bytes))
-
-        encrypt_archive(tmp_path, encrypted_path, backup_password)
-        tmp_path.unlink()
-
+        create_backup_file(
+            db_path=request.app.state.db_path,
+            data_dir=data_dir,
+            destination=encrypted_path,
+            include_metrics=scope == SCOPE_METRICS,
+            password=backup_password,
+        )
         file_size = encrypted_path.stat().st_size
 
         now = utcnow()
@@ -787,8 +734,8 @@ class RestoreBusyError(Exception):
     """Other database users did not finish in time, so the restore was not started."""
 
 
-def _quiesced_swap(extracted: Path, data_dir: Path, conn) -> list[str]:
-    """Drain background work and database users (each bounded), then swap the directories.
+def _quiesced_swap(extracted: Path, data_dir: Path, conn, *, created_at: datetime) -> RestoreResult:
+    """Drain background work, database and TSDB users (each bounded), then swap in the backup.
 
     Both refusals are lifted again on every failure that leaves the original data in place. After a
     successful swap (or a failed rollback) they stay active until the process restarts.
@@ -801,8 +748,11 @@ def _quiesced_swap(extracted: Path, data_dir: Path, conn) -> list[str]:
         if not sqlite_db.begin_quiesce(keep=[conn], timeout=RESTORE_QUIESCE_TIMEOUT_SECONDS):
             raise RestoreBusyError(f"database users did not finish within {RESTORE_QUIESCE_TIMEOUT_SECONDS}s")
         try:
-            sqlite_db.close_connection(conn)  # this request's own handle; the swap replaces its files
-            restored = apply_restore(extracted, data_dir)
+            with tsdb_db.drain_tsdb(data_dir / "tsdb", timeout=RESTORE_QUIESCE_TIMEOUT_SECONDS) as drained:
+                if not drained:
+                    raise RestoreBusyError(f"metrics users did not finish within {RESTORE_QUIESCE_TIMEOUT_SECONDS}s")
+                sqlite_db.close_connection(conn)  # this request's own handle; the swap replaces its files
+                restored = apply_restore(extracted, data_dir, created_at=created_at)
             # Data is now replaced: advance the generation so pre-restore in-flight work is stale.
             maintenance.confirm_data_replaced()
             keep_blocked = True
@@ -899,24 +849,23 @@ async def restore_backup(
         )
         _log.info("Restoring backup %s to %s", filename, data_dir)
 
-        def _extract_and_swap() -> tuple[list[str], int]:
+        def _extract_and_swap() -> tuple[RestoreResult, int]:
             # Reject a second concurrent restore before any extraction begins.
             if not _RESTORE_GUARD.acquire(blocking=False):
                 raise RestoreBusyError("another restore is already in progress")
             try:
-                # Stage inside data_dir so the final swap is a same-filesystem rename
-                data_dir.mkdir(parents=True, exist_ok=True)
-                with tempfile.TemporaryDirectory(prefix=".restore_staging_", dir=data_dir) as tmpdir:
-                    # Validates structure and the integrity of every contained database before anything is touched
-                    extracted = extract_backup(archive_path, Path(tmpdir), manifest=manifest)
+                # Staged inside data_dir so the final swap is a same-filesystem rename
+                with restore_workspace(data_dir) as workspace:
+                    # Validates structure, hashes and the database before anything is touched
+                    extracted = extract_backup(archive_path, workspace / "new", manifest=manifest)
                     schema_version = validate_staged_database(extracted)
-                    restored = _quiesced_swap(extracted, data_dir, conn)
-                    return restored, schema_version
+                    created_at = datetime.fromisoformat(manifest["created_at"])
+                    return _quiesced_swap(extracted, data_dir, conn, created_at=created_at), schema_version
             finally:
                 _RESTORE_GUARD.release()
 
         try:
-            restored_dirs, schema_version = await asyncio.to_thread(_extract_and_swap)
+            result, schema_version = await asyncio.to_thread(_extract_and_swap)
         except RestoreBusyError as exc:
             _log.warning("Restore aborted: %s", exc)
             raise HTTPException(
@@ -934,14 +883,15 @@ async def restore_backup(
                 ) from exc
             raise HTTPException(
                 status_code=500,
-                detail=f"Restore AND rollback failed! Manual intervention required. Backup at: {exc.rollback_dir}",
+                detail=(
+                    "Restore AND rollback failed! Restart the application to retry the recovery. "
+                    f"The data is kept at: {exc.rollback_dir}"
+                ),
             ) from exc
-        _log.info(
-            "Restored %d directories: %s (schema %d)",
-            len(restored_dirs),
-            ", ".join(restored_dirs),
-            schema_version,
+        metrics_summary = (
+            f"Metrics kept for {result.metrics_kept} target(s), filled from the backup for {result.metrics_filled}."
         )
+        _log.info("Backup restored (schema %d). %s", schema_version, metrics_summary)
     finally:
         await file.close()
         await asyncio.to_thread(temporary.cleanup)
@@ -963,7 +913,9 @@ async def restore_backup(
 
     return {
         "ok": True,
-        "message": "Backup compatible. Restore successful. Application is restarting...",
+        "message": f"Restore successful. {metrics_summary} Application is restarting...",
+        "metrics_kept": result.metrics_kept,
+        "metrics_filled": result.metrics_filled,
         "backup_schema_version": schema_version,
         "current_schema_version": schema_version,
     }

@@ -22,8 +22,10 @@ docker compose --env-file .env -f docker/docker-compose.yml ps
 The supplied file has these operational defaults:
 
 - The container is named `justup` and restarts unless you stop it.
-- `./:/app/data` stores data in the repository's `docker/` directory, relative to
-  the Compose file. Use the same mount after updates or when moving the stack.
+- `./data:/app/data` stores data in a `data/` directory next to the Compose file
+  (`docker/data/` in the repository). If your stack still mounts `./`, stop it and move
+  only the justUp! data into `data/` before switching the mount.
+- `PUID` and `PGID` default to `1000`; set them in `.env` to change them.
 - PDF reports use a 256 MiB temporary filesystem and are lost when the container
   is stopped or replaced. Download reports you need to keep.
 - No port is published. For host-local access, add
@@ -56,7 +58,12 @@ deleting the data directory.
 
 ## Ping and traceroute
 
-Keep the supplied `NET_RAW` capability for ping and traceroute. If these checks
+Keep the supplied `NET_RAW` capability for ping and traceroute. Because the stack
+sets `no-new-privileges`, the `ping` file capability has no effect: ping uses
+unprivileged ICMP sockets, which the kernel setting `net.ipv4.ping_group_range`
+must allow for `PGID`. Docker Engine normally allows all groups. If it does not on
+your host, add `sysctls: ["net.ipv4.ping_group_range=0 2147483647"]` under
+`services.justup`. If these checks
 fail while HTTP works, check the container's network permissions and outbound
 filtering. Remote routers may also ignore probes.
 

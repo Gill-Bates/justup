@@ -11,24 +11,14 @@ services:
         max-size: "50m"
         max-file: "5"
     environment:
-      PUID: 1000
-      PGID: 1000
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
       LOG_LEVEL: INFO
       TRUSTED_PROXIES: ${UPMON_TRUSTED_PROXIES:-}
     volumes:
-      - ./:/app/data
+      - ./data:/app/data
     tmpfs:
-      - /app/data/pdf_reports:size=256m,mode=0700,uid=1000,gid=1000
-    healthcheck:
-      test:
-        - CMD
-        - python3
-        - -c
-        - "import os,urllib.request as u; u.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('JUSTUP_PORT', 8000), timeout=3)"
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
+      - /app/data/pdf_reports:size=256m,mode=0700,uid=${PUID:-1000},gid=${PGID:-1000}
     cap_drop:
       - ALL
     cap_add:
@@ -36,6 +26,6 @@ services:
       - FOWNER # usermod/groupmod rewrite /etc/passwd and /etc/group
       - SETUID # gosu drops to the service user
       - SETGID
-      - NET_RAW # ping file capability and Nmap raw sockets; the entrypoint also hands it, and only it, to the Nmap worker (UDP scans)
+      - NET_RAW # ping's file capability needs it to exec (ignored under no-new-privileges); only the Nmap worker gets it
     security_opt:
       - no-new-privileges:true

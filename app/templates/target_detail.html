@@ -43,7 +43,7 @@
 		</section>
 	</div>
 
-	<!-- Server-rendered config for JS (no inline script, no |safe, XSS-safe) -->
+	{# Server-rendered config for JS (no inline script, no |safe, XSS-safe) #}
 	<div id="target-config" class="d-none" data-target-id="{{ target.id }}"
 		data-raw-retention-days="{{ rollup_days.raw }}"
 		data-use-utc="{{ 'true' if use_utc else 'false' }}" data-pdf-page-size="{{ pdf_page_size or 'a4' }}"
@@ -51,8 +51,8 @@
 		data-udp-ports="{{ target.udp_ports or '' }}"
 		data-sla-enabled="{{ 'true' if target.sla_enabled else 'false' }}"
 		data-sla-availability="{{ target.sla_availability_pct if target.sla_availability_pct is not none else 99.9 }}"
-		data-sla-response-time="{{ target.sla_response_time_ms if target.sla_response_time_ms is not none else 500 }}"
-		data-sla-ping-latency="{{ target.sla_ping_latency_ms if target.sla_ping_latency_ms is not none else 100 }}"
+		data-sla-response-time="{{ target.sla_response_time_ms if target.sla_response_time_ms is not none else default_sla_response_ms }}"
+		data-sla-ping-latency="{{ target.sla_ping_latency_ms if target.sla_ping_latency_ms is not none else default_sla_ping_ms }}"
 		data-enable-http="{{ 'true' if target.enable_http_check else 'false' }}"
 		data-enable-ping="{{ 'true' if target.enable_ping else 'false' }}"
 		data-enable-tcp="{{ 'true' if target.enable_tcp_connect else 'false' }}"

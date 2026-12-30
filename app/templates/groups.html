@@ -40,11 +40,11 @@
 						<td data-label="" class="actions-cell">
 							<div class="action-buttons">
 								<button type="button" class="btn btn-sm btn-icon btn-outline-secondary js-edit-group" data-bs-toggle="modal"
-									data-bs-target="#groupModal" title="Edit" aria-label="Edit group">
+									data-bs-target="#groupModal" title="Edit" aria-label="Edit group {{ group.name }}">
 									<span class="material-icons" aria-hidden="true">edit</span>
 								</button>
 								<button type="button" class="btn btn-sm btn-icon btn-outline-danger js-delete-group"
-									title="{% if group.target_count > 0 %}Group has targets{% else %}Delete{% endif %}" aria-label="Delete group"
+									title="{% if group.target_count > 0 %}Group has targets{% else %}Delete{% endif %}" aria-label="Delete group {{ group.name }}"
 									{% if group.target_count> 0 %}disabled{% endif %}>
 									<span class="material-icons" aria-hidden="true">delete</span>
 								</button>

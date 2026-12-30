@@ -5,8 +5,8 @@ Signal and display options in [Settings](settings.md).
 
 For Docker Compose, `.env` supplies values for substitution into the Compose
 file; it does not automatically pass every variable into the container. The
-supplied stack reads `JUSTUP_IMAGE` and `UPMON_TRUSTED_PROXIES`, but sets
-`PUID`, `PGID` and `LOG_LEVEL` directly under `services.justup.environment`.
+supplied stack reads `JUSTUP_IMAGE`, `PUID`, `PGID` and `UPMON_TRUSTED_PROXIES`, but sets
+`LOG_LEVEL` directly under `services.justup.environment`.
 To change another option, add or edit it there. Recreate the container with
 `docker compose --env-file .env -f docker/docker-compose.yml up -d` to apply
 environment changes; a plain restart keeps the old container environment.
@@ -59,8 +59,8 @@ reverse proxy; adjust the mapping if you change `JUSTUP_PORT`.
 | `JUSTUP_DATA_DIR` | `/app/data` | Application data directory. Keep this image default and mount your storage there. |
 | `PUID`, `PGID` | `1000` | Numeric user and group IDs for the service and data ownership. Zero and the reserved Nmap worker ID `10001` are rejected. |
 
-Choose IDs that can write to your dedicated data mount. If you change them,
-update the PDF temporary filesystem's `uid` and `gid` in Compose too. Startup may
+Choose IDs that can write to your dedicated data mount. The supplied Compose file
+applies them to the PDF temporary filesystem too. Startup may
 change ownership recursively within the data mount when its owner differs.
 
 ## signal-cli

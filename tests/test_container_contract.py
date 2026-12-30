@@ -9,9 +9,12 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path, PurePosixPath
+
+import pytest
 
 from tests import _support
 
@@ -31,6 +34,27 @@ def test_entrypoint_requires_gosu_and_ends_with_privilege_drop():
     assert text.rstrip().splitlines()[-1].strip() == 'exec gosu justup "$@"'
     # No branch may exec the application as root.
     assert [line for line in text.splitlines() if line.strip().startswith("exec ") and "gosu" not in line] == []
+
+
+@pytest.mark.parametrize(
+    ("puid", "pgid", "accepted"),
+    [
+        ("1000", "1000", True),
+        ("010001", "1000", False),
+        ("1000", "010001", False),
+        ("0", "1000", False),
+        ("10001", "1000", False),
+        ("1000", "10001", False),
+    ],
+)
+def test_entrypoint_rejects_ids_that_usermod_would_map_onto_root_or_the_worker(puid, pgid, accepted):
+    text = ENTRYPOINT.read_text()
+    check = text[text.index("PUID=${PUID:-1000}") : text.index("if ! command -v gosu")]
+    script = f"set -e\nid() {{ echo 10001; }}\n{check}"
+    result = subprocess.run(
+        ["bash", "-c", script], env={**os.environ, "PUID": puid, "PGID": pgid}, capture_output=True, check=False
+    )
+    assert (result.returncode == 0) is accepted
 
 
 def test_dockerfile_uses_renamed_entrypoint_and_pyproject_is_single_manifest():

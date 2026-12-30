@@ -20,7 +20,7 @@ import statistics
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -272,6 +272,25 @@ def purge_tsdb(tsdb_dir: Path) -> bool:
     return True
 
 
+def target_files(tsdb_dir: Path) -> dict[int, Path]:
+    """Map target id to its store file."""
+    if not _exists(tsdb_dir):
+        return {}
+    matches = ((re.fullmatch(r"target-([1-9][0-9]*)\.db", path.name), path) for path in tsdb_dir.iterdir())
+    return {int(match[1]): path for match, path in matches if match}
+
+
+def has_samples(path: Path, *, since: datetime, until: datetime) -> bool | None:
+    """Whether a store file holds a sample in the window; None if it cannot be read."""
+    start, end = _bounds(since, until)
+    try:
+        with open_store(path, options=_OPTIONS, read_only=True, create=False) as store:
+            return any(store.read(series.series_id, start, end, limit=1) for series in store.list_series())
+    except (TsdbError, SqliteToolkitError, sqlite3.Error, OSError) as exc:
+        _log.warning("Metrics file %s cannot be read: %s", path.name, exc)
+        return None
+
+
 def delete_target(tsdb_dir: Path, target_id: int, *, drained: bool = False) -> bool:
     """Remove a target's store; drained=True requires the caller to hold drain_tsdb."""
     if not drained:
@@ -289,13 +308,23 @@ def delete_target(tsdb_dir: Path, target_id: int, *, drained: bool = False) -> b
         return False
 
 
-def snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None = None) -> int:
-    """Back up each target with the native verified backup API; failures propagate."""
+class DamagedMetricsError(Exception):
+    """A target's metrics file or its copy is damaged."""
+
+    def __init__(self, target_id: int) -> None:
+        super().__init__(f"metrics of target {target_id} are damaged")
+        self.target_id = target_id
+
+
+def snapshot_tsdb(
+    tsdb_dir: Path, dest: Path, *, max_age_days: int | None = None, target_ids: Collection[int] | None = None
+) -> int:
+    """Back up the target stores (all, or ``target_ids``) and verify every copy; failures propagate."""
     with file_user(tsdb_dir):
-        return _snapshot_tsdb(tsdb_dir, dest, max_age_days=max_age_days)
+        return _snapshot_tsdb(tsdb_dir, dest, max_age_days=max_age_days, target_ids=target_ids)
 
 
-def _snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None = None) -> int:
+def _snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None, target_ids: Collection[int] | None) -> int:
     dest.mkdir(mode=0o700, parents=True, exist_ok=True)
     copied = 0
     if not _exists(tsdb_dir):
@@ -309,18 +338,26 @@ def _snapshot_tsdb(tsdb_dir: Path, dest: Path, *, max_age_days: int | None = Non
             raw_max_age_us=age_us,
             rollup_max_age_us=tuple((width, age_us) for width in _OPTIONS.rollup_widths_us),
         )
-    for source in sorted(tsdb_dir.iterdir()):
-        if re.fullmatch(r"target-[1-9][0-9]*\.db", source.name) is None:
+    for target_id, source in sorted(target_files(tsdb_dir).items()):
+        if target_ids is not None and target_id not in target_ids:
             continue
         destination = dest / source.name
-        with open_store(source, options=_OPTIONS, read_only=True, create=False) as store:
-            if retention is None:
-                store.backup(destination)
-            else:
-                store.backup(destination, retention=retention)
-        # Native backups use DELETE mode; reopening the new copy makes it readable by WAL-only stores.
-        with open_store(destination, options=_OPTIONS, create=False):
-            pass
+        try:
+            with open_store(source, options=_OPTIONS, read_only=True, create=False) as store:
+                if retention is None:
+                    store.backup(destination)
+                else:
+                    store.backup(destination, retention=retention)
+            # Native backups use DELETE mode; reopening the new copy makes it readable by WAL-only stores.
+            # The native backup checks SQLite pages only; verify() also decodes every chunk.
+            with open_store(destination, options=_OPTIONS, create=False) as store:
+                report = store.verify()
+        except StoreBusyError:
+            raise
+        except (TsdbError, SqliteToolkitError, sqlite3.Error) as exc:
+            raise DamagedMetricsError(target_id) from exc
+        if not report.ok:
+            raise DamagedMetricsError(target_id)
         copied += 1
     return copied
 

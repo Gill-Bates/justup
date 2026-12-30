@@ -23,7 +23,9 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="bash is re
 
 # Stand-in worker: binds the Unix socket like the real one, lives LIFETIME seconds, then exits.
 FAKE_WORKER = """
-import os, socket, sys, time
+import os, signal, socket, sys, time
+if os.environ.get("FAKE_IGNORE_TERM") == "1":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if os.environ.get("FAKE_BIND") == "1":
     server = socket.socket(socket.AF_UNIX)
     server.bind(os.environ["JUSTUP_NMAP_SOCKET"])
@@ -43,11 +45,13 @@ def run_supervisor(tmp_path: Path, *, bind: bool, lifetime: float, handshake_ok:
         "NMAP_WORKER_MAX_BACKOFF": "1",
         "FAKE_BIND": "1" if bind else "0",
         "FAKE_LIFETIME": str(lifetime),
+        "FAKE_IGNORE_TERM": "1" if limits.get("ignore_term") else "0",
         "FAKE_PYTHON": sys.executable,
         "FAKE_LAUNCHES": str(launches),
     }
     script = f"""
 source '{SCRIPT}'
+STOP_TIMEOUT=1
 launch_worker() {{
     rm -f "$JUSTUP_NMAP_SOCKET"
     echo x >> "$FAKE_LAUNCHES"
@@ -83,6 +87,17 @@ def test_socket_that_never_becomes_ready_times_out(tmp_path):
     assert launches == 2
     assert status["state"] == "failed"
     assert "not ready within 1s" in status["detail"]
+
+
+def test_worker_that_ignores_term_is_killed_and_the_failure_is_published(tmp_path):
+    result, status, launches = run_supervisor(
+        tmp_path, bind=False, lifetime=120, ready_timeout=1, max_failures=2, ignore_term=True
+    )
+    assert result.returncode == 1
+    assert launches == 2
+    assert status["state"] == "failed"
+    assert "not ready within 1s, gave up" in status["detail"]
+    assert "killing it" in result.stdout
 
 
 def test_failing_handshake_is_not_ready_even_with_a_socket(tmp_path):

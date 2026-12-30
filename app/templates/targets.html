@@ -36,7 +36,7 @@
 		<div id="targets-table" hx-get="/ui/fragments/targets-table" hx-trigger="load, refresh"
 			hx-include="#targets-page-state, #targets-scope-state" hx-swap="innerHTML">
 			<div class="text-center py-5">
-				<div class="spinner-border text-primary" role="status"></div>
+				<div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading targets…</span></div>
 			</div>
 		</div>
 		<div class="ui-empty text-center text-body-secondary" id="targets-search-empty" hidden>

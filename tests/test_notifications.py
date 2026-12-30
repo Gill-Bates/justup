@@ -536,7 +536,7 @@ def test_backup_snapshot_keeps_notifications_and_read_state(db, tmp_path: Path):
     conn.commit()
     snap = tmp_path / "snap"
     snap.mkdir()
-    backup_mod.snapshot_sqlite_dir(path.parent, snap)  # online backup: includes uncheckpointed WAL data
+    backup_mod.snapshot_database(path, snap / path.name)  # online backup: includes uncheckpointed WAL data
     restored = sqlite_db.connect(snap / "n.db")
     try:
         sqlite_db.init_schema(restored)  # what the restarted application does after a restore

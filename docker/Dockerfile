@@ -7,9 +7,8 @@
 ARG PYTHON_BASE=python:3.14-slim
 # Java LTS line of the signal-cli runtime; the newest patch of it is taken at build time.
 ARG JAVA_MAJOR=25
-# Rust toolchain of the libsignal build stage (both architectures). It must provide exactly the release in
-# libsignal's rust-toolchain file (1.98.1 for libsignal 0.103.0, checked inside the stage);
-# pinned by digest, since the stage compiles code that ends up in the image.
+# Rust toolchain of the libsignal build stage; it must match libsignal's rust-toolchain file (checked there).
+# Pinned by digest, since the stage compiles code that ends up in the image.
 ARG RUST_IMAGE=rust:1.98.1-slim-trixie@sha256:4cd829461bd5c4d511c32e269da9cb8929223b666519d8004e35fc8d1d771ab7
 
 # Default for the named build context `wheels`; it only lets the file parse without one.
@@ -43,7 +42,7 @@ RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
  && python - <<'PY' \
  && pip install --no-cache-dir --root-user-action=ignore --only-binary=:all: \
          /tmp/libs-wheels/sslyze-7.1.0-py3-none-any.whl -r /tmp/requirements-runtime.txt \
- && test "$(find /tmp/libs-wheels -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < /tmp/requirements-shared.txt)" \
+ && test "$(find /tmp/libs-wheels -maxdepth 1 -type f -name 'gillbates_*.whl' | wc -l)" -eq "$(wc -l < /tmp/requirements-shared.txt)" \
  && pip install --no-cache-dir --root-user-action=ignore \
          --no-deps --no-compile /tmp/libs-wheels/gillbates_*.whl \
  && pip check \
@@ -78,8 +77,9 @@ RUN rm -rf /usr/local/lib/python3.14/site-packages/pip* \
            /usr/local/lib/python3.14/site-packages/setuptools* \
            /usr/local/lib/python3.14/site-packages/wheel* \
            /usr/local/lib/python3.14/site-packages/_distutils_hack* \
+           /usr/local/lib/python3.14/site-packages/pkg_resources* \
            /usr/local/lib/python3.14/site-packages/distutils-precedence.pth \
- && find /usr/local/lib/python3.14/site-packages -type d -name "tests" -prune -exec rm -rf {} + || true
+ && find /usr/local/lib/python3.14/site-packages -type d -name "tests" -prune -exec rm -rf {} +
 
 
 # ──────────────────────────────────────────────────────────────
@@ -90,7 +90,7 @@ FROM deps-builder AS app-source
 COPY app/ app/
 COPY pyproject.toml ./
 # Remove __pycache__ directories
-RUN find app/ -type d -name "__pycache__" -prune -exec rm -rf {} + || true
+RUN find app/ -type d -name "__pycache__" -prune -exec rm -rf {} +
 
 # ──────────────────────────────────────────────────────────────
 # Stage 2a: Nmap (official stable release, built from the signature-verified source)
@@ -119,7 +119,7 @@ ARG NMAP_VERSION
 ARG NMAP_SOURCE_SHA256
 COPY tools/nmap-release.py /usr/local/bin/nmap-release.py
 # Everything below exists only in this stage: compiler, headers, gpg, the source tree.
-RUN apt-get update && apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates gnupg bzip2 build-essential libssl-dev pkg-config zlib1g-dev libpcre2-dev \
  && rm -rf /var/lib/apt/lists/*
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -222,8 +222,8 @@ EOF
 # ──────────────────────────────────────────────────────────────
 FROM ${PYTHON_BASE} AS signal-cli-src
 
-# latest release unless SIGNAL_CLI_VERSION is given (the release workflow
-# resolves it once, so both architectures install the same build).
+# Empty means latest, but that layer stays cached: pass a version or --no-cache-filter signal-cli-src
+# to refresh it. The release resolves it once for both architectures (the API is rate-limited).
 ARG SIGNAL_CLI_VERSION=""
 
 RUN <<'EOF'
@@ -294,7 +294,7 @@ host="$(rustc -vV | sed -n 's|host: ||p')"
 # The cross toolchain is only needed when the build host is not the target architecture.
 if [ "$host" = "$target" ]; then cross_pkgs=""; fi
 
-apt-get update && apt-get upgrade -y # Keep this! This is wanted!
+apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y # Keep this! This is wanted!
 # shellcheck disable=SC2086  # cross_pkgs is a deliberate word list
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates git clang libclang-dev cmake make protobuf-compiler libprotobuf-dev python3 file \
@@ -339,7 +339,7 @@ FROM ${PYTHON_BASE} AS signal-cli-dist
 ARG TARGETARCH
 
 # binutils (strip) exists only in this stage and never reaches the runtime image.
-RUN apt-get update && apt-get upgrade -y \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends binutils \
  && rm -rf /var/lib/apt/lists/*
 
@@ -438,7 +438,7 @@ FROM ${PYTHON_BASE} AS jre-builder
 ARG JAVA_MAJOR
 
 # binutils: jlink --strip-debug calls objcopy. Build-only, never copied to the runtime.
-RUN apt-get update && apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     gpg \
@@ -449,7 +449,7 @@ RUN apt-get update && apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-g
  && gpg --dearmor -o /usr/share/keyrings/adoptium.gpg /tmp/adoptium.key \
  && rm /tmp/adoptium.key \
  && echo "deb [signed-by=/usr/share/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb $(. /etc/os-release && echo "$VERSION_CODENAME") main" > /etc/apt/sources.list.d/adoptium.list \
- && apt-get update && apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+ && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     "temurin-${JAVA_MAJOR}-jdk" \
  && rm -rf /var/lib/apt/lists/*
 
@@ -466,10 +466,8 @@ RUN set -eu; \
     jlink --add-modules "$modules" --output /opt/java \
           --strip-debug --no-man-pages --no-header-files --compress zip-6; \
     # Guard: fail the build if a signal-cli update needs a module that is not in the runtime.
-    mkdir /tmp/classes && cd /tmp/classes; \
-    for jar in /opt/signal-cli/lib/*.jar; do jar xf "$jar"; done; \
-    find . -name module-info.class -delete; rm -rf META-INF/versions; \
-    deps="$(jdeps --ignore-missing-deps --print-module-deps .)"; \
+    # Jar by jar, so multi-release entries of the target Java version are analysed too.
+    deps="$(jdeps --multi-release "$JAVA_MAJOR" --ignore-missing-deps --print-module-deps /opt/signal-cli/lib/*.jar)"; \
     test -n "$deps"; \
     needed="$(printf '%s' "$deps" | tr ',' '\n')"; \
     /opt/java/bin/java --list-modules | sed 's/@.*//' | sort > /tmp/have; \
@@ -508,7 +506,7 @@ LABEL maintainer="Gill-Bates" \
 # 2. Security: Use capabilities instead of SUID for ping, remove SUID bit
 # 3. Generate the en_US.UTF-8 locale
 
-RUN apt-get update && apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates \
     libfreetype6 \
     libjpeg62-turbo \
@@ -547,6 +545,18 @@ RUN ln -s /opt/signal-cli/bin/signal-cli /usr/local/bin/signal-cli \
  && { grep '^JAVA_VERSION=' /opt/java/release; signal-cli --version; \
       ls /opt/signal-cli/lib | grep '^libsignal-client-'; } > /opt/COMPONENTS.txt \
  && rm -rf /tmp/hsperfdata_*
+
+# Fail the build if a bundled native library cannot be loaded with this image's system libraries.
+RUN python3 - <<'PY'
+import ctypes, glob, tempfile, zipfile
+
+for prefix, pattern in (("libsignal-client-", "libsignal_jni_"), ("sqlite-jdbc-", "org/sqlite/native/")):
+    (jar,) = glob.glob(f"/opt/signal-cli/lib/{prefix}*.jar")
+    with zipfile.ZipFile(jar) as archive, tempfile.TemporaryDirectory() as tmp:
+        (name,) = [n for n in archive.namelist() if n.startswith(pattern) and n.endswith(".so")]
+        ctypes.CDLL(archive.extract(name, tmp))
+    print(f"Loaded {name}")
+PY
 
 COPY --from=nmap-builder /out/usr/bin/nmap /usr/bin/nmap
 COPY --from=nmap-builder /out/usr/share/nmap /usr/share/nmap
@@ -623,8 +633,6 @@ RUN printf '%s\n' "${VCS_REF:-dev}" > /src/BUILD_INFO
 # Normalise to world-readable, owner-writable-only.
 RUN chmod -R u=rwX,go=rX /src/app
 
-# Country flags are served locally from the compiled gillbates-country-flags package at /flags.
-
 # Copy app metadata files (for auditability / license compliance, not used at runtime)
 COPY LICENSE CHANGELOG.md /app/
 
@@ -642,7 +650,7 @@ RUN mkdir -p \
       /app/data/geoip \
  && chown -R justup:justup /app/data
 
-# Entrypoint performs UID/GID setup, then hands off to gosu.
+# The entrypoint sets up UID/GID, starts the Nmap worker supervisor and drops privileges with gosu.
 COPY docker/entrypoint.sh /entrypoint.sh
 COPY docker/nmap-worker.sh /usr/local/bin/nmap-worker.sh
 RUN chmod 0755 /entrypoint.sh /usr/local/bin/nmap-worker.sh
@@ -652,7 +660,7 @@ EXPOSE 8000
 # Health-Check using Python (curl removed from runtime for security)
 # NOTE: Spawns Python interpreter (~30 MB RSS) per check. Acceptable at 30s intervals.
 # For lower overhead, use: CMD ["/src/app/justup-cli", "healthcheck"] if implemented.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD python -c "import os,sys,urllib.request; r=urllib.request.urlopen(f'http://localhost:{os.environ.get(\"JUSTUP_PORT\",8000)}/healthz',timeout=3); sys.exit(0 if r.status==200 else 1)"
 
 # Environment variables

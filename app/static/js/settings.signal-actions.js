@@ -187,6 +187,8 @@ function initUnlinkDeviceModal() {
             if (unlinked) refreshStatus();
         }
     });
+    const unlinkBtn = DOM.confirmUnlinkDeviceBtn();
+    if (unlinkBtn) unlinkBtn.disabled = false;
 
     if (modal && !modal.dataset.bound) {
         modal.dataset.bound = '1';
@@ -277,6 +279,8 @@ function initUnregisterModal() {
             e.preventDefault();
             unregisterPhone();
         });
+        const unregisterBtn = DOM.confirmUnregisterPhoneBtn();
+        if (unregisterBtn) unregisterBtn.disabled = false;
     }
 }
 

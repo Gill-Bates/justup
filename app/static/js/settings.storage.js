@@ -480,6 +480,7 @@ function bindPasswordPurge(cfg) {
     const { button, password: passwordInput, error: errorDiv, modal } = cfg;
     if (!form || !button || form.dataset[cfg.boundKey] === '1') return;
     form.dataset[cfg.boundKey] = '1';
+    button.disabled = false;
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -653,6 +654,7 @@ function initAuthToggle() {
                 }
             }, 'Saving...');
         });
+        if (confirmBtn) confirmBtn.disabled = false;
     }
 
     // Clear modal state when hidden

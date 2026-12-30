@@ -73,6 +73,7 @@
 				submitBtn.innerHTML = originalBtnHtml;
 			}
 		});
+		submitBtn.disabled = false;
 	}
 
 	if (document.readyState === 'loading') {

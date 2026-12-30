@@ -174,6 +174,7 @@ class SettingKeys(StrEnum):
 
     # System
     LAST_BACKUP_AT = "last_backup_at"
+    METRICS_FILE_OWNERS = "metrics_file_owners"  # JSON: target id -> created_at of files without a target row
     AUTH_DISABLED = "auth_disabled"
     PUBLIC_HOSTNAME = "public_hostname"  # bare host/IP; the instance URL https://<host> is derived from it
     PUBLIC_EGRESS_STATE = "public_egress_state"  # JSON: last confirmed public IPv4/IPv6 address with its geolocation
@@ -200,6 +201,9 @@ DEFAULT_ONLINE_GEO_FALLBACK_ENABLED = False
 DEFAULT_PDF_PAGE_SIZE = "a4"
 # PDF export is on unless an administrator stored false; a missing value keeps it on.
 DEFAULT_PDF_EXPORT_ENABLED = True
+# Reference latency lines for targets without their own SLA values.
+DEFAULT_SLA_RESPONSE_MS = 500
+DEFAULT_SLA_PING_MS = 100
 
 # --- Runtime setting defaults and bounds (formerly ENV-driven) ---
 RATE_LIMIT_AUTH_DEFAULT = "10/minute"

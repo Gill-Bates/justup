@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import io
 import os
+import sqlite3
 import tarfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -24,7 +26,7 @@ from starlette.testclient import TestClient
 
 from app.db import sqlite as sqlite_db
 from app.middleware.csrf import CSRFMiddleware
-from app.utils import auth_helpers, bootstrap, settings_cache
+from app.utils import auth_helpers, backup_restore, bootstrap, settings_cache
 from app.utils import backup as backup_mod
 from app.utils import config as config_mod
 from app.utils.client_ip import TRUSTED_PROXIES_ENV, resolve_trusted_client_ip
@@ -105,88 +107,115 @@ def test_bearer_rejects_other_schemes_missing_and_oversized():
 # --- CR-02 / CR-07: restore atomicity and structure -------------------------------------------
 
 
-def _tree(root: Path, names: tuple[str, ...], tag: str) -> None:
-    for name in names:
-        (root / name / "nested").mkdir(parents=True)
-        (root / name / "nested" / "f.bin").write_bytes(f"{tag}-{name}".encode())
+def _tree(data: Path, tag: str, ids: tuple[int, ...] = (1,)) -> None:
+    """A data directory layout: the application database and one metrics file per target id."""
+    (data / "sqlite").mkdir(parents=True)
+    conn = sqlite3.connect(data / "sqlite" / "justup.db")
+    conn.executescript(
+        "CREATE TABLE targets(id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT);"
+        "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);"
+        f"CREATE TABLE tag AS SELECT '{tag}' AS tag;"
+    )
+    conn.executemany("INSERT INTO targets VALUES (?, ?)", [(i, f"created-{tag}") for i in ids])
+    conn.commit()
+    conn.close()
+    (data / "tsdb").mkdir()
+    for i in ids:
+        (data / "tsdb" / f"target-{i}.db").write_bytes(f"{tag}-{i}".encode())
 
 
 def _snapshot(root: Path) -> dict[str, bytes]:
     return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
 
 
-@pytest.mark.parametrize("fail_at", [2, 3, 4, 5, 6])
+def _apply(data: Path, workspace: Path):
+    return backup_restore.apply_restore(workspace / "new" / "data", data, created_at=datetime(2026, 1, 1, tzinfo=UTC))
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4, 5, 6])
 def test_restore_failure_preserves_originals_bytewise(tmp_path, monkeypatch, fail_at):
     data = tmp_path / "data"
-    _tree(data, ("sqlite", "tsdb", "pdf_reports"), "old")
+    _tree(data, "old", (1, 2))
     (data / "keep.txt").write_text("keep")
-    staged = data / ".stage" / "data"
-    _tree(staged, ("sqlite", "tsdb", "pdf_reports"), "new")
-    before = _snapshot(data / "sqlite"), _snapshot(data / "tsdb"), _snapshot(data / "pdf_reports")
-
-    real, calls = backup_mod._rename, {"n": 0}
+    real, calls = backup_restore._rename, {"n": 0}
 
     def flaky(src, dst):
         calls["n"] += 1
         if calls["n"] == fail_at:
-            if "stage" in str(src):  # simulate a half-written target before failing
-                Path(dst).mkdir()
-                (Path(dst) / "partial").write_text("x")
             raise OSError("injected")
         return real(src, dst)
 
-    monkeypatch.setattr(backup_mod, "_rename", flaky)
-    with pytest.raises(backup_mod.RestoreFailedError) as exc:
-        backup_mod.apply_restore(staged, data)
+    with backup_restore.restore_workspace(data) as workspace:
+        _tree(workspace / "new" / "data", "new", (1, 2))
+        before = _snapshot(data / "sqlite"), _snapshot(data / "tsdb")
+        monkeypatch.setattr(backup_restore, "_rename", flaky)
+        with pytest.raises(backup_restore.RestoreFailedError) as exc:
+            _apply(data, workspace)
     assert exc.value.rolled_back is True
-    after = _snapshot(data / "sqlite"), _snapshot(data / "tsdb"), _snapshot(data / "pdf_reports")
-    assert after == before
+    assert (_snapshot(data / "sqlite"), _snapshot(data / "tsdb")) == before
+    assert _snapshot(data / "tsdb-retired") == {}
     assert (data / "keep.txt").read_text() == "keep"
-    assert not list(data.glob(".rollback_*"))
+    assert not list(data.glob(".restore-*"))
 
 
-def test_restore_rollback_failure_keeps_rollback_dir(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fail_at", [2, 4, 6])
+def test_restore_rollback_failure_keeps_the_originals_for_the_next_start(tmp_path, monkeypatch, fail_at):
     data = tmp_path / "data"
-    _tree(data, ("sqlite", "tsdb"), "old")
-    staged = tmp_path / "stage"
-    _tree(staged, ("sqlite", "tsdb"), "new")
-    real, calls = backup_mod._rename, {"n": 0}
+    _tree(data, "old", (1, 2))
+    real, calls = backup_restore._rename, {"n": 0}
 
     def flaky(src, dst):
         calls["n"] += 1
-        if calls["n"] >= 4:  # fail the second placement and every rollback rename
+        if calls["n"] >= fail_at:  # this rename and every rollback rename fail
             raise OSError("injected")
         return real(src, dst)
 
-    monkeypatch.setattr(backup_mod, "_rename", flaky)
-    with pytest.raises(backup_mod.RestoreFailedError) as exc:
-        backup_mod.apply_restore(staged, data)
+    before = _snapshot(data / "sqlite"), _snapshot(data / "tsdb")
+    with backup_restore.restore_workspace(data) as workspace:
+        _tree(workspace / "new" / "data", "new", (1, 2))
+        monkeypatch.setattr(backup_restore, "_rename", flaky)
+        with pytest.raises(backup_restore.RestoreFailedError) as exc:
+            _apply(data, workspace)
     assert exc.value.rolled_back is False
     assert exc.value.rollback_dir is not None and exc.value.rollback_dir.exists()
+    monkeypatch.setattr(backup_restore, "_rename", real)
+    backup_restore.recover_interrupted_restore(data)
+    assert (_snapshot(data / "sqlite"), _snapshot(data / "tsdb")) == before
+    assert not list(data.glob(".restore-*"))
 
 
-def test_restore_with_missing_source_directories_and_repeat(tmp_path):
+@pytest.mark.parametrize("killed_after", [0, 1, 2, 3, 4, 5, 6])
+def test_killed_restore_is_undone_at_startup_and_can_be_repeated(tmp_path, monkeypatch, killed_after):
+    class Killed(BaseException):
+        pass
+
     data = tmp_path / "data"
-    _tree(data, ("sqlite", "tsdb"), "old")
-    for round_no in range(2):
-        staged = tmp_path / f"stage{round_no}"
-        _tree(staged, ("sqlite",), f"new{round_no}")  # tsdb absent from the archive
-        assert backup_mod.apply_restore(staged, data) == ["sqlite"]
-        assert (data / "sqlite" / "nested" / "f.bin").read_bytes() == f"new{round_no}-sqlite".encode()
-        assert (data / "tsdb" / "nested" / "f.bin").read_bytes() == b"old-tsdb"
-        assert not list(data.glob(".rollback_*"))
+    _tree(data, "old", (1, 2))
+    before = _snapshot(data / "sqlite"), _snapshot(data / "tsdb")
+    real, calls = backup_restore._rename, {"n": 0}
 
+    def dying(src, dst):
+        if calls["n"] == killed_after:
+            raise Killed
+        calls["n"] += 1
+        return real(src, dst)
 
-def test_restore_rejects_file_instead_of_directory_before_any_change(tmp_path):
-    data = tmp_path / "data"
-    _tree(data, ("sqlite", "tsdb"), "old")
-    staged = tmp_path / "stage"
-    _tree(staged, ("tsdb",), "new")
-    (staged / "sqlite").write_text("not a directory")
-    with pytest.raises(backup_mod.BackupError):
-        backup_mod.apply_restore(staged, data)
-    assert (data / "tsdb" / "nested" / "f.bin").read_bytes() == b"old-tsdb"
-    assert (data / "sqlite" / "nested" / "f.bin").read_bytes() == b"old-sqlite"
+    workspace = data / ".restore-killed"  # no context manager: a killed process runs no cleanup
+    _tree(workspace / "new" / "data", "new", (1, 2))
+    monkeypatch.setattr(backup_restore, "_rename", dying)
+    if killed_after < 6:
+        with pytest.raises(Killed):
+            _apply(data, workspace)
+        monkeypatch.setattr(backup_restore, "_rename", real)
+        backup_restore.recover_interrupted_restore(data)
+        assert (_snapshot(data / "sqlite"), _snapshot(data / "tsdb")) == before
+    monkeypatch.setattr(backup_restore, "_rename", real)
+    with backup_restore.restore_workspace(data) as again:
+        _tree(again / "new" / "data", "new", (1, 2))
+        _apply(data, again)
+    backup_restore.recover_interrupted_restore(data)
+    assert (data / "tsdb" / "target-1.db").read_bytes() == b"new-1"
+    assert not list(data.glob(".restore-*"))
 
 
 def _members(entries: list[tuple[str, bytes | None]]) -> list[tarfile.TarInfo]:
@@ -210,18 +239,12 @@ def test_validate_members_rejects_files_for_directory_entries(name):
         backup_mod.validate_members(_members([(name, b"x")]))
 
 
-def test_validate_members_accepts_files_below_and_empty_directories():
-    backup_mod.validate_members(
-        _members(
-            [
-                ("data", None),
-                ("data/sqlite", None),
-                ("data/tsdb", None),
-                ("data/sqlite/justup.db", b"x"),
-                ("data/backup-manifest.json", b"{}"),
-            ]
-        )
-    )
+def test_validate_members_accepts_exactly_the_backup_files():
+    names = [backup_mod.APP_DB_MEMBER, backup_mod.MANIFEST_PATH, backup_mod.SIGNATURE_PATH, "data/tsdb/target-7.db"]
+    backup_mod.validate_members(_members([(name, b"x") for name in names]))
+    for extra in (("data", None), ("data/pdf_reports/a.pdf", b"x"), ("data/tsdb/target-07.db", b"x")):
+        with pytest.raises(backup_mod.BackupError):
+            backup_mod.validate_members(_members([*[(name, b"x") for name in names], extra]))
 
 
 # --- CR-03: X-Forwarded-For is evaluated right to left ----------------------------------------

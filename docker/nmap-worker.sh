@@ -19,6 +19,7 @@ READY_TIMEOUT=${NMAP_WORKER_READY_TIMEOUT:-20}
 MAX_BACKOFF=${NMAP_WORKER_MAX_BACKOFF:-60}
 MAX_FAILURES=${NMAP_WORKER_MAX_FAILURES:-8}
 STABLE_AFTER=${NMAP_WORKER_STABLE_AFTER:-120}
+STOP_TIMEOUT=5
 export JUSTUP_NMAP_SOCKET=${JUSTUP_NMAP_SOCKET:-/run/justup/nmap.sock}
 
 worker_pid=""
@@ -101,8 +102,18 @@ wait_ready() {
 }
 
 stop_worker() {
-    if [ -n "$worker_pid" ] && worker_alive "$worker_pid"; then
-        signal_worker TERM "$worker_pid"
+    if [ -n "$worker_pid" ]; then
+        if worker_alive "$worker_pid"; then
+            signal_worker TERM "$worker_pid"
+            local deadline=$((SECONDS + STOP_TIMEOUT))
+            while worker_alive "$worker_pid" && (( SECONDS < deadline )); do
+                sleep 0.2
+            done
+            if worker_alive "$worker_pid"; then
+                log "WARNING: worker ignored TERM for ${STOP_TIMEOUT}s; killing it"
+                signal_worker KILL "$worker_pid"
+            fi
+        fi
         wait "$worker_pid" 2> /dev/null
     fi
     worker_pid=""
@@ -155,11 +166,11 @@ supervise() {
         worker_pid=""
         failures=$((failures + 1))
         if (( failures >= MAX_FAILURES )); then
-            write_status failed "$reason; gave up after $failures consecutive failures"
+            write_status failed "$reason, gave up after $failures consecutive failures"
             log "ERROR: $reason; giving up after $failures consecutive failures, port scans stay unavailable"
             return 1
         fi
-        write_status restarting "$reason; retry in ${delay}s"
+        write_status restarting "$reason, retry in ${delay}s"
         log "WARNING: $reason; restarting in ${delay}s"
         sleep "$delay" &
         wait $!

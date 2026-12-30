@@ -28,9 +28,10 @@ from fastapi.testclient import TestClient
 
 from app.api import settings as settings_api
 from app.db import sqlite as sqlite_db
+from app.db import tsdb
 from app.models.users import hash_password, hash_token, new_token
 from app.utils import backup as backup_mod
-from app.utils import backup_encryption, crypto, maintenance
+from app.utils import backup_encryption, backup_pipeline, backup_restore, crypto, maintenance
 from app.utils.backup import BackupError
 from app.utils.rate_limit import reset_all
 from app.utils.version import get_version
@@ -90,17 +91,33 @@ def _db_bytes(schema_version: int = sqlite_db.SCHEMA_VERSION) -> bytes:
 DB_BYTES = _db_bytes()
 
 
-def _manifest_bytes(db: bytes, *, app_version: str | None = None, build_id: str | None = None) -> bytes:
+def _manifest_bytes(
+    db: bytes,
+    *,
+    app_version: str | None = None,
+    build_id: str | None = None,
+    metrics: Iterable = (),
+    stored: bytes | None = None,
+) -> bytes:
+    """A manifest describing ``db``; ``stored`` is the database actually archived, if it differs."""
     with TemporaryDirectory() as tmp:
         db_file = Path(tmp) / "justup.db"
         db_file.write_bytes(db)
-        manifest = backup_mod.create_backup_manifest(db_file)
+        archived = Path(tmp) / "archived"
+        archived.write_bytes(db if stored is None else stored)
+        members = [backup_mod.describe_member(backup_mod.APP_DB_MEMBER, archived)]
+        for name, content in metrics:
+            file = Path(tmp) / "series"
+            file.write_bytes(content)
+            members.append(backup_mod.describe_member(name, file))
+        scope = backup_mod.SCOPE_METRICS if len(members) > 1 else backup_mod.SCOPE_SETTINGS
+        manifest = backup_mod.create_backup_manifest(db_file, scope=scope, members=members)
     manifest["created_at"] = "2026-01-01T00:00:00Z"
     if app_version is not None:
         manifest["application"]["version"] = app_version
     if build_id is not None:
         manifest["application"]["build_id"] = build_id
-    return json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
+    return backup_mod.serialize_backup_manifest(manifest)
 
 
 def _good(
@@ -112,7 +129,7 @@ def _good(
     build_id: str | None = None,
 ) -> Path:
     manifest_bytes = _manifest_bytes(
-        db if manifest_db is None else manifest_db, app_version=app_version, build_id=build_id
+        db if manifest_db is None else manifest_db, app_version=app_version, build_id=build_id, stored=db
     )
     return _tar(path, _entries(db, manifest_bytes))
 
@@ -209,7 +226,7 @@ class TestEncryptionUnavailable:
             raise AssertionError("Unavailable encryption must not reach archive processing")
 
         monkeypatch.setattr(backup_encryption, "import_module", unavailable)
-        monkeypatch.setattr(settings_api, "snapshot_sqlite_dir", unexpected)
+        monkeypatch.setattr(settings_api, "create_backup_file", unexpected)
         monkeypatch.setattr(settings_api, "inspect_backup_archive", unexpected)
         live = env[2] / "sqlite" / "justup.db"
         before = live.read_bytes()
@@ -253,7 +270,7 @@ class TestBackupAuthorization:
 
 
 class TestBackupScopes:
-    @pytest.mark.parametrize("scope", ["settings", "settings_metrics_7d", "all"])
+    @pytest.mark.parametrize("scope", ["settings", "settings_metrics_7d"])
     def test_encrypted_export_preserves_scope_and_unknown_settings(self, env, scope):
         from app.db import tsdb
 
@@ -261,6 +278,7 @@ class TestBackupScopes:
         conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
         try:
             sqlite_db.set_setting(conn, "future-setting", "preserved")
+            _add_target(conn)
         finally:
             sqlite_db.close_connection(conn)
         now = tsdb.utcnow().replace(second=0, microsecond=0)
@@ -294,12 +312,8 @@ class TestBackupScopes:
                 assert not (extracted / "tsdb").exists()
             else:
                 points = tsdb.query(extracted / "tsdb", target_id=1, metric="ping_ms", limit=100)
-                expected = [1.0] if scope == "settings_metrics_7d" else [1.0, 10.0]
-                assert sorted(point.value for point in points) == expected
-            if scope == "all":
-                assert (extracted / "pdf_reports" / "report.pdf").read_bytes() == b"%PDF-1.4 test"
-            else:
-                assert not (extracted / "pdf_reports").exists()
+                assert [point.value for point in points] == [1.0]
+            assert not (extracted / "pdf_reports").exists()
         name = resp.headers["content-disposition"].split("filename=")[1]
         restored = _post(env, name, resp.content)
         assert restored.status_code == 200, restored.text
@@ -312,6 +326,11 @@ class TestBackupScopes:
             )
         finally:
             conn.close()
+        assert (reports / "report.pdf").is_file()
+
+    @pytest.mark.parametrize("scope", ["all", "everything"])
+    def test_removed_scopes_are_rejected(self, env, scope):
+        assert _backup(env, scope=scope).status_code == 422
 
 
 class TestArchiveValidation:
@@ -331,34 +350,17 @@ class TestArchiveValidation:
     def test_missing_manifest_and_duplicate_paths_are_rejected(self, tmp_path: Path):
         archive = _tar(
             tmp_path / "missing.tar.bz2",
-            [("data", None), ("data/sqlite", None), ("data/sqlite/justup.db", DB_BYTES)],
+            [("data/sqlite/justup.db", DB_BYTES)],
         )
         with pytest.raises(BackupError, match="Missing backup manifest"):
             backup_mod.inspect_backup_archive(archive)
 
-        duplicate = _tar(
-            tmp_path / "duplicate.tar.bz2",
-            [
-                ("data", None),
-                ("data/sqlite", None),
-                ("data/sqlite/justup.db", DB_BYTES),
-                ("data/sqlite/justup.db", DB_BYTES),
-                ("data/backup-manifest.json", _manifest_bytes(DB_BYTES)),
-            ],
-        )
+        duplicate = _tar(tmp_path / "duplicate.tar.bz2", [*_entries(), ("data/sqlite/justup.db", DB_BYTES)])
         with pytest.raises(BackupError, match="Duplicate archive path"):
             backup_mod.inspect_backup_archive(duplicate)
 
     def test_missing_application_database_is_rejected(self, tmp_path: Path):
-        archive = _tar(
-            tmp_path / "missing-db.tar.bz2",
-            [
-                ("data", None),
-                ("data/sqlite", None),
-                ("data/sqlite/other.db", DB_BYTES),
-                ("data/backup-manifest.json", _manifest_bytes(DB_BYTES)),
-            ],
-        )
+        archive = _tar(tmp_path / "missing-db.tar.bz2", _entries()[1:])
         with pytest.raises(BackupError, match=r"Missing data/sqlite/justup\.db"):
             backup_mod.inspect_backup_archive(archive)
 
@@ -406,12 +408,12 @@ class TestArchiveValidation:
             backup_mod.validate_backup_compatibility(manifest)
 
     def test_too_many_members(self, tmp_path: Path):
-        archive = _tar(tmp_path / "a.tar.bz2", [("data", None)] + [(f"data/sqlite/{i}", b"") for i in range(5)])
+        archive = _tar(tmp_path / "a.tar.bz2", [(f"data/tsdb/target-{i}.db", b"") for i in range(1, 6)])
         with pytest.raises(BackupError, match="Too many"):
             backup_mod.extract_backup(archive, tmp_path / "out", max_members=3)
 
     def test_unpacked_size_limit(self, tmp_path: Path):
-        archive = _tar(tmp_path / "a.tar.bz2", [("data", None), ("data/sqlite/big", b"x" * 100)])
+        archive = _tar(tmp_path / "a.tar.bz2", [("data/tsdb/target-1.db", b"x" * 100)])
         with pytest.raises(BackupError, match="Unpacked size"):
             backup_mod.extract_backup(archive, tmp_path / "out", max_bytes=50)
 
@@ -427,7 +429,7 @@ class TestArchiveValidation:
         info = tarfile.TarInfo(name)
         info.type = kind
         info.linkname = "/etc/passwd"
-        archive = _tar(tmp_path / "a.tar.bz2", [("data", None)], extra=info)
+        archive = _tar(tmp_path / "a.tar.bz2", [], extra=info)
         with pytest.raises(BackupError, match="Links or special"):
             backup_mod.extract_backup(archive, tmp_path / "out")
 
@@ -459,13 +461,14 @@ class TestArchiveValidation:
 def _entries(
     db: bytes = DB_BYTES, manifest_bytes: bytes | None = None, extra: Iterable[tuple[str, bytes | None]] = ()
 ) -> list[tuple[str, bytes | None]]:
-    """The one definition of the required backup layout."""
+    """The one definition of the required backup layout, signed with the current installation key."""
+    extra = list(extra)
+    metrics = [(name, content) for name, content in extra if backup_mod.METRICS_MEMBER_RE.fullmatch(name)]
+    manifest_bytes = manifest_bytes or _manifest_bytes(db, metrics=metrics)
     return [
-        ("data", None),
-        ("data/sqlite", None),
-        ("data/sqlite/justup.db", db),
-        ("data/tsdb", None),
-        ("data/backup-manifest.json", manifest_bytes or _manifest_bytes(db)),
+        (backup_mod.APP_DB_MEMBER, db),
+        (backup_mod.MANIFEST_PATH, manifest_bytes),
+        (backup_mod.SIGNATURE_PATH, backup_mod.sign_manifest(manifest_bytes)),
         *extra,
     ]
 
@@ -502,14 +505,6 @@ class TestExtractionRevalidatesTheArchive:
         archive = _tar(tmp_path / "a.tar.bz2", [*_entries(manifest_bytes=raw), ("data/sqlite/justup.db", b"other")])
         with pytest.raises(BackupError, match="Duplicate archive path"):
             backup_mod.extract_backup(archive, tmp_path / "out", manifest=manifest)
-
-    def test_a_file_used_as_directory_is_rejected(self, tmp_path: Path):
-        archive = _tar(tmp_path / "a.tar.bz2", [*_entries(), ("data/tsdb/x", b"1"), ("data/tsdb/x/y", b"2")])
-        with pytest.raises(BackupError, match="also used as a directory"):
-            backup_mod.inspect_backup_archive(archive)
-        late_parent = _tar(tmp_path / "b.tar.bz2", [*_entries(), ("data/tsdb/x/y", b"2"), ("data/tsdb/x", b"1")])
-        with pytest.raises(BackupError, match="also used as a directory"):
-            backup_mod.inspect_backup_archive(late_parent)
 
     def test_manifest_that_differs_from_the_inspected_one_is_rejected(self, tmp_path: Path):
         _raw, manifest = self._signed()
@@ -548,24 +543,24 @@ class TestExtractionRevalidatesTheArchive:
         manifest = backup_mod.inspect_backup_archive(archive)
         extracted = backup_mod.extract_backup(archive, tmp_path / "out1", manifest=manifest)
         assert (extracted / "sqlite" / "justup.db").read_bytes() == DB_BYTES
-        assert (extracted / "backup-manifest.json").is_file() and (extracted / "tsdb").is_dir()
+        assert (extracted / "backup-manifest.json").is_file()
         assert backup_mod.extract_backup(archive, tmp_path / "out2") == tmp_path / "out2" / "data"
 
 
 class TestBoundedMemberHandling:
     def test_member_limit_boundary(self, tmp_path: Path):
-        archive = _good(tmp_path / "a.tar.bz2")  # five members
-        backup_mod.inspect_backup_archive(archive, max_members=5)
+        archive = _good(tmp_path / "a.tar.bz2")  # three members
+        backup_mod.inspect_backup_archive(archive, max_members=3)
         with pytest.raises(BackupError, match="Too many"):
-            backup_mod.inspect_backup_archive(archive, max_members=4)
-        assert backup_mod.extract_backup(archive, tmp_path / "ok", max_members=5).is_dir()
+            backup_mod.inspect_backup_archive(archive, max_members=2)
+        assert backup_mod.extract_backup(archive, tmp_path / "ok", max_members=3).is_dir()
         with pytest.raises(BackupError, match="Too many"):
-            backup_mod.extract_backup(archive, tmp_path / "no", max_members=4)
+            backup_mod.extract_backup(archive, tmp_path / "no", max_members=2)
 
     def test_validate_members_boundary_for_generic_iterables(self):
         def members(count: int):
             for index in range(count):
-                info = tarfile.TarInfo(f"data/tsdb/{index}")
+                info = tarfile.TarInfo(f"data/tsdb/target-{index + 1}.db")
                 yield info
 
         with pytest.raises(BackupError, match="Too many"):
@@ -574,7 +569,7 @@ class TestBoundedMemberHandling:
             backup_mod.validate_members(members(3), max_members=3)
 
     def test_inspection_does_not_keep_every_member_in_the_tar_parser(self, tmp_path: Path, monkeypatch):
-        entries = [*_entries(), *((f"data/tsdb/f{i}", b"") for i in range(3000))]
+        entries = [*_entries(), *((f"data/tsdb/target-{i}.db", b"") for i in range(1, 3001))]
         archive = _tar(tmp_path / "a.tar.bz2", entries)
         opened: list[tarfile.TarFile] = []
         real_open = tarfile.open
@@ -589,7 +584,7 @@ class TestBoundedMemberHandling:
         assert opened and all(len(tar.members) <= 1 for tar in opened)
 
     def test_an_oversized_archive_stops_reading_at_the_limit(self, tmp_path: Path, monkeypatch):
-        archive = _tar(tmp_path / "a.tar.bz2", [("data", None)] + [(f"data/tsdb/f{i}", b"") for i in range(5000)])
+        archive = _tar(tmp_path / "a.tar.bz2", [(f"data/tsdb/target-{i}.db", b"") for i in range(1, 5002)])
         parsed = 0
         real_next = tarfile.TarFile.next
 
@@ -606,7 +601,7 @@ class TestBoundedMemberHandling:
     def test_many_small_entries_stay_within_a_modest_memory_budget(self, tmp_path: Path):
         import tracemalloc
 
-        entries = [*_entries(), *((f"data/tsdb/f{i}", b"") for i in range(60_000))]
+        entries = [*_entries(), *((f"data/tsdb/target-{i}.db", b"") for i in range(1, 60_001))]
         archive = _tar(tmp_path / "a.tar.bz2", entries)
         tracemalloc.start()
         try:
@@ -643,22 +638,14 @@ class TestBackupContractConstants:
         assert not any(Path(f"{db}{suffix}").exists() for suffix in backup_mod.SQLITE_SIDE_SUFFIXES)
 
     def test_application_database_must_be_a_regular_archive_member(self, tmp_path: Path):
-        archive = _tar(
-            tmp_path / "a.tar.bz2",
-            [
-                ("data", None),
-                ("data/sqlite", None),
-                ("data/sqlite/justup.db", None),
-                ("data/backup-manifest.json", _manifest_bytes(DB_BYTES)),
-            ],
-        )
-        with pytest.raises(BackupError, match="Invalid application database entry"):
+        archive = _tar(tmp_path / "a.tar.bz2", [(backup_mod.APP_DB_MEMBER, None), *_entries()[1:]])
+        with pytest.raises(BackupError, match="Unexpected content"):
             backup_mod.inspect_backup_archive(archive)
 
     def test_created_manifest_has_exactly_the_v1_schema_categories(self, tmp_path: Path):
         db_file = tmp_path / "justup.db"
         db_file.write_bytes(DB_BYTES)
-        manifest = backup_mod.create_backup_manifest(db_file)
+        manifest = backup_mod.create_backup_manifest(db_file, scope="settings", members=[])
         assert list(manifest["database"]["schema"]) == ["tables", "indexes", "views", "triggers"]
         backup_mod.validate_backup_manifest(_manifest_bytes(DB_BYTES))  # the generated V1 shape is accepted
 
@@ -681,46 +668,6 @@ class TestBackupContractConstants:
             del manifest["database"]["schema"]["views"]
         with pytest.raises(BackupError, match="Schema metadata is invalid"):
             backup_mod.validate_backup_manifest(json.dumps(manifest).encode())
-
-
-class TestApplyRestore:
-    def test_swap_replaces_directories_and_keeps_other_files(self, tmp_path: Path):
-        data = tmp_path / "data"
-        (data / "sqlite").mkdir(parents=True)
-        (data / "sqlite" / "old.db").write_text("old")
-        (data / "geoip").mkdir()
-        (data / "geoip" / "GeoLite2-City.mmdb").write_text("geo")
-        new = tmp_path / "new"
-        (new / "sqlite").mkdir(parents=True)
-        (new / "sqlite" / "new.db").write_text("new")
-        assert backup_mod.apply_restore(new, data) == ["sqlite"]
-        assert (data / "sqlite" / "new.db").read_text() == "new"
-        assert not (data / "sqlite" / "old.db").exists()
-        assert (data / "geoip" / "GeoLite2-City.mmdb").read_text() == "geo"
-        assert not list(data.glob(".rollback_*"))
-
-    def test_failure_rolls_back(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        data = tmp_path / "data"
-        (data / "sqlite").mkdir(parents=True)
-        (data / "sqlite" / "old.db").write_text("old")
-        (data / "tsdb").mkdir()
-        new = tmp_path / "new"
-        (new / "sqlite").mkdir(parents=True)
-        (new / "tsdb").mkdir()
-        real_move = backup_mod._rename  # noqa: SLF001
-        calls = {"n": 0}
-
-        def flaky(src, dst):
-            calls["n"] += 1
-            if calls["n"] == 4:  # second directory, moving the restored tree into place
-                raise OSError("disk full")
-            return real_move(src, dst)
-
-        monkeypatch.setattr(backup_mod, "_rename", flaky)
-        with pytest.raises(backup_mod.RestoreFailedError) as exc:
-            backup_mod.apply_restore(new, data)
-        assert exc.value.rolled_back is True
-        assert (data / "sqlite" / "old.db").read_text() == "old"
 
 
 @pytest.fixture
@@ -749,7 +696,12 @@ def env(monkeypatch: pytest.MonkeyPatch):
             client.close()
 
 
-def _backup(env, *, scope: str = "all", password: str = BACKUP_PASSWORD):
+def _add_target(conn, **values) -> int:
+    target = {"name": "monitored", "host": "example.com", "interval_seconds": 60, "retention_days": 365} | values
+    return sqlite_db.create_target(conn, target)
+
+
+def _backup(env, *, scope: str = "settings_metrics_7d", password: str = BACKUP_PASSWORD):
     client, token, _ = env
     return client.post(
         "/settings/backup",
@@ -807,7 +759,7 @@ def _assert_upload_rejected(env, name: str, payload: bytes, *, status: int = 400
     assert marker.read_text(encoding="utf-8") == "live metrics"
     assert maintenance.current_generation() == generation
     assert not maintenance.is_active()
-    assert not list(env[2].glob(".restore_staging_*"))
+    assert not list(env[2].glob(".restore-*"))
     sqlite_db.close_connection(sqlite_db.connect(live))
     return resp
 
@@ -819,12 +771,18 @@ class TestRestoreEndpoint:
         assert resp.status_code == 200, resp.text
         name = resp.headers["content-disposition"].split("filename=")[1]
         assert name.endswith(".jupbackup")
-        marker = data_dir / "tsdb" / "marker.txt"
-        marker.parent.mkdir(exist_ok=True)
-        marker.write_text("created after backup")
+        conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
+        try:
+            sqlite_db.set_setting(conn, "after-backup", True)
+        finally:
+            sqlite_db.close_connection(conn)
         restored = _post(env, name, resp.content)
         assert restored.status_code == 200, restored.text
-        assert not marker.exists()
+        conn = sqlite3.connect(data_dir / "sqlite" / "justup.db")
+        try:
+            assert conn.execute("SELECT 1 FROM settings WHERE key = 'after-backup'").fetchone() is None
+        finally:
+            conn.close()
 
     def test_roundtrip_keeps_native_series_identical(self, env):
         from app.db import tsdb
@@ -832,7 +790,12 @@ class TestRestoreEndpoint:
         _client, _token, data_dir = env
         tsdb_dir = data_dir / "tsdb"
         now = tsdb.utcnow().replace(second=0, microsecond=0)
-        for metric, days in (("ping_ms", 20), ("http_ms", 2)):
+        conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
+        try:
+            _add_target(conn)
+        finally:
+            sqlite_db.close_connection(conn)
+        for metric, days in (("ping_ms", 6), ("http_ms", 2)):
             for i in range(days * 24):
                 at = now - timedelta(hours=days * 24 - i)
                 tsdb.append_point(tsdb_dir, target_id=1, metric=metric, value=float(i), retention_days=365, at=at)
@@ -956,7 +919,7 @@ class TestRestoreEndpoint:
         info = tarfile.TarInfo("data/sqlite/link")
         info.type = tarfile.SYMTYPE
         info.linkname = "/etc/passwd"
-        archive = _tar(tmp_path / "evil.tar.bz2", [("data", None)], extra=info)
+        archive = _tar(tmp_path / "evil.tar.bz2", [], extra=info)
         name, payload = _named(archive)
         resp = _post(env, name, payload)
         assert resp.status_code == 400
@@ -969,15 +932,7 @@ class TestRestoreEndpoint:
         raw.execute(f"PRAGMA user_version={sqlite_db.SCHEMA_VERSION + 1}")
         raw.commit()
         raw.close()
-        archive = _tar(
-            tmp_path / "old.tar.bz2",
-            [
-                ("data", None),
-                ("data/sqlite", None),
-                ("data/sqlite/justup.db", old_db.read_bytes()),
-                ("data/backup-manifest.json", _manifest_bytes(old_db.read_bytes())),
-            ],
-        )
+        archive = _archive(tmp_path / "old.tar.bz2", old_db.read_bytes())
         name, payload = _named(archive)
         live = env[2] / "sqlite" / "justup.db"
         before = live.read_bytes()
@@ -1067,8 +1022,15 @@ class TestRestoreEndpoint:
         name, payload = _named(_good(tmp_path / "a.tar.bz2"))
         resp = _post(env, name, payload)
         assert resp.status_code == 200, resp.text
-        assert "Backup compatible" in resp.json()["message"]
-        assert set(resp.json()) == {"ok", "message", "backup_schema_version", "current_schema_version"}
+        assert "Metrics kept for 0 target(s)" in resp.json()["message"]
+        assert set(resp.json()) == {
+            "ok",
+            "message",
+            "metrics_kept",
+            "metrics_filled",
+            "backup_schema_version",
+            "current_schema_version",
+        }
         assert resp.json()["backup_schema_version"] == resp.json()["current_schema_version"] == sqlite_db.SCHEMA_VERSION
         assert (env[2] / "sqlite" / "justup.db").read_bytes() == DB_BYTES
 
@@ -1112,7 +1074,7 @@ class TestSnapshotAndIntegrity:
         try:
             assert wrote.wait(5)  # snapshots must overlap real writes
             for index in range(5):
-                backup_mod.snapshot_sqlite_dir(src, tmp_path / f"snap{index}")
+                backup_mod.snapshot_database(src / "justup.db", tmp_path / f"snap{index}" / "justup.db")
         finally:
             stop.set()
             thread.join()
@@ -1124,34 +1086,6 @@ class TestSnapshotAndIntegrity:
             assert snap.execute("SELECT COUNT(*) FROM ledger").fetchone()[0] > 0
             snap.close()
         assert not list((tmp_path / "snap0").glob("*-wal"))
-
-    def test_snapshot_pdf_reports_skips_tmp_and_tolerates_concurrent_delete(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        src = tmp_path / "pdf_reports"
-        src.mkdir()
-        (src / "report.pdf").write_bytes(b"%PDF-1.4 real")
-        (src / "inflight.pdf.tmp").write_bytes(b"partial")
-        (src / "racer.pdf").write_bytes(b"gone soon")
-
-        real_copy2 = backup_mod.shutil.copy2
-
-        def flaky_copy2(src_path, dst_path, *args, **kwargs):
-            # Simulate the cleanup loop deleting one file between listing and copy.
-            if Path(src_path).name == "racer.pdf":
-                Path(src_path).unlink()
-                raise FileNotFoundError(src_path)
-            return real_copy2(src_path, dst_path, *args, **kwargs)
-
-        monkeypatch.setattr(backup_mod.shutil, "copy2", flaky_copy2)
-
-        dest = tmp_path / "snap"
-        copied = backup_mod.snapshot_pdf_reports(src, dest)
-
-        assert copied == 1
-        assert (dest / "report.pdf").read_bytes() == b"%PDF-1.4 real"
-        assert not (dest / "inflight.pdf.tmp").exists()  # *.tmp skipped
-        assert not (dest / "racer.pdf").exists()  # mid-copy delete omitted, not fatal
 
     def test_authenticated_but_corrupt_database_is_rejected_before_any_swap(self, env, tmp_path: Path):
         data_dir = env[2]
@@ -1194,7 +1128,7 @@ class TestSnapshotAndIntegrity:
             assert resp.content.startswith(b"GBPE\x01")
             snapshot_db = Path(out) / "snapshot.db"
             snapshot_db.write_bytes(snapshot_bytes)
-            actual_snapshot_manifest = backup_mod.create_backup_manifest(snapshot_db)
+            actual_snapshot_manifest = backup_mod.create_backup_manifest(snapshot_db, scope="settings", members=[])
             assert manifest["format_version"] == 1
             assert manifest["application"]["version"] == get_version()
             assert manifest["database"] == actual_snapshot_manifest["database"]
@@ -1206,7 +1140,7 @@ class TestSnapshotAndIntegrity:
     def test_backup_temp_archive_is_private_and_removed(self, env, monkeypatch):
         seen: list[tuple[Path, int]] = []
         real_temporary = settings_api.tempfile.TemporaryDirectory
-        real_encrypt = settings_api.encrypt_archive
+        real_encrypt = backup_pipeline.encrypt_archive
         archives: list[tuple[Path, int]] = []
 
         def spy(*args, **kwargs):
@@ -1221,7 +1155,7 @@ class TestSnapshotAndIntegrity:
             archives.append((destination, destination.stat().st_mode & 0o777))
 
         monkeypatch.setattr(settings_api.tempfile, "TemporaryDirectory", spy)
-        monkeypatch.setattr(settings_api, "encrypt_archive", observe_encrypt)
+        monkeypatch.setattr(backup_pipeline, "encrypt_archive", observe_encrypt)
         assert _backup(env).status_code == 200
         assert seen and all(mode == 0o700 for _path, mode in seen)
         assert archives and all(mode == 0o600 for _path, mode in archives)
@@ -1241,9 +1175,246 @@ class TestSnapshotAndIntegrity:
         def fail(*_a, **_k):
             raise BackupError("boom")
 
-        monkeypatch.setattr(settings_api, "snapshot_sqlite_dir", fail)
+        monkeypatch.setattr(backup_pipeline, "snapshot_database", fail)
         assert _backup(env).status_code == 500
         assert paths and all(not path.exists() for path in paths)
+
+
+def _live(env, *statements: str | tuple[str, tuple]) -> None:
+    conn = sqlite_db.connect(env[2] / "sqlite" / "justup.db")
+    try:
+        for statement in statements:
+            conn.execute(*((statement,) if isinstance(statement, str) else statement))
+        conn.commit()
+    finally:
+        sqlite_db.close_connection(conn)
+
+
+def _dump(database: Path) -> dict[str, list[tuple]]:
+    conn = sqlite3.connect(database)
+    try:
+        tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")]
+        return {
+            table: sorted(conn.execute(f"SELECT * FROM {table}").fetchall(), key=repr)  # noqa: S608
+            for table in tables
+            if not table.startswith("sqlite_stat")
+        }
+    finally:
+        conn.close()
+
+
+def _restart(env) -> None:
+    """What the process restart after a restore resets, plus a fresh admin session."""
+    _client, token, data_dir = env
+    sqlite_db.end_quiesce()
+    maintenance.end_maintenance()
+    reset_all()
+    conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
+    try:
+        uid = sqlite_db.get_user_by_username(conn, "root")["id"]
+        now = tsdb.utcnow() + timedelta(hours=1)
+        sqlite_db.issue_token(conn, user_id=uid, token_hash=hash_token(token), expires_at=now, max_expires_at=now)
+    finally:
+        sqlite_db.close_connection(conn)
+
+
+def _series(data_dir: Path, target_id: int) -> list[float]:
+    return [point.value for point in tsdb.query(data_dir / "tsdb", target_id=target_id, metric="ping_ms", limit=100)]
+
+
+def _point(data_dir: Path, target_id: int, value: float, *, days: float = 0) -> None:
+    at = tsdb.utcnow() - timedelta(days=days, minutes=1)
+    assert tsdb.append_point(
+        data_dir / "tsdb", target_id=target_id, metric="ping_ms", value=value, retention_days=365, at=at
+    )
+
+
+def _targets(env, *names: str) -> list[int]:
+    conn = sqlite_db.connect(env[2] / "sqlite" / "justup.db")
+    try:
+        return [_add_target(conn, name=name, host=f"{name}.example.com") for name in names]
+    finally:
+        sqlite_db.close_connection(conn)
+
+
+class TestPipelineChecks:
+    def test_damaged_application_database_gives_no_backup(self, env):
+        _live(
+            env,
+            "PRAGMA foreign_keys = OFF",
+            "INSERT INTO target_alert_users(target_id, user_id) VALUES (999, 999)",
+        )
+        resp = _backup(env, scope="settings")
+        assert resp.status_code == 500
+        assert "did not pass its checks" in resp.json()["detail"]
+        assert "attachment" not in resp.headers.get("content-disposition", "")
+        _assert_no_backup_recorded(env)
+
+    def test_damaged_metrics_give_no_backup_but_settings_only_still_works(self, env):
+        data_dir = env[2]
+        (target_id,) = _targets(env, "one")
+        for hours in range(1, 30):
+            _point(data_dir, target_id, float(hours), days=hours / 24)
+        store = data_dir / "tsdb" / f"target-{target_id}.db"
+        with tsdb.open_store(store, options=tsdb._OPTIONS, create=False) as opened:  # noqa: SLF001
+            opened.flush()
+        raw = sqlite3.connect(store)
+        chunk_id, payload = raw.execute("SELECT chunk_id, payload FROM metric_chunks LIMIT 1").fetchone()
+        damaged = bytearray(payload)
+        damaged[len(damaged) // 2] ^= 0xFF  # SQLite pages stay valid; only the chunk checksum no longer matches
+        raw.execute("UPDATE metric_chunks SET payload = ? WHERE chunk_id = ?", (bytes(damaged), chunk_id))
+        raw.commit()
+        raw.close()
+
+        resp = _backup(env)
+        assert resp.status_code == 500
+        assert f"metrics of target {target_id} are damaged" in resp.json()["detail"]
+        assert "settings only" in resp.json()["detail"]
+        _assert_no_backup_recorded(env)
+        assert _backup(env, scope="settings").status_code == 200
+
+    def test_cleanup_removes_transient_rows_and_vacuum_leaves_the_rest_unchanged(self, env):
+        data_dir = env[2]
+        (target_id,) = _targets(env, "one")
+        stamp = "2026-01-01T00:00:00+00:00"
+        queue = (
+            "INSERT INTO notification_queue(notification_type, channel_type, recipient_name, recipient_address, "
+            "payload, status, next_retry_at, created_at, updated_at) "
+            "VALUES ('alert', 'email', 'r', 'a@example.com', '{}', ?, ?, ?, ?)"
+        )
+        _live(
+            env,
+            *((queue, (status, stamp, stamp, stamp)) for status in ("pending", "processing", "sent", "failed")),
+            (
+                "INSERT INTO login_attempts(ip_address, last_attempt_at, created_at) VALUES ('x', ?, ?)",
+                (stamp, stamp),
+            ),
+            ("INSERT INTO scheduler_runs VALUES ('run', ?, ?)", (stamp, stamp)),
+            ("INSERT INTO target_locks VALUES (?, 'run', ?, ?)", (target_id, stamp, stamp)),
+            (
+                (
+                    "INSERT INTO alert_dispatch_outbox(alert_id, event_type, target_id, target_name, failed_service, "
+                    "started_at, next_attempt_at, created_at, updated_at) "
+                    "VALUES ('a', 'open', ?, 't', 'ping', ?, ?, ?, ?)"
+                ),
+                (target_id, stamp, stamp, stamp, stamp),
+            ),
+        )
+        live = data_dir / "sqlite" / "justup.db"
+        before = _dump(live)
+        resp = _backup(env, scope="settings")
+        assert resp.status_code == 200, resp.text
+        after = _dump(live)
+        after["settings"] = [row for row in after["settings"] if row[0] != "last_backup_at"]
+        assert after == before  # the live database is never cleaned
+        with TemporaryDirectory() as out:
+            extracted = backup_mod.extract_backup(_decrypted_backup(resp.content, Path(out)), Path(out) / "x")
+            stored = _dump(extracted / "sqlite" / "justup.db")
+        for table in ("auth_tokens", "login_attempts", "scheduler_runs", "target_locks", "alert_dispatch_outbox"):
+            assert stored.pop(table) == [], table
+            del before[table]
+        assert sorted(row[7] for row in stored["notification_queue"]) == ["failed", "sent"]
+        del before["notification_queue"], stored["notification_queue"]
+        stored.pop("sqlite_sequence", None), before.pop("sqlite_sequence", None)
+        assert stored == before
+
+
+def _assert_no_backup_recorded(env) -> None:
+    conn = sqlite_db.connect(env[2] / "sqlite" / "justup.db")
+    try:
+        assert sqlite_db.get_setting(conn, "last_backup_at", None) is None
+    finally:
+        sqlite_db.close_connection(conn)
+
+
+class TestSignature:
+    def test_tampered_member_is_rejected(self, env, tmp_path: Path):
+        entries = dict(_entries())
+        entries[backup_mod.APP_DB_MEMBER] = _app_db_with("DELETE FROM settings", "CREATE TABLE extra(a)")
+        name, payload = _named(_tar(tmp_path / "a.tar.bz2", list(entries.items())))
+        assert "was modified" in _assert_upload_rejected(env, name, payload).json()["detail"]
+
+    def test_tampered_manifest_is_rejected(self, env, tmp_path: Path):
+        entries = dict(_entries())
+        entries[backup_mod.MANIFEST_PATH] = entries[backup_mod.MANIFEST_PATH].replace(b"2026-01-01", b"2026-01-02")
+        name, payload = _named(_tar(tmp_path / "a.tar.bz2", list(entries.items())))
+        assert "signature is invalid" in _assert_upload_rejected(env, name, payload).json()["detail"]
+
+    def test_backup_of_another_installation_key_is_rejected(self, env, tmp_path: Path, monkeypatch):
+        with monkeypatch.context() as patch:
+            patch.setattr(backup_mod, "derive_domain_keys", lambda _info: [b"k" * 32])
+            name, payload = _named(_good(tmp_path / "a.tar.bz2"))
+        resp = _assert_upload_rejected(env, name, payload)
+        assert "different installation key" in resp.json()["detail"]
+
+
+class TestMetricsRestore:
+    def test_existing_metrics_win_and_only_missing_ones_are_filled(self, env):
+        data_dir = env[2]
+        kept, missing, stale = _targets(env, "kept", "missing", "stale")
+        for target_id in (kept, missing, stale):
+            _point(data_dir, target_id, 1.0, days=1)
+        payload = _backup(env).content
+        _point(data_dir, kept, 2.0)
+        _point(data_dir, kept, 3.0, days=30)
+        tsdb.delete_target(data_dir / "tsdb", missing)
+        tsdb.delete_target(data_dir / "tsdb", stale)
+        _point(data_dir, stale, 4.0, days=30)  # nothing in the backup's window
+
+        resp = _post(env, "a.jupbackup", payload)
+        assert resp.status_code == 200, resp.text
+        assert (resp.json()["metrics_kept"], resp.json()["metrics_filled"]) == (1, 2)
+        assert _series(data_dir, kept) == [3.0, 1.0, 2.0]
+        assert _series(data_dir, missing) == _series(data_dir, stale) == [1.0]
+
+    def test_restoring_twice_equals_restoring_once(self, env):
+        data_dir = env[2]
+        first, second = _targets(env, "first", "second")
+        _point(data_dir, first, 1.0, days=1)
+        _point(data_dir, second, 2.0, days=1)
+        payload = _backup(env).content
+        tsdb.delete_target(data_dir / "tsdb", second)
+        live = data_dir / "sqlite" / "justup.db"
+
+        states = []
+        for _ in range(2):
+            assert _post(env, "a.jupbackup", payload).status_code == 200
+            states.append((_dump(live), _series(data_dir, first), _series(data_dir, second)))
+            assert not list(data_dir.glob(".restore-*"))
+            _restart(env)
+        states[0][0].pop("auth_tokens"), states[1][0].pop("auth_tokens")
+        assert states[0] == states[1]
+
+    @pytest.mark.parametrize("scope", ["settings", "settings_metrics_7d"])
+    def test_a_reused_id_never_shows_another_targets_history(self, env, scope):
+        data_dir = env[2]
+        (target_id,) = _targets(env, "original")
+        _point(data_dir, target_id, 1.0, days=1)
+        payload = _backup(env, scope=scope).content
+        _live(env, ("UPDATE targets SET created_at = '2030-01-01 00:00:00' WHERE id = ?", (target_id,)))
+        tsdb.delete_target(data_dir / "tsdb", target_id)
+        _point(data_dir, target_id, 9.0)
+
+        assert _post(env, "a.jupbackup", payload).status_code == 200
+        assert _series(data_dir, target_id) == ([] if scope == "settings" else [1.0])
+        (retired,) = (data_dir / "tsdb-retired").glob("*.db")  # moved aside, not deleted
+        assert retired.name.endswith(f"target-{target_id}.db")
+
+    def test_ids_with_files_are_not_handed_out_again_and_keep_their_owner(self, env):
+        data_dir = env[2]
+        older = _backup(env, scope="settings").content
+        (target_id,) = _targets(env, "later")
+        _point(data_dir, target_id, 5.0, days=1)
+        newer = _backup(env).content
+
+        assert _post(env, "old.jupbackup", older).status_code == 200
+        _restart(env)
+        (fresh,) = _targets(env, "fresh")
+        assert fresh > target_id
+        _point(data_dir, target_id, 6.0)  # stands for history the newer backup does not have
+
+        assert _post(env, "new.jupbackup", newer).status_code == 200
+        assert _series(data_dir, target_id) == [5.0, 6.0]
 
 
 class TestRestoreQuiescing:
@@ -1402,6 +1573,11 @@ class TestCoordinatedMaintenance:
 
         _client, _token, data_dir = env
         tsdb_dir = data_dir / "tsdb"
+        conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
+        try:
+            _add_target(conn)
+        finally:
+            sqlite_db.close_connection(conn)
         for i in range(5):
             tsdb.append_point(tsdb_dir, target_id=1, metric="ping_ms", value=i, retention_days=30)
         stop = threading.Event()
@@ -1446,7 +1622,7 @@ class TestCoordinatedMaintenance:
     def test_restore_waits_until_a_running_backup_snapshot_finishes(self, env, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(settings_api, "RESTORE_QUIESCE_TIMEOUT_SECONDS", 5.0)
         backup_entered, release_backup, restore_waiting = threading.Event(), threading.Event(), threading.Event()
-        real_snapshot = settings_api.snapshot_sqlite_dir
+        real_snapshot = backup_pipeline.snapshot_database
         real_condition_wait = maintenance._COND.wait  # noqa: SLF001 - event hook for the restore drain
 
         def blocked_snapshot(source: Path, destination: Path):
@@ -1459,7 +1635,7 @@ class TestCoordinatedMaintenance:
             restore_waiting.set()
             return real_condition_wait(timeout)
 
-        monkeypatch.setattr(settings_api, "snapshot_sqlite_dir", blocked_snapshot)
+        monkeypatch.setattr(backup_pipeline, "snapshot_database", blocked_snapshot)
         monkeypatch.setattr(maintenance._COND, "wait", observe_restore_wait)  # noqa: SLF001
         backup_responses, restore_responses = [], []
         backup = threading.Thread(target=lambda: backup_responses.append(_backup(env)))
@@ -1549,7 +1725,7 @@ class TestCoordinatedMaintenance:
         assert resp.status_code == 503
         assert resp.headers["retry-after"] == "30"
         assert db_file.read_bytes() == before
-        assert not list(env[2].glob(".restore_staging_*"))  # staging directory cleaned up
+        assert not list(env[2].glob(".restore-*"))  # staging directory cleaned up
         assert not maintenance.is_active()  # refusal lifted
         with maintenance.work_section():
             pass
@@ -1571,7 +1747,7 @@ class TestCoordinatedMaintenance:
         from app.utils.time import utcnow
 
         def fail(*_a, **_k):
-            raise backup_mod.RestoreFailedError("restore failed", rolled_back=True)
+            raise backup_restore.RestoreFailedError("restore failed", rolled_back=True)
 
         monkeypatch.setattr(settings_api, "apply_restore", fail)
         name, payload = _named(_good(tmp_path / "a.tar.bz2"))
@@ -1626,7 +1802,7 @@ class TestCoordinatedMaintenance:
 
     def test_failed_rollback_keeps_the_system_blocked(self, env, tmp_path: Path, monkeypatch):
         def fail(*_a, **_k):
-            raise backup_mod.RestoreFailedError("rollback failed", rolled_back=False, rollback_dir=tmp_path)
+            raise backup_restore.RestoreFailedError("rollback failed", rolled_back=False, rollback_dir=tmp_path)
 
         monkeypatch.setattr(settings_api, "apply_restore", fail)
         name, payload = _named(_good(tmp_path / "a.tar.bz2"))
@@ -1712,7 +1888,8 @@ def _app_db_with(*statements: str, db: bytes = DB_BYTES) -> bytes:
 
 def _archive(path: Path, db: bytes, *, app_version: str | None = None, extra=()) -> Path:
     """A plaintext staging archive whose manifest describes ``db`` exactly."""
-    return _tar(path, _entries(db, _manifest_bytes(db, app_version=app_version), extra))
+    manifest = None if app_version is None else _manifest_bytes(db, app_version=app_version)
+    return _tar(path, _entries(db, manifest, extra))
 
 
 def _database_with_secret(directory: Path, location: str, secret: str) -> bytes:
@@ -1783,7 +1960,7 @@ def _assert_rejected(env, archive: Path, fragment: str, status: int = 400) -> No
     assert fragment in resp.json()["detail"], resp.json()["detail"]
     assert live.read_bytes() == before
     assert not maintenance.is_active()
-    assert not list(env[2].glob(".restore_staging_*"))
+    assert not list(env[2].glob(".restore-*"))
     sqlite_db.close_connection(sqlite_db.connect(live))  # still usable: nothing was quiesced
 
 
@@ -1953,11 +2130,11 @@ class TestOtherSchemaVersionBackup:
         archive = _archive(
             tmp_path / "v1.tar.bz2",
             _db_bytes(1),
-            extra=(("data/tsdb/replacement.txt", b"old metrics"),),
+            extra=(("data/tsdb/target-1.db", b"old metrics"),),
         )
         _assert_rejected(env, archive, "schema version 1 must match")
         assert marker.read_text() == "live metrics"
-        assert not (marker.parent / "replacement.txt").exists()
+        assert not (marker.parent / "target-1.db").exists()
 
     def test_next_initialization_after_rejection_keeps_live_data(self, env, tmp_path: Path):
         _assert_rejected(
@@ -1987,7 +2164,7 @@ class TestOtherSchemaVersionBackup:
         before = live.read_bytes()
 
         def failing_swap(*_a, **_k):
-            raise backup_mod.RestoreFailedError("restore failed", rolled_back=True)
+            raise backup_restore.RestoreFailedError("restore failed", rolled_back=True)
 
         monkeypatch.setattr(settings_api, "apply_restore", failing_swap)
         archive = _archive(tmp_path / "current.tar.bz2", DB_BYTES)

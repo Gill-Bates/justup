@@ -28,7 +28,7 @@
 				</div>
 			</div>
 			<div class="card-body">
-				<form id="smtp-settings-form" autocomplete="off">
+				<form id="smtp-settings-form" method="post" autocomplete="off">
 					<fieldset id="smtp-fieldset" {% if not smtp.smtp_enabled %}disabled{% endif %}>
 						<div class="mb-3">
 							<label class="form-label" for="smtp_host">Host</label>

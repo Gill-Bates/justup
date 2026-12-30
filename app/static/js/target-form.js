@@ -340,6 +340,14 @@
 	// ═══════════════════════════════════════════════════════════════════════════════
 	// FORM SUBMISSION
 	// ═══════════════════════════════════════════════════════════════════════════════
+	function revealField(field) {
+		const pane = field.closest('.tab-pane');
+		const tab = pane && document.querySelector(`[data-bs-target="#${pane.id}"]`);
+		if (tab) bootstrap.Tab.getOrCreateInstance(tab).show();
+		const collapse = field.closest('.accordion-collapse');
+		if (collapse) bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
+	}
+
 	document.getElementById('target-form').addEventListener('submit', async (e) => {
 		e.preventDefault();
 		const form = e.target;
@@ -348,8 +356,17 @@
 			const text = part.trim();
 			return /^[0-9]+$/.test(text) && Number(text) >= 1 && Number(text) <= 65535;
 		});
+		// Fields of switched-off groups are hidden and not sent, so they cannot block the save.
+		const errors = Array.from(form.elements)
+			.filter(el => el.willValidate && !el.closest('[hidden]') && !el.validity.valid)
+			.map(el => ({ id: el.id, message: el.validationMessage }));
 		if ((form.enable_udp_scan.checked || udpValue) && !validUdpPorts) {
-			window.JuFieldErrors.show(form, [{ id: 'udp_ports', message: 'Enter UDP ports from 1 to 65535, separated by commas.' }]);
+			errors.push({ id: 'udp_ports', message: 'Enter UDP ports from 1 to 65535, separated by commas.' });
+		}
+		if (errors.length) {
+			const first = document.getElementById(errors[0].id);
+			if (first) revealField(first);
+			window.JuFieldErrors.show(form, errors);
 			return;
 		}
 		const submitBtn = form.querySelector('button[type="submit"]');
@@ -497,6 +514,8 @@
 			}
 		}
 	});
+
+	document.querySelector('#target-form button[type="submit"]').disabled = false;
 
 	// ═══════════════════════════════════════════════════════════════════════════════
 	// ALERT RECIPIENTS LOADING

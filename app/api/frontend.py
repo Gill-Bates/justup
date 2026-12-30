@@ -83,6 +83,8 @@ from ..utils.constants import (
     DATE_FORMAT_ISO,
     DEFAULT_GEOIP_AUTO_UPDATE,
     DEFAULT_PDF_PAGE_SIZE,
+    DEFAULT_SLA_PING_MS,
+    DEFAULT_SLA_RESPONSE_MS,
     DISPLAY_UNGROUPED_EN,
     MONITORING_LIMITS,
     QUALITY_MIN_TARGETS,
@@ -300,6 +302,8 @@ templates.env.globals["build_info"] = BUILD_INFO
 templates.env.globals["now"] = lambda: datetime.now(UTC)
 templates.env.globals["password_min_length"] = PASSWORD_MIN_LENGTH
 templates.env.globals["password_max_length"] = PASSWORD_MAX_LENGTH
+templates.env.globals["default_sla_response_ms"] = DEFAULT_SLA_RESPONSE_MS
+templates.env.globals["default_sla_ping_ms"] = DEFAULT_SLA_PING_MS
 templates.env.globals["placeholder_groups"] = placeholder_doc_groups()
 
 templates.env.filters["format_availability"] = format_availability

@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Safe backup archive validation, extraction and directory swap.
+"""Signed backup archive format, safe validation and extraction.
 
 All functions here are blocking; async callers run them via ``asyncio.to_thread``.
 """
@@ -16,9 +16,7 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import re
-import shutil
 import sqlite3
 import tarfile
 from collections.abc import Iterable, Iterator
@@ -27,22 +25,27 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 from ..db import sqlite as sqlite_db
-from .crypto import decrypt_secret
+from .crypto import decrypt_secret, derive_domain_keys
 
 _log = logging.getLogger(__name__)
 
-BACKUP_DIRECTORIES = ("sqlite", "tsdb", "pdf_reports")
+SCOPE_SETTINGS = "settings"
+SCOPE_METRICS = "settings_metrics_7d"
+METRICS_DAYS = 7
 # The application database below the archive's "data" root and below a staging directory.
 APP_DB_RELPATH = PurePosixPath("sqlite/justup.db")
-_APP_DB_ARCHIVE_PATH = (PurePosixPath("data") / APP_DB_RELPATH).as_posix()
+APP_DB_MEMBER = (PurePosixPath("data") / APP_DB_RELPATH).as_posix()
 # Schema object categories of manifest format_version 1; a new set needs a new format version.
 SCHEMA_CATEGORIES_V1 = ("tables", "indexes", "views", "triggers")
 
 MAX_BACKUP_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024  # compressed upload
 MAX_UNPACKED_BYTES = 40 * 1024 * 1024 * 1024  # sum of member sizes
 MAX_MEMBERS = 500_000
-MAX_MANIFEST_BYTES = 64 * 1024
+MAX_MANIFEST_BYTES = 16 * 1024 * 1024  # lists every member
 MANIFEST_PATH = "data/backup-manifest.json"
+SIGNATURE_PATH = "data/backup-manifest.sig"
+METRICS_MEMBER_RE = re.compile(r"data/tsdb/target-([1-9][0-9]*)\.db\Z")
+_SIGNATURE_PURPOSE = b"justup-backup-signature"
 
 SQLITE_SIDE_SUFFIXES = ("-wal", "-shm", "-journal")  # a snapshot is self-contained; side files never belong in a backup
 _SHA256_RE = re.compile(r"[a-f0-9]{64}\Z")
@@ -55,6 +58,18 @@ def _connect_snapshot_readonly(db_file: Path) -> sqlite3.Connection:
 
 def _canonical_json(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def sign_manifest(raw: bytes) -> bytes:
+    """Return the hex HMAC-SHA256 of the manifest bytes under the installation's signing key."""
+    return hmac.new(derive_domain_keys(_SIGNATURE_PURPOSE)[0], raw, hashlib.sha256).hexdigest().encode("ascii")
+
+
+def describe_member(path: str, file: Path) -> dict[str, object]:
+    """Manifest entry of one archive member."""
+    with file.open("rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    return {"path": path, "size": file.stat().st_size, "sha256": digest}
 
 
 def _schema_metadata(conn: sqlite3.Connection) -> tuple[int, dict[str, list[dict[str, str]]]]:
@@ -81,7 +96,7 @@ def _schema_metadata(conn: sqlite3.Connection) -> tuple[int, dict[str, list[dict
     return schema_version, objects
 
 
-def create_backup_manifest(db_file: Path) -> dict[str, object]:
+def create_backup_manifest(db_file: Path, *, scope: str, members: list[dict[str, object]]) -> dict[str, object]:
     """Describe the actual application schema without exporting table data."""
     from .version import get_build_info, get_version
 
@@ -104,12 +119,14 @@ def create_backup_manifest(db_file: Path) -> dict[str, object]:
             "schema": schema,
         },
         "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "scope": scope,
+        "members": sorted(members, key=lambda entry: entry["path"]),
     }
 
 
-def serialize_backup_manifest(db_file: Path) -> bytes:
-    """Return deterministic UTF-8 manifest bytes for a SQLite snapshot."""
-    return _canonical_json(create_backup_manifest(db_file)) + b"\n"
+def serialize_backup_manifest(manifest: dict[str, object]) -> bytes:
+    """Return the deterministic UTF-8 bytes that are stored and signed."""
+    return _canonical_json(manifest) + b"\n"
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -129,7 +146,8 @@ def validate_backup_manifest(raw: bytes) -> dict[str, object]:
         manifest = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise BackupError("Backup corrupt! Cannot be imported. (Manifest is invalid JSON)") from exc
-    if not isinstance(manifest, dict) or set(manifest) != {"format_version", "application", "database", "created_at"}:
+    fields = {"format_version", "application", "database", "created_at", "scope", "members"}
+    if not isinstance(manifest, dict) or set(manifest) != fields:
         raise BackupError("Backup corrupt! Cannot be imported. (Manifest fields are invalid)")
     if type(manifest["format_version"]) is not int or manifest["format_version"] != 1:
         raise BackupError("Backup incompatible! Manifest format version is not supported.")
@@ -192,7 +210,32 @@ def validate_backup_manifest(raw: bytes) -> dict[str, object]:
         raise BackupError("Backup corrupt! Cannot be imported. (Manifest timestamp is invalid)") from exc
     if created is None or created.tzinfo is None or created.utcoffset() != UTC.utcoffset(created):
         raise BackupError("Backup corrupt! Cannot be imported. (Manifest timestamp is invalid)")
+    _validate_member_list(manifest["scope"], manifest["members"])
     return manifest
+
+
+def _validate_member_list(scope: object, members: object) -> None:
+    invalid = BackupError("Backup corrupt! Cannot be imported. (Member list is invalid)")
+    if scope not in (SCOPE_SETTINGS, SCOPE_METRICS) or not isinstance(members, list):
+        raise invalid
+    paths: list[str] = []
+    for entry in members:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) != {"path", "size", "sha256"}
+            or not isinstance(entry["path"], str)
+            or type(entry["size"]) is not int
+            or entry["size"] < 0
+            or not isinstance(entry["sha256"], str)
+            or not _SHA256_RE.fullmatch(entry["sha256"])
+        ):
+            raise invalid
+        metrics = scope == SCOPE_METRICS and METRICS_MEMBER_RE.fullmatch(entry["path"])
+        if entry["path"] != APP_DB_MEMBER and not metrics:
+            raise invalid
+        paths.append(entry["path"])
+    if paths != sorted(set(paths)) or APP_DB_MEMBER not in paths:
+        raise invalid
 
 
 def validate_backup_compatibility(manifest: dict[str, object]) -> None:
@@ -224,62 +267,22 @@ class BackupError(Exception):
     """A backup is invalid, unsafe or of an unsupported format (message is user-presentable)."""
 
 
-class RestoreFailedError(Exception):
-    """Applying the restore failed; ``rolled_back`` tells whether the original data was restored."""
-
-    def __init__(self, message: str, *, rolled_back: bool, rollback_dir: Path | None = None) -> None:
-        super().__init__(message)
-        self.rolled_back = rolled_back
-        self.rollback_dir = rollback_dir
-
-
-def snapshot_sqlite_dir(source: Path, dest: Path) -> None:
-    """Copy ``source`` into ``dest`` with every SQLite database as a transaction-consistent snapshot.
-
-    Uses the SQLite online backup API, so concurrent writers cannot tear the copy (a plain file
-    copy of a live WAL database can). ``-wal``/``-shm`` side files are not copied: the snapshot
-    contains all committed data in the main file. Other files are copied as they are.
-    """
-    dest.mkdir(parents=True, exist_ok=True)
-    for entry in sorted(source.iterdir()):
-        if entry.name.endswith(SQLITE_SIDE_SUFFIXES) or not entry.is_file():
-            continue
-        target = dest / entry.name
-        if entry.suffix != ".db":
-            shutil.copy2(entry, target)
-            continue
-        src_conn = sqlite3.connect(str(entry), timeout=30)
+def snapshot_database(source: Path, dest: Path) -> None:
+    """Copy a live database transaction-consistently with the SQLite online backup API."""
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        src_conn = sqlite3.connect(f"{source.resolve().as_uri()}?mode=rw", uri=True, timeout=30)
         try:
-            dst_conn = sqlite3.connect(str(target))
+            dst_conn = sqlite3.connect(str(dest))
             try:
                 src_conn.backup(dst_conn)
             finally:
                 dst_conn.close()
-        except sqlite3.Error as exc:
-            _log.error("SQLite snapshot of %s failed: %s", entry.name, exc)
-            raise BackupError(f"Backup failed: could not snapshot database {entry.name}") from exc
         finally:
             src_conn.close()
-
-
-def snapshot_pdf_reports(source: Path, dest: Path) -> int:
-    """Copy finished PDF reports into ``dest``; skip in-flight ``*.tmp`` writes.
-
-    A file deleted by the cleanup loop between listing and copy is skipped, not fatal, so a
-    concurrent sweep never fails the backup. ``shutil.copy2`` preserves mtimes, which
-    ``sweep_orphan_pdfs`` uses as its age cutoff. Returns the number of files copied.
-    """
-    dest.mkdir(parents=True, exist_ok=True)
-    copied = 0
-    for entry in sorted(source.iterdir()):
-        if not entry.is_file() or entry.name.endswith(".tmp"):
-            continue
-        try:
-            shutil.copy2(entry, dest / entry.name)
-        except FileNotFoundError:
-            continue  # cleanup loop removed it mid-copy; not fatal
-        copied += 1
-    return copied
+    except sqlite3.Error as exc:
+        _log.error("SQLite snapshot of %s failed: %s", source.name, exc)
+        raise BackupError(f"Backup failed: could not snapshot database {source.name}") from exc
 
 
 def check_sqlite_integrity(db_file: Path, *, full: bool = False) -> None:
@@ -405,7 +408,7 @@ def verify_extracted_databases(extracted_data: Path, manifest: dict[str, object]
 
 
 class _ArchiveValidator:
-    """Backup archive rules applied member by member, so a stream never has to be held in memory.
+    """Exact member allowlist, applied member by member so a stream never has to be held in memory.
 
     Feed every member in archive order through ``check`` and call ``finish`` after the last one.
     """
@@ -416,10 +419,6 @@ class _ArchiveValidator:
         self._count = 0
         self._total = 0
         self._seen: set[str] = set()
-        self._regular_files: set[str] = set()
-        self._parents: set[str] = set()
-        self._manifest_found = False
-        self._database_found = False
 
     def check(self, member: tarfile.TarInfo) -> str:
         """Validate one member and return its normalized archive path."""
@@ -429,52 +428,37 @@ class _ArchiveValidator:
         if not (member.isreg() or member.isdir()):
             raise BackupError("Backup corrupt! Cannot be imported. (Links or special files are not allowed)")
         path = PurePosixPath(member.name)
-        parts = path.parts
-        if path.is_absolute() or ".." in parts or not parts or parts[0] != "data":
+        if path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "data":
             raise BackupError("Backup corrupt! Cannot be imported. (Unsafe path in archive)")
         normalized = path.as_posix()
         if normalized in self._seen:
             raise BackupError("Backup corrupt! Cannot be imported. (Duplicate archive path)")
         self._seen.add(normalized)
-        if normalized == MANIFEST_PATH:
-            if not member.isreg():
-                raise BackupError("Backup corrupt! Cannot be imported. (Invalid manifest entry)")
-            if member.size > MAX_MANIFEST_BYTES:
-                raise BackupError("Backup corrupt! Cannot be imported. (Manifest exceeds the size limit)")
-            self._manifest_found = True
-        elif len(parts) > 1 and parts[1] not in BACKUP_DIRECTORIES:
-            raise BackupError("Backup corrupt! Cannot be imported. (Unexpected content in archive)")
-        elif len(parts) <= 2 and member.isreg():
-            # "data" and "data/<backup dir>" must be directories, never files
-            raise BackupError("Backup corrupt! Cannot be imported. (Invalid archive structure)")
-        if len(parts) > 2 and parts[1] == "sqlite" and parts[-1].endswith(SQLITE_SIDE_SUFFIXES):
+        if normalized.endswith(SQLITE_SIDE_SUFFIXES):
             raise BackupError("Backup corrupt! Cannot be imported. (SQLite side files are not allowed)")
-        if normalized == _APP_DB_ARCHIVE_PATH:
-            if not member.isreg():
-                raise BackupError("Backup corrupt! Cannot be imported. (Invalid application database entry)")
-            self._database_found = True
-        parents = {parent.as_posix() for parent in path.parents}
-        if not parents.isdisjoint(self._regular_files) or (member.isreg() and normalized in self._parents):
-            raise BackupError("Backup corrupt! Cannot be imported. (A file is also used as a directory)")
-        self._parents |= parents
-        if member.isreg():
-            self._regular_files.add(normalized)
+        allowed = normalized in (APP_DB_MEMBER, MANIFEST_PATH, SIGNATURE_PATH)
+        if not member.isreg() or not (allowed or METRICS_MEMBER_RE.fullmatch(normalized)):
+            raise BackupError("Backup corrupt! Cannot be imported. (Unexpected content in archive)")
+        if normalized == MANIFEST_PATH and member.size > MAX_MANIFEST_BYTES:
+            raise BackupError("Backup corrupt! Cannot be imported. (Manifest exceeds the size limit)")
         self._total += member.size
         if self._total > self._max_bytes:
             raise BackupError("Backup corrupt! Cannot be imported. (Unpacked size exceeds the limit)")
         return normalized
 
     def finish(self) -> None:
-        if not self._manifest_found:
+        if MANIFEST_PATH not in self._seen:
             raise BackupError("Backup corrupt! Cannot be imported. (Missing backup manifest)")
-        if not self._database_found:
+        if SIGNATURE_PATH not in self._seen:
+            raise BackupError("Backup corrupt! Cannot be imported. (Missing backup signature)")
+        if APP_DB_MEMBER not in self._seen:
             raise BackupError("Backup corrupt! Cannot be imported. (Missing data/sqlite/justup.db)")
 
 
 def validate_members(
     members: Iterable[tarfile.TarInfo], *, max_members: int = MAX_MEMBERS, max_bytes: int = MAX_UNPACKED_BYTES
 ) -> None:
-    """Reject archives with unsafe, duplicate, oversized or incomplete backup paths."""
+    """Reject archives with unsafe, duplicate, oversized, unexpected or incomplete member lists."""
     validator = _ArchiveValidator(max_members=max_members, max_bytes=max_bytes)
     for member in members:
         validator.check(member)
@@ -491,21 +475,31 @@ def _iter_members(tar: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
 def _inspect_stream(raw: BinaryIO, *, max_members: int, max_bytes: int) -> dict[str, object]:
     try:
         validator = _ArchiveValidator(max_members=max_members, max_bytes=max_bytes)
-        raw_manifest = b""
+        raw_manifest = signature = b""
         with tarfile.open(fileobj=raw, mode="r:bz2") as tar:
             for member in _iter_members(tar):
-                if validator.check(member) == MANIFEST_PATH:
+                path = validator.check(member)
+                if path in (MANIFEST_PATH, SIGNATURE_PATH):
                     handle = tar.extractfile(member)
                     if handle is None:
                         raise BackupError("Backup corrupt! Cannot be imported. (Manifest cannot be read)")
                     with handle:
-                        raw_manifest = handle.read(MAX_MANIFEST_BYTES + 1)
+                        content = handle.read(min(member.size, MAX_MANIFEST_BYTES) + 1)
+                    if path == MANIFEST_PATH:
+                        raw_manifest = content
+                    else:
+                        signature = content
             validator.finish()
     except BackupError:
         raise
     except (tarfile.TarError, OSError, EOFError, ValueError) as exc:
         _log.error("Failed to inspect backup archive: %s", exc)
         raise BackupError("Backup corrupt! Cannot be imported. (Archive validation failed)") from exc
+    if len(raw_manifest) <= MAX_MANIFEST_BYTES and not hmac.compare_digest(sign_manifest(raw_manifest), signature):
+        raise BackupError(
+            "Backup signature is invalid: it was made with a different installation key, or the file was "
+            "modified. Existing data was not changed."
+        )
     manifest = validate_backup_manifest(raw_manifest)
     validate_backup_compatibility(manifest)
     return manifest
@@ -536,14 +530,26 @@ def _extract_stream(
                 if path == MANIFEST_PATH and validate_backup_manifest((dest / path).read_bytes()) != manifest:
                     raise BackupError("Backup corrupt! Cannot be imported. (Manifest changed during extraction)")
             validator.finish()
-        # Extracted directories follow the umask, but the live TSDB must not be group-writable.
-        if (dest / "data" / "tsdb").is_dir():
-            (dest / "data" / "tsdb").chmod(0o700)
+        _verify_members(dest, manifest)
     except BackupError:
         raise
     except (tarfile.TarError, OSError, EOFError, ValueError) as exc:
         _log.error("Failed to read backup archive: %s", exc)
         raise BackupError("Backup corrupt! Cannot be imported. (Extraction failed)") from exc
+
+
+def _verify_members(dest: Path, manifest: dict[str, object]) -> None:
+    """Require exactly the listed files with their listed size and hash, and make them private."""
+    listed = {entry["path"]: entry for entry in manifest["members"]}
+    found = {path.relative_to(dest).as_posix() for path in dest.rglob("*") if path.is_file()}
+    if found - {MANIFEST_PATH, SIGNATURE_PATH} != set(listed):
+        raise BackupError("Backup corrupt! Cannot be imported. (Archive content differs from the signed list)")
+    for path, entry in listed.items():
+        if describe_member(path, dest / path) != entry:
+            raise BackupError(f"Backup corrupt! Cannot be imported. ({path} was modified)")
+    # Extracted entries follow the umask, but live databases must not be group-writable.
+    for path in dest.rglob("*"):
+        path.chmod(0o700 if path.is_dir() else 0o600)
 
 
 def extract_backup(
@@ -576,9 +582,9 @@ def extract_backup(
     return extracted
 
 
-def validate_staged_database(extracted_data: Path) -> int:
-    """Fully validate a self-contained current-schema snapshot read-only before the swap."""
-    db_file = extracted_data / APP_DB_RELPATH
+def validate_staged_database(root: Path, relpath: str | PurePosixPath = APP_DB_RELPATH) -> int:
+    """Fully validate a self-contained current-schema snapshot read-only (backup snapshot or restore staging)."""
+    db_file = root / relpath
     if any(Path(f"{db_file}{suffix}").exists() for suffix in SQLITE_SIDE_SUFFIXES):
         raise BackupError("Staging SQLite side files remain; existing data was not changed.")
     conn: sqlite3.Connection | None = None
@@ -613,68 +619,3 @@ def validate_staged_database(extracted_data: Path) -> int:
     if any(Path(f"{db_file}{suffix}").exists() for suffix in SQLITE_SIDE_SUFFIXES):
         raise BackupError("Staging SQLite side files remain; existing data was not changed.")
     return sqlite_db.SCHEMA_VERSION
-
-
-def _rename(src: Path, dst: Path) -> None:
-    """Atomic rename on one filesystem; never falls back to copy (fails with EXDEV instead)."""
-    src.replace(dst)
-
-
-def _remove(path: Path) -> None:
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    elif path.exists() or path.is_symlink():
-        path.unlink()
-
-
-def apply_restore(extracted_data: Path, data_dir: Path) -> list[str]:
-    """Swap the backup directories into ``data_dir`` with rollback; return the restored directory names.
-
-    ``extracted_data`` must live on the same filesystem as ``data_dir`` (stage it inside
-    ``data_dir``), so every step is an atomic rename. A cross-device rename fails and is rolled back.
-    """
-    plan: list[str] = []
-    for subdir in BACKUP_DIRECTORIES:
-        source = extracted_data / subdir
-        if not (source.exists() or source.is_symlink()):
-            continue
-        if source.is_symlink() or not source.is_dir():
-            raise BackupError("Backup corrupt! Cannot be imported. (Invalid archive structure)")
-        plan.append(subdir)
-
-    data_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-    rollback_dir = data_dir / f".rollback_{stamp}_{os.getpid()}_{os.urandom(3).hex()}"
-    rollback_dir.mkdir()
-    moved_away: set[str] = set()  # originals now living in rollback_dir
-    attempted: set[str] = set()  # targets that may hold (partially) restored data
-    restored: list[str] = []
-    try:
-        for subdir in plan:
-            target = data_dir / subdir
-            if target.exists() or target.is_symlink():
-                _rename(target, rollback_dir / subdir)
-                moved_away.add(subdir)
-            attempted.add(subdir)
-            _rename(extracted_data / subdir, target)
-            restored.append(subdir)
-    except Exception as exc:
-        _log.error("Restore failed after %s: %s. Attempting rollback...", restored or "no directory", exc)
-        failures: list[Exception] = []
-        for subdir in reversed(plan):
-            target = data_dir / subdir
-            try:
-                if subdir in attempted:
-                    _remove(target)  # safe: the original was moved away before this target was touched
-                if subdir in moved_away:
-                    _rename(rollback_dir / subdir, target)
-            except Exception as rollback_error:  # noqa: BLE001 - keep rolling back the remaining directories
-                failures.append(rollback_error)
-        if failures:
-            _log.critical("ROLLBACK FAILED: %s. Manual intervention required!", failures[0])
-            raise RestoreFailedError("rollback failed", rolled_back=False, rollback_dir=rollback_dir) from failures[0]
-        shutil.rmtree(rollback_dir, ignore_errors=True)
-        raise RestoreFailedError("restore failed", rolled_back=True) from exc
-    shutil.rmtree(rollback_dir, ignore_errors=True)
-    _log.info("Restore applied: %s", ", ".join(restored) or "nothing to restore")
-    return restored

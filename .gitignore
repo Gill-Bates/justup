@@ -20,6 +20,7 @@ npm-debug.log*
 
 # ─── Runtime data & secrets ───
 /data/
+/docker/data/
 .env
 .env.*
 !.env.example

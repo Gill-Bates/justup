@@ -86,6 +86,7 @@ from app.services.traceroute_service import (
 from app.utils.availability_rules import MIN_DOWNTIME_SECONDS, measured_outages
 from app.utils.availability_series import AvailabilitySeries
 from app.utils.cert_target import resolve_cert_target
+from app.utils.constants import DEFAULT_SLA_PING_MS, DEFAULT_SLA_RESPONSE_MS
 from app.utils.downtime_view import display_seconds
 from app.utils.ssrf import redact_url
 from app.utils.status_palette import STATUS_PALETTE
@@ -1613,8 +1614,8 @@ def _pdf_status_badge_colors(kind: str):
 _ROUTE_MAX_HOPS = TRACE_HOP_LIMIT
 
 # Chart reference lines when SLA is enabled without an own threshold (not an agreed SLA)
-_DEFAULT_RESPONSE_MS = 500
-_DEFAULT_PING_MS = 100
+_DEFAULT_RESPONSE_MS = DEFAULT_SLA_RESPONSE_MS
+_DEFAULT_PING_MS = DEFAULT_SLA_PING_MS
 
 
 ROUTE_INCOMPLETE = f"Route incomplete – {_ROUTE_MAX_HOPS}-hop limit reached"
