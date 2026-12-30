@@ -639,8 +639,10 @@ html {
 	align-items: center;
 	justify-content: center;
 	gap: 0.25rem;
-	min-width: 2.75rem;
-	min-height: 2.75rem;
+	/* A pixel target size: the 44px touch minimum must not grow with enlarged text and push the bar past the viewport. */
+	min-width: 44px;
+	min-height: 44px;
+	padding-inline: 0.25rem;
 	border: 0;
 	background: transparent;
 }
@@ -861,10 +863,10 @@ html {
 /* ===== Mobile: off-canvas sidebar ===== */
 @media (width <=991.98px) {
 	.ju-topbar>#sidebar-toggle {
-		flex: 0 0 3rem;
-		width: 3rem;
-		min-width: 3rem;
-		min-height: 3rem;
+		flex: 0 0 48px;
+		width: 48px;
+		min-width: 48px;
+		min-height: 48px;
 		padding: 0;
 	}
 
