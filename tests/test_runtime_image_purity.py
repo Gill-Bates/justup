@@ -201,6 +201,22 @@ def test_visible_python_package_tooling_fails_the_file_system_check(tmp_path, re
     assert any("package tooling" in line for line in problems(root))
 
 
+def test_bundled_ensurepip_wheel_is_not_allowed_in_the_runtime(tmp_path):
+    root = make_image_root(tmp_path)
+    touch(root, "usr/local/lib/python3.14/ensurepip/_bundled/pip.whl")
+    assert any("bundled Python package installer" in line for line in problems(root))
+
+
+def test_layer_scan_rejects_non_file_manifest(tmp_path):
+    archive = tmp_path / "image.tar"
+    with tarfile.open(archive, "w") as image:
+        info = tarfile.TarInfo("manifest.json")
+        info.type = tarfile.DIRTYPE
+        image.addfile(info)
+    with pytest.raises(ValueError, match="manifest is not a regular file"):
+        tool.layer_violations(archive)
+
+
 def test_package_tooling_in_a_base_layer_is_not_a_layer_violation(tmp_path):
     archive = tmp_path / "image.tar"
     build_image_archive(archive, [{"usr/local/lib/python3.13/site-packages/pip/__init__.py": b"x"}, {}])

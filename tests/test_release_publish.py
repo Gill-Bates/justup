@@ -96,6 +96,21 @@ def test_draft_without_the_required_assets_is_resumed_not_published(expected_fil
     assert {d["name"] for d in result["delete"]} == {"b.json", "old.bin"}
 
 
+def test_draft_replaces_unverified_assets_and_removes_duplicate(expected_file):
+    duplicate = asset("a.txt", 4)
+    undigested = asset("b.json", 2, digest=None)
+    result = tool.plan([release(True, [ALL[0], duplicate, undigested, ALL[2]])], TAG, expected(expected_file))
+    assert result["delete"] == [{"id": 4, "name": "a.txt"}, {"id": 2, "name": "b.json"}]
+    assert result["upload"] == ["b.json"]
+
+
+def test_draft_rejects_unreadable_assets_before_planning_deletion(expected_file):
+    with pytest.raises(tool.ReleaseError, match="non-object"):
+        tool.plan([release(True, [None])], TAG, expected(expected_file))
+    with pytest.raises(tool.ReleaseError, match="duplicate asset ids"):
+        tool.plan([release(True, [ALL[0], ALL[0]])], TAG, expected(expected_file))
+
+
 def test_complete_published_release_is_left_untouched(expected_file):
     result = tool.plan([release(False, ALL)], TAG, expected(expected_file))
     assert result == {"state": "published-complete", "release_id": 7, "delete": [], "upload": []}

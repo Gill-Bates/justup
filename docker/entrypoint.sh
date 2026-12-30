@@ -135,10 +135,26 @@ echo ""
 # which runs below without raw-socket rights.
 export JUSTUP_NMAP_SOCKET=${JUSTUP_NMAP_SOCKET:-/run/justup/nmap.sock}
 /usr/local/bin/nmap-worker.sh &
+worker_supervisor_pid=$!
 echo "🔎 Nmap worker supervisor started (status: ${NMAP_WORKER_STATUS_FILE:-/run/justup-nmap.status})"
 
-# ------------------------------------------------------------------
-# Drop privileges and exec
-# ------------------------------------------------------------------
+gosu justup "$@" &
+web_pid=$!
+stopping=0
 
-exec gosu justup "$@"
+shutdown() {
+    stopping=1
+    kill -s "$1" "$worker_supervisor_pid" 2>/dev/null || :
+    gosu justup kill -s "$1" "$web_pid" 2>/dev/null || :
+}
+trap 'shutdown TERM' TERM
+trap 'shutdown INT' INT
+
+status=0
+wait "$web_pid" || status=$?
+if [ "$stopping" -eq 1 ]; then
+    wait "$web_pid" || status=$?
+fi
+kill -TERM "$worker_supervisor_pid" 2>/dev/null || :
+wait "$worker_supervisor_pid" || :
+exit "$status"

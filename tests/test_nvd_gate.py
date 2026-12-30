@@ -128,6 +128,13 @@ def test_high_and_unscored_cves_do_not_block_but_unscored_is_reported(sbom_file,
     assert "NOT COVERED: libdnet 1.18.0" in output and "NOT COVERED: liblinear 2.50" in output
 
 
+@pytest.mark.parametrize("metrics", [[], {"cvssMetricV31": {}}, {"cvssMetricV31": [{"cvssData": []}]}])
+def test_malformed_metrics_fail_the_nvd_gate(sbom_file, metrics):
+    invalid = {"cve": {"id": "CVE-2099-0010", "vulnStatus": "Analyzed", "metrics": metrics}}
+    nvd = FakeNvd({NMAP_CPE: [page([invalid])], PCAP_CPE: [page([])]})
+    assert run_check(sbom_file, nvd) == 3
+
+
 def test_accepted_cve_needs_a_reason_and_then_passes(sbom_file, tmp_path):
     nvd = FakeNvd({NMAP_CPE: [page([cve("CVE-2099-0006", 9.8)])], PCAP_CPE: [page([])]})
     ignore = tmp_path / ".nvdignore"

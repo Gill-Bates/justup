@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 import zipfile
 from email.parser import BytesParser
@@ -69,27 +71,30 @@ def fetch(directory: Path, manifest: Path) -> Path:
     wheel = directory / FILENAME
     if wheel.exists():
         raise ValueError(f"refusing to replace an existing wheel: {wheel}")
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "download",
-            "--no-deps",
-            "--only-binary=:all:",
-            "--no-cache-dir",
-            "--dest",
-            str(directory),
-            f"{WHEEL_URL}#sha256={SHA256}",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    if result.returncode:
-        raise ValueError(f"official SSLyze wheel download failed: {result.stdout} {result.stderr}")
-    verify(wheel, manifest)
+    with tempfile.TemporaryDirectory(dir=directory) as temporary:
+        candidate = Path(temporary) / FILENAME
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "download",
+                "--no-deps",
+                "--only-binary=:all:",
+                "--no-cache-dir",
+                "--dest",
+                temporary,
+                f"{WHEEL_URL}#sha256={SHA256}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        if result.returncode:
+            raise ValueError(f"official SSLyze wheel download failed: {result.stdout} {result.stderr}")
+        verify(candidate, manifest)
+        os.link(candidate, wheel)
     return wheel
 
 

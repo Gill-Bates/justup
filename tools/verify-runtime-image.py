@@ -183,6 +183,10 @@ def package_tooling(root: Path) -> list[str]:
         for entry in sorted((root / "usr/local/bin").glob("*"))
         if re.match(r"^(?:pip[0-9.]*|wheel)$", entry.name)
     )
+    found.extend(
+        f"/{entry.relative_to(root).as_posix()}: bundled Python package installer is still visible"
+        for entry in sorted(root.glob("usr/local/lib/python3*/ensurepip/_bundled"))
+    )
     return found
 
 
@@ -208,11 +212,21 @@ def layer_violations(image_tar: Path) -> list[str]:
     found: list[str] = []
     with tarfile.open(image_tar) as image:
         member = image.getmember("manifest.json")
-        manifest = json.load(image.extractfile(member))
+        if not member.isfile():
+            raise ValueError("image manifest is not a regular file")
+        manifest_file = image.extractfile(member)
+        if manifest_file is None:
+            raise ValueError("image manifest is not a regular file")
+        manifest = json.load(manifest_file)
         if len(manifest) != 1:
             raise ValueError(f"expected one image in the archive, found {len(manifest)}")
         for number, layer_name in enumerate(manifest[0]["Layers"], start=1):
-            layer_file = image.extractfile(layer_name)
+            member = image.getmember(layer_name)
+            if not member.isfile():
+                raise ValueError(f"image layer is not a regular file: {layer_name}")
+            layer_file = image.extractfile(member)
+            if layer_file is None:
+                raise ValueError(f"image layer is not a regular file: {layer_name}")
             with tarfile.open(fileobj=layer_file, mode="r|*") as layer:
                 for entry in layer:
                     # removeprefix, not lstrip("./"): lstrip would turn "./.git" into "/git" and hide it.

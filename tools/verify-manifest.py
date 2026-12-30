@@ -19,6 +19,7 @@ the expected platforms and, for ``verify``, the digests that were scanned and pu
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -30,17 +31,30 @@ class ManifestError(Exception):
 
 def platform_digests(index: dict) -> dict[str, str]:
     """Return ``os/architecture -> child digest``; duplicates, variants of one architecture and non-indexes raise."""
-    manifests = index.get("manifests")
-    if manifests is None:
+    manifests = index.get("manifests") if isinstance(index, dict) else None
+    if not isinstance(manifests, list):
         raise ManifestError("not a manifest index")
     identities = []
     digests = {}
     for entry in manifests:
-        platform = entry.get("platform") or {}
+        if not isinstance(entry, dict) or not isinstance(entry.get("platform"), dict):
+            raise ManifestError("invalid manifest entry")
+        platform = entry["platform"]
         architecture = platform.get("architecture")
         # Attestations ride along as unknown/unknown entries.
-        if not architecture or architecture == "unknown":
+        if architecture == "unknown" and platform.get("os") == "unknown":
             continue
+        if (
+            not isinstance(architecture, str)
+            or not architecture
+            or not isinstance(platform.get("os"), str)
+            or not platform["os"]
+        ):
+            raise ManifestError("manifest platform has no OS or architecture")
+        if not isinstance(entry.get("digest"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", entry["digest"]):
+            raise ManifestError("manifest has an invalid digest")
+        if "variant" in platform and not isinstance(platform["variant"], str):
+            raise ManifestError("manifest has an invalid platform variant")
         # Identity includes the variant; the compared set is os/architecture.
         identities.append((platform.get("os"), architecture, platform.get("variant") or ""))
         digests[f"{platform.get('os')}/{architecture}"] = entry.get("digest")
@@ -52,6 +66,8 @@ def platform_digests(index: dict) -> dict[str, str]:
     multiple = sorted(key for key, count in counts.items() if count > 1)
     if multiple:
         raise ManifestError(f"index has more than one entry for: {', '.join(multiple)}")
+    if not digests:
+        raise ManifestError("index has no runnable platforms")
     return digests
 
 
@@ -62,10 +78,23 @@ def check_platforms(found: dict[str, str], expected: list[str]) -> None:
 
 def pushed_digests(digest_dir: Path) -> dict[str, str]:
     """``linux/<arch> -> digest`` from the per-architecture digest files."""
-    return {f"linux/{path.name}": path.read_text(encoding="utf-8").strip() for path in digest_dir.iterdir()}
+    paths = list(digest_dir.iterdir())
+    if not paths:
+        raise ManifestError("no pushed digests")
+    digests = {}
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise ManifestError(f"not a regular digest file: {path}")
+        digest = path.read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ManifestError(f"invalid pushed digest: {path}")
+        digests[f"linux/{path.name}"] = digest
+    return digests
 
 
 def verify(index: dict, pushed: dict[str, str]) -> dict[str, str]:
+    if not pushed:
+        raise ManifestError("no pushed digests")
     found = platform_digests(index)
     check_platforms(found, list(pushed))
     if found != pushed:

@@ -15,7 +15,7 @@
 PATHS=(setup.conf tracking/setup.conf)
 
 function usage() {
-    sed -n '2,8p' "$0" >&2
+    sed -n '8,13p' "$0" >&2
     exit 1
 }
 

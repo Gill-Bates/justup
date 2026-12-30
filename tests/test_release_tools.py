@@ -113,6 +113,21 @@ def test_manifest_cli_verify(tmp_path):
     assert manifest_tool.main(["x", "verify"]) == 2
 
 
+def test_manifest_cli_rejects_empty_or_malformed_inputs(tmp_path):
+    directory = tmp_path / "digests"
+    directory.mkdir()
+    path = tmp_path / "index.json"
+    path.write_text('{"manifests": []}')
+    assert manifest_tool.main(["x", "verify", str(path), str(directory)]) == 1
+    (directory / "amd64").write_text("")
+    assert manifest_tool.main(["x", "verify", str(path), str(directory)]) == 1
+    (directory / "amd64").write_text(AMD64)
+    path.write_text("[]")
+    assert manifest_tool.main(["x", "verify", str(path), str(directory)]) == 1
+    path.write_text(json.dumps(index(("sha256:" + "c" * 64, platform("unknown", os_name="unknown")))))
+    assert manifest_tool.main(["x", "verify", str(path), str(directory)]) == 1
+
+
 FIELDS = {
     "python": "3.13.1",
     "app_version": "1.0.1",

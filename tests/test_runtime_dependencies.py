@@ -216,7 +216,7 @@ def test_official_wheel_fetch_is_pinned_and_fails_closed(tmp_path, monkeypatch):
     def download(command, **kwargs):
         assert kwargs["check"] is False
         calls.append(command)
-        wheel.write_bytes(data)
+        (Path(command[command.index("--dest") + 1]) / tool.FILENAME).write_bytes(data)
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(tool.subprocess, "run", download)
@@ -233,6 +233,15 @@ def test_official_wheel_fetch_is_pinned_and_fails_closed(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="download failed"):
         tool.fetch(tmp_path, manifest)
     assert not wheel.exists()
+
+    monkeypatch.setattr(tool.subprocess, "run", download)
+    monkeypatch.setattr(tool, "SHA256", "0" * 64)
+    with pytest.raises(ValueError, match="SHA-256"):
+        tool.fetch(tmp_path, manifest)
+    assert not wheel.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [manifest.name]
+    monkeypatch.setattr(tool, "SHA256", hashlib.sha256(data).hexdigest())
+    assert tool.fetch(tmp_path, manifest) == wheel
 
 
 # --- installers: Dockerfile and CI ----------------------------------------------------------

@@ -164,14 +164,23 @@ def plan(releases_json, tag: str, expected: dict[str, dict]) -> dict:
     held = release.get("assets")
     if not isinstance(held, list):
         raise ReleaseError("draft release carries no readable asset list")
-    delete, keep = [], set()
+    delete, keep, seen_ids = [], set(), set()
     for asset in held:
+        if not isinstance(asset, dict):
+            raise ReleaseError("draft release contains a non-object asset")
+        asset_id = asset.get("id")
+        if not isinstance(asset_id, int) or isinstance(asset_id, bool) or asset_id <= 0:
+            raise ReleaseError("draft release asset has no valid id")
+        if asset_id in seen_ids:
+            raise ReleaseError("draft release has duplicate asset ids")
+        seen_ids.add(asset_id)
         name, want = asset.get("name"), expected.get(asset.get("name"))
         identical = (
             want is not None
+            and name not in keep
             and asset.get("state") == "uploaded"
             and asset.get("size") == want["size"]
-            and asset.get("digest") in (None, f"sha256:{want['sha256']}")
+            and asset.get("digest") == f"sha256:{want['sha256']}"
         )
         if identical:
             keep.add(name)

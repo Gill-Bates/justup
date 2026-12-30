@@ -191,9 +191,16 @@ def critical_score(cve: dict) -> float | None:
     """Highest CVSS v4.0/v3.1/v3.0 base score of any source; None when the CVE has no such score."""
     scores = []
     metrics = cve.get("metrics")
+    if metrics is not None and not isinstance(metrics, dict):
+        raise GateError("invalid NVD metrics")
     for key in METRIC_KEYS:
-        for metric in (metrics.get(key) or []) if isinstance(metrics, dict) else []:
-            score = (metric.get("cvssData") or {}).get("baseScore") if isinstance(metric, dict) else None
+        values = (metrics or {}).get(key, [])
+        if not isinstance(values, list):
+            raise GateError(f"invalid NVD {key} metrics")
+        for metric in values:
+            if not isinstance(metric, dict) or not isinstance(metric.get("cvssData"), dict):
+                raise GateError(f"invalid NVD {key} metric")
+            score = metric["cvssData"].get("baseScore")
             if isinstance(score, int | float) and not isinstance(score, bool):
                 scores.append(float(score))
     return max(scores) if scores else None
