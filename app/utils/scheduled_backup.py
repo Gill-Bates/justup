@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import threading
 import time
 from contextlib import suppress
@@ -33,6 +34,9 @@ from .time import utcnow
 _log = logging.getLogger(__name__)
 
 BACKUP_SUBDIR = "backup"
+# Plaintext of manual backups and restores stays here, not in the shared system temp directory.
+WORK_SUBDIR = ".work"
+_WORK_DIR_RE = re.compile(r"justup-(?:backup|restore)-[a-z0-9_]{8}", re.ASCII)
 BACKUP_RETENTION_OPTIONS = (1, 7, 14, 21, 30)
 BACKUP_RETENTION_DEFAULT = 30
 BACKUP_MIN_FREE_BYTES = 100 * 1024 * 1024  # 100 MiB minimum free space to start a scheduled backup
@@ -128,30 +132,41 @@ def cleanup_expired_backups(backup_dir: Path, retention_days: int) -> int:
     return deleted
 
 
-def _remove_leftovers(backup_dir: Path) -> None:
-    """Delete what a killed backup left behind; the caller holds the backup lock."""
-    for path in backup_dir.iterdir():
+def open_work_dir(data_dir: Path, kind: str) -> tempfile.TemporaryDirectory:
+    """A private directory inside ``data_dir`` for one manual backup or restore."""
+    root = data_dir / WORK_SUBDIR
+    root.mkdir(mode=0o700, exist_ok=True)
+    if root.is_symlink():
+        raise OSError(f"{root} must not be a symbolic link")
+    root.chmod(0o700)
+    return tempfile.TemporaryDirectory(prefix=f"justup-{kind}-", dir=root)
+
+
+def _remove_leftovers(directory: Path, dir_re: re.Pattern[str], file_re: re.Pattern[str] | None = None) -> None:
+    """Delete matching entries a killed operation left behind; symbolic links are never followed."""
+    if directory.is_symlink() or not directory.is_dir():
+        return
+    for path in directory.iterdir():
         try:
             mode = path.lstat().st_mode
-            if stat.S_ISDIR(mode) and _LEFTOVER_DIR_RE.fullmatch(path.name):
+            if stat.S_ISDIR(mode) and dir_re.fullmatch(path.name):
                 shutil.rmtree(path)
-            elif stat.S_ISREG(mode) and _LEFTOVER_FILE_RE.fullmatch(path.name):
+            elif stat.S_ISREG(mode) and file_re is not None and file_re.fullmatch(path.name):
                 path.unlink()
             else:
                 continue
-            _log.warning("Removed leftover of an interrupted backup: %s", path.name)
+            _log.warning("Removed leftover of an interrupted backup or restore: %s", path.name)
         except OSError as exc:
             _log.warning("Failed to remove backup leftover %s: %s", path.name, exc)
 
 
 def remove_backup_leftovers(data_dir: Path) -> None:
-    """Startup cleanup of data/backup; does nothing while a backup is running."""
-    backup_dir = data_dir / BACKUP_SUBDIR
+    """Startup cleanup of data/backup and data/.work, before any request can use them."""
     if not try_acquire_backup_lock():
         return
     try:
-        if backup_dir.is_dir():
-            _remove_leftovers(backup_dir)
+        _remove_leftovers(data_dir / BACKUP_SUBDIR, _LEFTOVER_DIR_RE, _LEFTOVER_FILE_RE)
+        _remove_leftovers(data_dir / WORK_SUBDIR, _WORK_DIR_RE)
     except OSError as exc:
         _log.warning("Failed to look for backup leftovers: %s", exc)
     finally:
@@ -198,6 +213,16 @@ def read_scheduled_settings(conn) -> tuple[bool, str, int]:
     if retention not in BACKUP_RETENTION_OPTIONS:
         retention = BACKUP_RETENTION_DEFAULT
     return enabled, scope, retention
+
+
+def free_space_shortage(data_dir: Path, needed: int) -> str | None:
+    """Describe the shortage if ``data_dir`` cannot take ``needed`` bytes, keeping the fixed minimum."""
+    required = max(BACKUP_MIN_FREE_BYTES, needed)
+    free = shutil.disk_usage(data_dir).free
+    if free >= required:
+        return None
+    mib = 1024 * 1024
+    return f"Insufficient disk space: {free // mib} MiB free, need at least {-(-required // mib)} MiB"
 
 
 def compute_backup_status(conn, data_dir: Path) -> dict:
@@ -294,17 +319,13 @@ def run_scheduled_backup(*, db_path: Path, data_dir: Path, expected_generation: 
                 sqlite_db.close_connection(conn)
 
             backup_dir = backup_dir_for(data_dir)
-            _remove_leftovers(backup_dir)
+            _remove_leftovers(backup_dir, _LEFTOVER_DIR_RE, _LEFTOVER_FILE_RE)
             if not enabled:
                 return {"skipped": True, "reason": "disabled"}
 
             required = required_free_bytes(db_path, data_dir, include_metrics=scope == SCOPE_METRICS)
-            disk_free = shutil.disk_usage(backup_dir).free
-            if disk_free < required:
-                mib = 1024 * 1024
-                reason = (
-                    f"Insufficient disk space: {disk_free // mib} MiB free, need at least {-(-required // mib)} MiB"
-                )
+            reason = free_space_shortage(data_dir, required)
+            if reason is not None:
                 _log.error("Scheduled backup aborted: %s", reason)
                 _record_failure_notification(db_path, reason)
                 return {"ok": False, "error": reason}

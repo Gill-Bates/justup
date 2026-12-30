@@ -15,6 +15,8 @@ import io
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 import tarfile
 import threading
 from collections.abc import Iterable
@@ -27,6 +29,7 @@ from unittest import mock
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
 from app.api import settings as settings_api
 from app.db import sqlite as sqlite_db
@@ -2353,6 +2356,39 @@ def _dump_failures(db_path: Path) -> list[str]:
         conn.close()
 
 
+# A request that stops at the point where plaintext exists, so the parent can SIGKILL the process there.
+_BLOCKED_REQUEST = """
+import sys, time
+from pathlib import Path
+from fastapi.testclient import TestClient
+from app.api import settings
+from app.main import create_app
+from app.utils import backup_pipeline
+
+phase, token, payload, password, backup_password = sys.argv[1:]
+
+def block(*_args, **_kwargs):
+    print("BLOCKED", flush=True)
+    time.sleep(60)
+    raise SystemExit(1)
+
+client = TestClient(create_app())
+client.get("/ui/login")
+headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
+if phase == "backup":
+    backup_pipeline.encrypt_archive = block
+    client.post("/settings/backup", data={"backup_password": backup_password}, headers=headers)
+else:
+    settings._quiesced_swap = block
+    client.post(
+        "/settings/restore",
+        data={"password": password, "backup_password": backup_password},
+        files={"file": ("a.jupbackup", Path(payload).read_bytes())},
+        headers=headers,
+    )
+"""
+
+
 class TestScheduledBackup:
     def test_restore_between_snapshot_and_publication_discards_stale_backup(self, env, monkeypatch):
         from app.utils import scheduled_backup
@@ -2599,6 +2635,78 @@ class TestScheduledBackup:
         status = client.get("/settings/backup/status", headers=headers)
         assert status.status_code == 200, status.text
         assert status.json()["backups"] == []
+
+    @pytest.mark.parametrize("phase", ["backup", "restore"])
+    def test_a_killed_process_leaves_no_plaintext_after_the_next_start(self, env, tmp_path, phase):
+        from app.main import create_app
+
+        _client, token, data_dir = env
+        _targets(env, "kept")
+        payload = tmp_path / "upload.jupbackup"
+        payload.write_bytes(_backup(env, scope="settings").content)
+        system_temp = tmp_path / "system-temp"
+        system_temp.mkdir()
+        live = data_dir / "sqlite" / "justup.db"
+        before = {table: _dump(live)[table] for table in ("users", "targets", "settings")}
+
+        def plaintext() -> list[Path]:
+            found = []
+            for root in (data_dir, system_temp):
+                for path in root.rglob("*"):
+                    if path.is_file() and path.relative_to(root).parts[0] not in ("sqlite", "tsdb", "crypto"):
+                        with path.open("rb") as handle:
+                            head = handle.read(16)
+                        if head == b"SQLite format 3\0" or head.startswith(b"BZh"):
+                            found.append(path)
+            return found
+
+        child = subprocess.Popen(
+            [sys.executable, "-c", _BLOCKED_REQUEST, phase, token, str(payload), PASSWORD, BACKUP_PASSWORD],
+            cwd=Path(__file__).resolve().parents[1],
+            env=os.environ | {"TMPDIR": str(system_temp), "SECRET_KEY": os.environ["SECRET_KEY"]},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert any(line == "BLOCKED\n" for line in child.stdout), "the request never reached the block"
+            assert plaintext()  # the state the next start has to remove
+        finally:
+            child.kill()
+            child.wait(10)
+            child.stdout.close()
+
+        with TestClient(create_app()):
+            pass
+        assert plaintext() == []
+        assert {table: _dump(live)[table] for table in before} == before
+
+    def test_too_little_free_space_refuses_manual_backup_and_restore(self, env, monkeypatch):
+        from app.utils import scheduled_backup
+
+        data_dir = env[2]
+        payload = _backup(env, scope="settings").content
+        monkeypatch.setattr(scheduled_backup, "BACKUP_MIN_FREE_BYTES", 1 << 62)
+        for response in (_backup(env), _post(env, "a.jupbackup", payload)):
+            assert response.status_code == 507, response.text
+            assert "disk space" in response.json()["detail"]
+        assert list((data_dir / ".work").iterdir()) == []
+
+    def test_download_work_directory_goes_when_the_client_disconnects(self, env):
+        from app.utils import scheduled_backup
+
+        data_dir = env[2]
+        work = scheduled_backup.open_work_dir(data_dir, "backup")
+        response = settings_api.WorkDirResponse(iter([b"x"]), work=work)
+
+        async def gone(_message) -> None:
+            raise OSError("client disconnected")
+
+        async def receive() -> dict:
+            return {"type": "http.disconnect"}
+
+        with pytest.raises(ClientDisconnect):
+            asyncio.run(response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, gone))
+        assert not Path(work.name).exists()
 
     def test_scheduled_backup_skips_when_lock_held(self, env):
         from app.utils.scheduled_backup import release_backup_lock, run_scheduled_backup, try_acquire_backup_lock

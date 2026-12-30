@@ -32,7 +32,6 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, EmailStr
-from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ..db import sqlite as sqlite_db
@@ -82,7 +81,10 @@ from ..utils.scheduled_backup import (
     cleanup_expired_backups,
     compute_backup_status,
     derive_scheduled_backup_password,
+    free_space_shortage,
+    open_work_dir,
     release_backup_lock,
+    required_free_bytes,
     try_acquire_backup_lock,
     validate_scheduled_filename,
 )
@@ -653,6 +655,28 @@ async def get_db_health(request: Request, quick_check: bool = False, _admin=Depe
     return await run_in_threadpool(_collect)
 
 
+class WorkDirResponse(StreamingResponse):
+    """Remove the work directory however sending ends; a disconnect would skip a background task."""
+
+    def __init__(self, content, *, work: tempfile.TemporaryDirectory, **kwargs) -> None:
+        super().__init__(content, **kwargs)
+        self._work = work
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._work.cleanup()
+
+
+def _require_free_space(data_dir: Path, needed: int, consequence: str) -> None:
+    """Refuse early (507) rather than fill the volume the database lives on."""
+    shortage = free_space_shortage(data_dir, needed)
+    if shortage is not None:
+        _log.error("%s. %s", shortage, consequence)
+        raise HTTPException(status_code=507, detail=f"{shortage}. {consequence}")
+
+
 @router.post("/backup", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
 def create_backup(
     request: Request,
@@ -687,7 +711,13 @@ def create_backup(
         )
 
     _log.info("Creating backup of %s (scope=%s)", data_dir, scope)
-    temporary = tempfile.TemporaryDirectory(prefix="justup-backup-")
+    try:
+        needed = required_free_bytes(request.app.state.db_path, data_dir, include_metrics=scope == SCOPE_METRICS)
+        _require_free_space(data_dir, needed, "No backup was created.")
+        temporary = open_work_dir(data_dir, "backup")
+    except BaseException:
+        release_backup_lock()
+        raise
     encrypted_path = Path(temporary.name) / f"archive{BACKUP_SUFFIX}"
 
     try:
@@ -709,18 +739,14 @@ def create_backup(
         _log.info("Backup created: %s (%d bytes)", filename, file_size)
 
         def iter_file():
-            try:
-                with encrypted_path.open("rb") as f:
-                    yield from iter(lambda: f.read(1024 * 1024), b"")
-            finally:
-                temporary.cleanup()
+            with encrypted_path.open("rb") as f:
+                yield from iter(lambda: f.read(1024 * 1024), b"")
 
-        return StreamingResponse(
+        return WorkDirResponse(
             iter_file(),
+            work=temporary,
             media_type="application/octet-stream",
             headers={"Content-Disposition": f"attachment; filename={filename}"},
-            # Also runs when the generator never started (client left before the first chunk)
-            background=BackgroundTask(temporary.cleanup),
         )
     except maintenance.MaintenanceActiveError as exc:
         temporary.cleanup()
@@ -805,6 +831,8 @@ async def _execute_restore(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     data_dir = request.app.state.data_dir
+    unpacked = sum(member["size"] for member in manifest["members"])
+    await asyncio.to_thread(_require_free_space, data_dir, unpacked, "Nothing was changed.")
 
     _log.warning(
         "Backup restore initiated",
@@ -917,7 +945,10 @@ async def restore_backup(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Copy the spooled upload in chunks (bounded memory); file I/O runs in worker threads
-    temporary = tempfile.TemporaryDirectory(prefix="justup-restore-")
+    data_dir = request.app.state.data_dir
+    # The encrypted copy and the decrypted archive exist side by side.
+    await asyncio.to_thread(_require_free_space, data_dir, 2 * (file.size or 0), "Nothing was changed.")
+    temporary = await asyncio.to_thread(open_work_dir, data_dir, "restore")
     tmp_upload_path = Path(temporary.name) / "backup.encrypted"
     archive_path = Path(temporary.name) / "backup.tar.bz2"
 
@@ -1035,7 +1066,9 @@ async def restore_scheduled_backup(
     except BackupEncryptionUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "5"}) from None
 
-    temporary = tempfile.TemporaryDirectory(prefix="justup-restore-")
+    data_dir = request.app.state.data_dir
+    await asyncio.to_thread(_require_free_space, data_dir, backup_path.stat().st_size, "Nothing was changed.")
+    temporary = await asyncio.to_thread(open_work_dir, data_dir, "restore")
     archive_path = Path(temporary.name) / "backup.tar.bz2"
     try:
         try:

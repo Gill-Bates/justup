@@ -15,6 +15,9 @@ administrator account and, for a restore, your administrator password.
 4. Select **Download Backup** and wait for the download to finish.
 5. Store the encrypted `.jupbackup` file in an access-protected location and save its password separately.
 
+A manual backup and a restore need free space in the data directory (a backup about three times the size
+of the included database files, at least 100 MiB) and are refused otherwise.
+
 Monitoring continues while the backup is created. Each included database is copied consistently,
 but the databases are not all captured at exactly the same instant.
 
