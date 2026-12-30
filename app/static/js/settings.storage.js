@@ -91,7 +91,7 @@ function setDestructiveOpBusy(busy) {
 function showBootstrapModal(el) {
     if (!el || !window.bootstrap || !bootstrap.Modal) return null;
     const instance = bootstrap.Modal.getOrCreateInstance(el);
-    instance.show();
+    instance.show(document.getElementById('restore-btn'));
     return instance;
 }
 
@@ -1158,6 +1158,7 @@ function initRestoreModal() {
             if (passwordInput) passwordInput.value = '';
             if (backupPasswordInput) backupPasswordInput.value = '';
             if (errorDiv) errorDiv.classList.add('d-none');
+            document.getElementById('restore-btn')?.focus();
         });
     }
 }

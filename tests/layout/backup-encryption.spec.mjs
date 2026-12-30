@@ -25,8 +25,9 @@ test("backup password form encrypts a download and preserves a failed restore @b
     await expect(page.getByRole("button", { name: "Download Backup" })).toBeEnabled();
     const labels = await page.locator("#backup-create-form label").allTextContents();
     expect(labels.map((label) => label.trim())).toEqual(["Backup content", "Backup password", "Confirm backup password"]);
-    const password = page.getByLabel("Backup password", { exact: true });
-    const confirmation = page.getByLabel("Confirm backup password", { exact: true });
+    const form = page.locator("#backup-create-form");
+    const password = form.getByLabel("Backup password", { exact: true });
+    const confirmation = form.getByLabel("Confirm backup password", { exact: true });
     await password.fill("Synthetic backup passphrase 2026!");
     await confirmation.fill("Different synthetic passphrase!");
     await confirmation.press("Enter");
