@@ -433,6 +433,7 @@ class MonitorScheduler:
         self._last_heartbeat_at: datetime | None = None
         self._last_db_maintenance: datetime | None = None
         self._last_db_optimize: datetime | None = None
+        self._next_scheduled_backup_at: datetime | None = None
         self._heartbeat_interval_seconds: int = 30
         # Liveness hook for the service supervisor; called once per loop iteration.
         self.on_heartbeat: Callable[[], None] | None = None
@@ -741,6 +742,7 @@ class MonitorScheduler:
 
         # Run housekeeping for targets that are due
         await self._run_housekeeping(now, generation)
+        await self._run_scheduled_backup(now, generation)
         return not self._quality_probe_failed and not self._persistence_failures and not target_check_failed
 
     async def _idle_sleep(self) -> None:
@@ -2553,6 +2555,30 @@ class MonitorScheduler:
                 _log.warning("Housekeeping failed for target %s: %s", tid, e)
                 next_seconds = HOUSEKEEPING_ERROR_RETRY_SECONDS
             self._housekeeping_due[tid] = now + timedelta(seconds=next_seconds)
+
+    async def _run_scheduled_backup(self, now: datetime, generation: int | None = None) -> None:
+        """Run the daily 03:00 UTC host backup off the event loop when enabled."""
+        from app.utils.scheduled_backup import run_scheduled_backup, seconds_until_next_backup
+
+        if self._next_scheduled_backup_at is None:
+            self._next_scheduled_backup_at = now + timedelta(seconds=seconds_until_next_backup(now=now))
+            return
+        if now < self._next_scheduled_backup_at:
+            return
+        self._next_scheduled_backup_at = now + timedelta(seconds=seconds_until_next_backup(now=now, min_gap=60.0))
+        generation = maintenance.current_generation() if generation is None else generation
+        data_dir = self._tsdb_dir.parent
+
+        def _run_in_generation() -> None:
+            with maintenance.work_section(generation):
+                run_scheduled_backup(db_path=self._db_path, data_dir=data_dir)
+
+        try:
+            await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), _run_in_generation))
+        except maintenance.MaintenanceActiveError:
+            _log.debug("Scheduled backup skipped: maintenance or stale generation")
+        except Exception as exc:  # noqa: BLE001 - scheduler-loop resilience boundary: log and continue
+            _log.warning("Scheduled backup task failed: %s", exc)
 
     async def _run_db_maintenance(self, now: datetime, generation: int | None = None) -> None:
         """Hourly SQLite retention/WAL check, daily PRAGMA optimize; a failed or partial run retries in 5 min."""

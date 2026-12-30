@@ -76,6 +76,16 @@ from ..utils.phone import mask_phone
 from ..utils.public_url import get_public_base_url, get_public_hostname, normalize_public_hostname, target_url
 from ..utils.rate_limit import RATE_LIMIT_HEAVY, rate_limit
 from ..utils.runtime_fields import NON_NULL_RUNTIME_KEYS, load_runtime_fields, validate_quality_targets
+from ..utils.scheduled_backup import (
+    BACKUP_RETENTION_OPTIONS,
+    backup_dir_for,
+    cleanup_expired_backups,
+    compute_backup_status,
+    derive_scheduled_backup_password,
+    release_backup_lock,
+    try_acquire_backup_lock,
+    validate_scheduled_filename,
+)
 from ..utils.settings_cache import invalidate_settings_cache, is_pdf_export_enabled
 from ..utils.smtp_readiness import SmtpReadiness, smtp_readiness
 from ..utils.storage_stats import compute_storage_stats
@@ -669,6 +679,13 @@ def create_backup(
     if not data_dir.exists():
         raise HTTPException(status_code=404, detail="Data directory not found")
 
+    if not try_acquire_backup_lock():
+        raise HTTPException(
+            status_code=503,
+            detail="Backup postponed: another backup is already in progress. Try again shortly.",
+            headers={"Retry-After": "30"},
+        )
+
     _log.info("Creating backup of %s (scope=%s)", data_dir, scope)
     temporary = tempfile.TemporaryDirectory(prefix="justup-backup-")
     encrypted_path = Path(temporary.name) / f"archive{BACKUP_SUFFIX}"
@@ -722,6 +739,8 @@ def create_backup(
     except Exception:
         temporary.cleanup()
         raise
+    finally:
+        release_backup_lock()
 
 
 RESTORE_QUIESCE_TIMEOUT_SECONDS = 30.0
@@ -768,6 +787,103 @@ def _quiesced_swap(extracted: Path, data_dir: Path, conn, *, created_at: datetim
     finally:
         if not keep_blocked:
             maintenance.end_maintenance()
+
+
+async def _execute_restore(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    conn,
+    admin: dict,
+    archive_path: Path,
+    filename: str,
+) -> dict:
+    """Validate an unencrypted backup tarball, swap it into live state, and schedule restart."""
+    try:
+        manifest = await asyncio.to_thread(inspect_backup_archive, archive_path)
+    except BackupError as exc:
+        _log.error("Rejected backup metadata: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    data_dir = request.app.state.data_dir
+
+    _log.warning(
+        "Backup restore initiated",
+        extra={
+            "event": "backup_restore",
+            "user": admin.get("username"),
+            "client_ip": audit_client_ip(request),
+            "backup_filename": filename,
+        },
+    )
+    _log.info("Restoring backup %s to %s", filename, data_dir)
+
+    def _extract_and_swap() -> tuple[RestoreResult, int]:
+        # Reject a second concurrent restore before any extraction begins.
+        if not _RESTORE_GUARD.acquire(blocking=False):
+            raise RestoreBusyError("another restore is already in progress")
+        try:
+            # Staged inside data_dir so the final swap is a same-filesystem rename
+            with restore_workspace(data_dir) as workspace:
+                # Validates structure, hashes and the database before anything is touched
+                extracted = extract_backup(archive_path, workspace / "new", manifest=manifest)
+                schema_version = validate_staged_database(extracted)
+                created_at = datetime.fromisoformat(manifest["created_at"])
+                return _quiesced_swap(extracted, data_dir, conn, created_at=created_at), schema_version
+        finally:
+            _RESTORE_GUARD.release()
+
+    try:
+        result, schema_version = await asyncio.to_thread(_extract_and_swap)
+    except RestoreBusyError as exc:
+        _log.warning("Restore aborted: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Restore postponed: the system is busy. Nothing was changed; try again shortly.",
+            headers={"Retry-After": "30"},
+        ) from exc
+    except BackupError as exc:
+        _log.error("Rejected backup archive: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RestoreFailedError as exc:
+        if exc.rolled_back:
+            raise HTTPException(
+                status_code=500, detail="Restore failed, rollback successful. Original data restored."
+            ) from exc
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Restore AND rollback failed! Restart the application to retry the recovery. "
+                f"The data is kept at: {exc.rollback_dir}"
+            ),
+        ) from exc
+
+    metrics_summary = (
+        f"Metrics kept for {result.metrics_kept} target(s), filled from the backup for {result.metrics_filled}."
+    )
+    _log.info("Backup restored (schema %d). %s", schema_version, metrics_summary)
+    _log.warning(
+        "Backup restored successfully, initiating restart",
+        extra={"event": "backup_restored", "backup_filename": filename},
+    )
+
+    # Schedule application restart after response is sent
+    # Note: Requires process manager (systemd, Docker, supervisor) to auto-restart on SIGTERM.
+    # Without process manager, app will stop and require manual restart.
+    async def restart_app():
+        await asyncio.sleep(1)
+        _log.critical("Intentional process termination for restart after backup restore")
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    background_tasks.add_task(restart_app)
+
+    return {
+        "ok": True,
+        "message": f"Restore successful. {metrics_summary} Application is restarting...",
+        "metrics_kept": result.metrics_kept,
+        "metrics_filled": result.metrics_filled,
+        "backup_schema_version": schema_version,
+        "current_schema_version": schema_version,
+    }
 
 
 @router.post("/restore", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
@@ -830,95 +946,130 @@ async def restore_backup(
         except BackupError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
 
-        try:
-            manifest = await asyncio.to_thread(inspect_backup_archive, archive_path)
-        except BackupError as exc:
-            _log.error("Rejected backup metadata: %s", exc)
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        data_dir = request.app.state.data_dir
-
-        _log.warning(
-            "Backup restore initiated",
-            extra={
-                "event": "backup_restore",
-                "user": admin.get("username"),
-                "client_ip": audit_client_ip(request),
-                "backup_filename": filename,
-            },
-        )
-        _log.info("Restoring backup %s to %s", filename, data_dir)
-
-        def _extract_and_swap() -> tuple[RestoreResult, int]:
-            # Reject a second concurrent restore before any extraction begins.
-            if not _RESTORE_GUARD.acquire(blocking=False):
-                raise RestoreBusyError("another restore is already in progress")
-            try:
-                # Staged inside data_dir so the final swap is a same-filesystem rename
-                with restore_workspace(data_dir) as workspace:
-                    # Validates structure, hashes and the database before anything is touched
-                    extracted = extract_backup(archive_path, workspace / "new", manifest=manifest)
-                    schema_version = validate_staged_database(extracted)
-                    created_at = datetime.fromisoformat(manifest["created_at"])
-                    return _quiesced_swap(extracted, data_dir, conn, created_at=created_at), schema_version
-            finally:
-                _RESTORE_GUARD.release()
-
-        try:
-            result, schema_version = await asyncio.to_thread(_extract_and_swap)
-        except RestoreBusyError as exc:
-            _log.warning("Restore aborted: %s", exc)
-            raise HTTPException(
-                status_code=503,
-                detail="Restore postponed: the system is busy. Nothing was changed; try again shortly.",
-                headers={"Retry-After": "30"},
-            ) from exc
-        except BackupError as exc:
-            _log.error("Rejected backup archive: %s", exc)
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except RestoreFailedError as exc:
-            if exc.rolled_back:
-                raise HTTPException(
-                    status_code=500, detail="Restore failed, rollback successful. Original data restored."
-                ) from exc
-            raise HTTPException(
-                status_code=500,
-                detail=(
-                    "Restore AND rollback failed! Restart the application to retry the recovery. "
-                    f"The data is kept at: {exc.rollback_dir}"
-                ),
-            ) from exc
-        metrics_summary = (
-            f"Metrics kept for {result.metrics_kept} target(s), filled from the backup for {result.metrics_filled}."
-        )
-        _log.info("Backup restored (schema %d). %s", schema_version, metrics_summary)
+        return await _execute_restore(request, background_tasks, conn, admin, archive_path, filename)
     finally:
         await file.close()
         await asyncio.to_thread(temporary.cleanup)
 
-    _log.warning(
-        "Backup restored successfully, initiating restart",
-        extra={"event": "backup_restored", "backup_filename": filename},
-    )
 
-    # Schedule application restart after response is sent
-    # Note: Requires process manager (systemd, Docker, supervisor) to auto-restart on SIGTERM.
-    # Without process manager, app will stop and require manual restart.
-    async def restart_app():
-        await asyncio.sleep(1)
-        _log.critical("Intentional process termination for restart after backup restore")
-        os.kill(os.getpid(), signal.SIGTERM)
+class ScheduledBackupSettingsUpdate(BaseModel):
+    """Update payload for scheduled backup settings."""
 
-    background_tasks.add_task(restart_app)
+    scheduled_enabled: bool | None = None
+    scheduled_scope: Literal["settings", "settings_metrics_7d"] | None = None
+    retention_days: int | None = None
 
-    return {
-        "ok": True,
-        "message": f"Restore successful. {metrics_summary} Application is restarting...",
-        "metrics_kept": result.metrics_kept,
-        "metrics_filled": result.metrics_filled,
-        "backup_schema_version": schema_version,
-        "current_schema_version": schema_version,
-    }
+
+@router.get("/backup/status")
+def get_backup_status(
+    request: Request,
+    conn=Depends(get_conn),
+    _admin=Depends(require_admin),
+):
+    """Return scheduled backup configuration, disk status, and stored host backups."""
+    return compute_backup_status(conn, request.app.state.data_dir)
+
+
+@router.patch("/backup/settings")
+def update_backup_settings(
+    request: Request,
+    payload: ScheduledBackupSettingsUpdate,
+    conn=Depends(get_conn),
+    admin=Depends(require_admin),
+):
+    """Update scheduled backup settings and immediately prune expired backups on retention change."""
+    if payload.retention_days is not None and payload.retention_days not in BACKUP_RETENTION_OPTIONS:
+        raise HTTPException(status_code=422, detail="Invalid retention_days value")
+
+    if payload.scheduled_enabled is not None:
+        sqlite_db.set_setting(
+            conn,
+            SettingKeys.BACKUP_SCHEDULED_ENABLED,
+            "true" if payload.scheduled_enabled else "false",
+        )
+        _log.info(
+            "Scheduled backup %s by %s",
+            "enabled" if payload.scheduled_enabled else "disabled",
+            admin.get("username"),
+        )
+
+    if payload.scheduled_scope is not None:
+        sqlite_db.set_setting(conn, SettingKeys.BACKUP_SCHEDULED_SCOPE, payload.scheduled_scope)
+        _log.info("Scheduled backup scope set to %s by %s", payload.scheduled_scope, admin.get("username"))
+
+    deleted = 0
+    if payload.retention_days is not None:
+        sqlite_db.set_setting(conn, SettingKeys.BACKUP_RETENTION_DAYS, str(payload.retention_days))
+        _log.info("Scheduled backup retention set to %d days by %s", payload.retention_days, admin.get("username"))
+        deleted = cleanup_expired_backups(backup_dir_for(request.app.state.data_dir), payload.retention_days)
+
+    status = compute_backup_status(conn, request.app.state.data_dir)
+    status["deleted_backups"] = deleted
+    return status
+
+
+@router.post("/backup/scheduled/{filename}/restore", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
+async def restore_scheduled_backup(
+    filename: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    password: str = Form(...),
+    conn=Depends(get_conn),
+    admin=Depends(require_admin),
+):
+    """Restore a host-stored scheduled backup using the current administrator password."""
+    try:
+        safe_name = validate_scheduled_filename(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    await run_in_threadpool(_verify_admin_password, conn, admin, password)
+
+    backup_dir = backup_dir_for(request.app.state.data_dir)
+    backup_path = backup_dir / safe_name
+    if backup_path.is_symlink() or not backup_path.is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+
+    try:
+        encryption_backend()
+    except BackupEncryptionUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "5"}) from None
+
+    temporary = tempfile.TemporaryDirectory(prefix="justup-restore-")
+    archive_path = Path(temporary.name) / "backup.tar.bz2"
+    try:
+        try:
+            backup_password = derive_scheduled_backup_password()
+            await run_in_threadpool(decrypt_archive, backup_path, archive_path, backup_password)
+        except BackupEncryptionUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "5"}) from None
+        except BackupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        return await _execute_restore(request, background_tasks, conn, admin, archive_path, safe_name)
+    finally:
+        await asyncio.to_thread(temporary.cleanup)
+
+
+@router.delete("/backup/scheduled/{filename}", dependencies=[Depends(rate_limit(RATE_LIMIT_HEAVY))])
+def delete_scheduled_backup(
+    filename: str,
+    request: Request,
+    admin=Depends(require_admin),
+):
+    """Delete a host-stored scheduled backup file."""
+    try:
+        safe_name = validate_scheduled_filename(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    backup_path = backup_dir_for(request.app.state.data_dir) / safe_name
+    if backup_path.is_symlink() or not backup_path.is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+
+    backup_path.unlink()
+    _log.info("Deleted scheduled backup %s by %s", safe_name, admin.get("username"))
+    return {"ok": True, "message": "Backup deleted"}
 
 
 # Email Template Management

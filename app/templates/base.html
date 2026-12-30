@@ -76,7 +76,7 @@
 						<span class="material-icons" id="theme-icon" aria-hidden="true">dark_mode</span>
 					</button>
 					<button type="button" class="btn btn-sm ju-topbar-button" id="logout-btn" hx-post="/logout" hx-swap="none"
-						hx-headers='{"X-CSRF-Token": {{ request.state.csrf_token | tojson }} }'
+						hx-headers='{"X-CSRF-Token": {{ (request.state.csrf_token if request is defined and request.state is defined and request.state.csrf_token is defined else "") | tojson }} }'
 						data-success-redirect="/ui/login" aria-label="Logout">
 						<span class="material-icons" aria-hidden="true">logout</span><span class="d-none d-lg-inline">Logout</span>
 					</button>
@@ -192,7 +192,7 @@
 	<div id="live-status" class="visually-hidden" role="status" aria-live="polite"></div>
 
 	<div id="server-offline-overlay" class="align-items-center justify-content-center" role="alertdialog" aria-modal="true"
-		aria-labelledby="server-offline-title" aria-describedby="server-offline-desc">
+		tabindex="-1" aria-labelledby="server-offline-title" aria-describedby="server-offline-desc">
 		<div class="card shadow-lg border-0">
 			<div class="card-body p-4 text-center">
 				<div class="mb-2">

@@ -225,6 +225,7 @@ FROM ${PYTHON_BASE} AS signal-cli-src
 # Empty means latest, but that layer stays cached: pass a version or --no-cache-filter signal-cli-src
 # to refresh it. The release resolves it once for both architectures (the API is rate-limited).
 ARG SIGNAL_CLI_VERSION=""
+ARG SIGNAL_CLI_SHA256=""
 
 RUN <<'EOF'
 set -eu
@@ -232,21 +233,25 @@ python3 - <<'PY'
 import hashlib, json, os, shutil, tarfile, urllib.request
 
 version = os.environ.get("SIGNAL_CLI_VERSION", "").strip().removeprefix("v")
+pinned_sha256 = os.environ.get("SIGNAL_CLI_SHA256", "").strip().lower()
 api = "https://api.github.com/repos/AsamK/signal-cli/releases/"
 with urllib.request.urlopen(api + (f"tags/v{version}" if version else "latest"), timeout=60) as resp:
     release = json.load(resp)
 version = release["tag_name"].removeprefix("v")
 name = f"signal-cli-{version}.tar.gz"
 asset = next(a for a in release["assets"] if a["name"] == name)
-# Integrity check against the SHA-256 digest GitHub publishes for the asset
+# Integrity check against the SHA-256 digest GitHub publishes for the asset (and optional pinned ARG)
 algo, _, expected = (asset.get("digest") or "").partition(":")
 if algo != "sha256" or not expected:
     raise SystemExit(f"No sha256 digest published for {name}")
+if pinned_sha256 and pinned_sha256 != expected.lower():
+    raise SystemExit(f"SIGNAL_CLI_SHA256 mismatch for {name}: pinned {pinned_sha256}, upstream {expected}")
 archive = "/tmp/signal-cli.tar.gz"
 with urllib.request.urlopen(asset["browser_download_url"], timeout=300) as resp, open(archive, "wb") as fh:
     shutil.copyfileobj(resp, fh)
 with open(archive, "rb") as fh:
-    if hashlib.file_digest(fh, "sha256").hexdigest() != expected:
+    actual = hashlib.file_digest(fh, "sha256").hexdigest()
+    if actual != expected or (pinned_sha256 and actual != pinned_sha256):
         raise SystemExit(f"Checksum mismatch for {name}")
 with tarfile.open(archive) as tar:
     tar.extractall("/opt", filter="data")
@@ -467,11 +472,35 @@ RUN set -eu; \
           --strip-debug --no-man-pages --no-header-files --compress zip-6; \
     # Guard: fail the build if a signal-cli update needs a module that is not in the runtime.
     # Jar by jar, so multi-release entries of the target Java version are analysed too.
-    deps="$(jdeps --multi-release "$JAVA_MAJOR" --ignore-missing-deps --print-module-deps /opt/signal-cli/lib/*.jar)"; \
-    test -n "$deps"; \
-    needed="$(printf '%s' "$deps" | tr ',' '\n')"; \
+    mkdir -p /tmp/jdeps-manifest; \
+    needed="$( \
+        for jar in /opt/signal-cli/lib/*.jar; do \
+            rm -rf /tmp/jdeps-manifest/META-INF; \
+            (cd /tmp/jdeps-manifest && jar xf "$jar" META-INF/MANIFEST.MF >/dev/null 2>&1 || true); \
+            if grep -qi '^Multi-Release:[[:space:]]*true' /tmp/jdeps-manifest/META-INF/MANIFEST.MF 2>/dev/null; then \
+                set -- --multi-release "$JAVA_MAJOR"; \
+            else \
+                set --; \
+            fi; \
+            if ! out="$(jdeps "$@" --module-path /opt/signal-cli/lib --ignore-missing-deps --print-module-deps "$jar" 2>/tmp/jdeps.err)"; then \
+                if ! out="$(jdeps --multi-release "$JAVA_MAJOR" --module-path /opt/signal-cli/lib --ignore-missing-deps --print-module-deps "$jar" 2>/tmp/jdeps.err2)"; then \
+                    cat /tmp/jdeps.err /tmp/jdeps.err2 >&2; \
+                    printf '%s\n' "$out" >&2; \
+                    exit 2; \
+                fi; \
+            fi; \
+            printf '%s\n' "$out"; \
+        done | tr ',' '\n' | grep -v '^$' | sort -u \
+    )"; \
+    rm -rf /tmp/jdeps-manifest /tmp/jdeps.err /tmp/jdeps.err2; \
+    test -n "$needed"; \
+    java --list-modules | sed 's/@.*//' | sort > /tmp/jdk_have; \
     /opt/java/bin/java --list-modules | sed 's/@.*//' | sort > /tmp/have; \
-    for m in $needed; do grep -qx "$m" /tmp/have || { echo "jlink runtime lacks required module $m" >&2; exit 1; }; done; \
+    for m in $needed; do \
+        grep -qx "$m" /tmp/jdk_have || continue; \
+        grep -qx "$m" /tmp/have || { echo "jlink runtime lacks required module $m" >&2; exit 1; }; \
+    done; \
+    rm -f /tmp/jdk_have /tmp/have; \
     /opt/java/bin/java -version; \
     # Traceability + guard: the runtime must belong to the requested LTS line.
     grep -E "^JAVA_VERSION=\"${JAVA_MAJOR}[.\"]" /opt/java/release; \
@@ -497,8 +526,8 @@ LABEL maintainer="Gill-Bates" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.platform="${TARGETPLATFORM}" \
-      org.opencontainers.image.source="https://github.com/Gill-Bates/justUp" \
-      org.opencontainers.image.licenses="MPL-2.0" \
+      org.opencontainers.image.source="https://github.com/Gill-Bates/justup" \
+      org.opencontainers.image.licenses="MPL-2.0 AND LicenseRef-Proprietary" \
       io.justup.java.major="${JAVA_MAJOR}"
 
 # Runtime deps - single RUN to minimize layers

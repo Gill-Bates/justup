@@ -58,7 +58,7 @@
 			<div class="dashboard-widget-label text-body-secondary small text-uppercase">{{ label }}</div>
 		</div>
 	{% endmacro %}
-	<div class="grid-stack dashboard-grid dashboard-grid--loading" id="dashboard-grid" data-is-admin="{{ 'true' if user.is_admin else 'false' }}">
+	<div class="grid-stack dashboard-grid dashboard-grid--loading" id="dashboard-grid" data-is-admin="{{ 'true' if user and user.is_admin else 'false' }}">
 
 		{# Four independently movable status heroes; outer wrappers and card ids stay literal for contract checks. #}
 		<div class="grid-stack-item" gs-id="status-online" data-widget-id="status-online">
@@ -176,7 +176,7 @@
 		<div class="grid-stack-item d-none" gs-id="alerts-open" data-widget-id="alerts-open">
 			{{ monitoring_card('Alerts', 'notifications_active', 'alerts-open-status') }}
 		</div>
-		{% if user.is_admin %}
+		{% if user and user.is_admin %}
 		<div class="grid-stack-item d-none" gs-id="delivery-queue" data-widget-id="delivery-queue">
 				{{ monitoring_card('Delivery queue', 'outbox', 'delivery-queue-status') }}
 		</div>

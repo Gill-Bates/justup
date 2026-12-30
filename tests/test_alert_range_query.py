@@ -98,10 +98,10 @@ def test_dashboard_alert_summary_uses_each_alerts_own_timestamp(tmp_path: Path, 
         assert sqlite_db.acknowledge_alert(conn, "acked-old", "admin")
 
         assert sqlite_db.summarize_alerts(conn, now=now) == {
-            "open": 1,
+            "open": 3,
             "acknowledged_24h": 1,
             "started_24h": 2,  # open-new, acked
-            "resolved_24h": 2,  # long-resolved, acked
+            "resolved_24h": 1,  # long-resolved
         }
     finally:
         sqlite_db.close_connection(conn)
@@ -135,10 +135,11 @@ def test_alert_duration_truncates_to_whole_seconds_on_all_paths(tmp_path: Path) 
         _alert(conn, target_id, "r2", start, start + timedelta(seconds=60, milliseconds=1))
         _alert(conn, target_id, "bulk", start - timedelta(seconds=30, milliseconds=900), None)
         assert sqlite_db.acknowledge_all_open_alerts(conn, "admin") == 1
+        sqlite_db.resolve_alert(conn, "bulk", start)
         got = {r["id"]: r["duration_seconds"] for r in conn.execute("SELECT id, duration_seconds FROM alerts")}
         assert got["r"] == 59
         assert got["r2"] == 60
-        assert got["bulk"] >= 30  # now - (start - 30.9s) is at least 30 whole seconds
+        assert got["bulk"] == 30  # start - (start - 30.9s) truncates to 30 whole seconds
     finally:
         sqlite_db.close_connection(conn)
 

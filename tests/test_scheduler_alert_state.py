@@ -189,8 +189,61 @@ def test_manual_acknowledgement_clears_active_incident_state(db_path):
         conn.commit()
         assert sqlite_db.acknowledge_alert(conn, "ack-one", "operator")
         assert sqlite_db.acknowledge_all_open_alerts(conn, "operator") == 1
-        rows = conn.execute("SELECT status, active_incident FROM alerts ORDER BY id").fetchall()
-        assert [tuple(row) for row in rows] == [("resolved", 0), ("resolved", 0)]
+        rows = conn.execute(
+            "SELECT status, active_incident, is_acknowledged, acknowledged_by FROM alerts ORDER BY id"
+        ).fetchall()
+        assert [tuple(row) for row in rows] == [("open", 1, 1, "operator"), ("open", 1, 1, "operator")]
+    finally:
+        sqlite_db.close_connection(conn)
+
+
+def test_acknowledged_alert_survives_restart_and_preserves_ack_on_recovery(db_path):
+    """Acknowledging keeps an ongoing outage open across restarts and preserves ack metadata after recovery."""
+    tid = _target(db_path, enable_ping=True)
+    started = utcnow() - timedelta(minutes=10)
+    conn = sqlite_db.connect(db_path)
+    try:
+        sqlite_db.create_alert(
+            conn,
+            alert_id="outage-1",
+            target_id=tid,
+            target_name="t",
+            failed_service="ping",
+            started_at=started,
+            recipients_notified=[],
+            dispatch_outbox=True,
+        )
+        assert sqlite_db.acknowledge_alert(conn, "outage-1", "alice")
+
+        # Restart during outage: list_active_alerts still sees outage-1 so no second alert/notification is created.
+        active = sqlite_db.list_active_alerts(conn)
+        assert [row["id"] for row in active] == ["outage-1"]
+
+        # Recovery resolves the alert while keeping acknowledged_by and acknowledged_at intact.
+        ended = utcnow()
+        sqlite_db.resolve_alert(conn, "outage-1", ended, dispatch_outbox=True)
+        row = sqlite_db.get_alert(conn, "outage-1")
+        assert row["status"] == "resolved"
+        assert row["active_incident"] == 0
+        assert row["is_acknowledged"] == 1
+        assert row["acknowledged_by"] == "alice"
+        assert row["acknowledged_at"] is not None
+
+        # A subsequent outage creates a fresh, unacknowledged alert.
+        sqlite_db.create_alert(
+            conn,
+            alert_id="outage-2",
+            target_id=tid,
+            target_name="t",
+            failed_service="ping",
+            started_at=utcnow(),
+            recipients_notified=[],
+            dispatch_outbox=True,
+        )
+        second = sqlite_db.get_alert(conn, "outage-2")
+        assert second["status"] == "open"
+        assert second["is_acknowledged"] == 0
+        assert second["acknowledged_by"] is None
     finally:
         sqlite_db.close_connection(conn)
 

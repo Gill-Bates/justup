@@ -134,7 +134,9 @@ failed, restart the application to retry it, and keep the reported directory. Se
 
 A failed check means that a database is damaged, and no file is produced. If the message names a
 target's metrics, use **Backup Settings only** until they are repaired or
-[reset](configuration/storage.md#freeing-storage).
+[reset](configuration/storage.md#freeing-storage). For scheduled backups, ensure at least 100 MiB of
+free disk space is available in `data/backup/`; administrators receive a single inbox notification
+until a scheduled backup succeeds again.
 
 ## Gathering logs
 

@@ -1298,7 +1298,7 @@ def test_storage_stats_counts_wal_and_shm_files(tmp_path):
     try:
         sqlite_db.init_schema(connection)
         metrics_dir = tmp_path / "metrics"
-        metrics_dir.mkdir()
+        metrics_dir.mkdir(mode=0o700)
         metric_file = metrics_dir / "target-1.db"
         with open_store(metric_file) as store:
             sid = store.series("ping_ms").series_id

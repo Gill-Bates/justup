@@ -428,7 +428,7 @@ def test_full_start_sequence_shows_until_the_password_is_changed(tmp_path: Path,
         secret = _shown_password(capsys.readouterr().out)
         assert secret and (data_dir / bootstrap_credentials.FILE_NAME).stat().st_mode & 0o777 == 0o600
         for _ in range(2):  # restarts without a change
-            assert bootstrap.bootstrap(db_path, tsdb_dir, data_dir) is False
+            assert bootstrap.bootstrap(db_path, tsdb_dir, data_dir) is True
             assert _shown_password(capsys.readouterr().out) == secret
         conn = sqlite_db.connect(db_path)
         try:

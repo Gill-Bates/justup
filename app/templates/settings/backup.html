@@ -55,4 +55,68 @@
 				<noscript><p class="text-danger mt-2">Enable JavaScript to create or restore a backup.</p></noscript>
 			</div>
 		</div>
+
+		<div class="card shadow-sm">
+			<div class="card-header">
+				<h2 class="h6 mb-0">Scheduled Backups</h2>
+			</div>
+			<div class="card-body">
+				<p class="text-body-secondary small mb-3">
+					Creates an automatic daily backup at 03:00 UTC in <code>data/backup/</code> on this host. Host-local backups do not protect against loss of the server; keep the installation key (<code>crypto/</code>) separately.
+				</p>
+				<div class="form-check form-switch mb-3">
+					<input class="form-check-input" type="checkbox" role="switch" id="backup-scheduled-enabled" name="scheduled_enabled">
+					<label class="form-check-label" for="backup-scheduled-enabled">Daily Backups (03:00 UTC)</label>
+				</div>
+				<div class="mb-3">
+					<label class="form-label" for="backup-scheduled-scope">Scheduled backup content</label>
+					<select class="form-select" id="backup-scheduled-scope" name="scheduled_scope">
+						<option value="settings" selected>Backup Settings only</option>
+						<option value="settings_metrics_7d">Backup Settings + Metrics last 7 Days</option>
+					</select>
+				</div>
+				<div class="mb-3">
+					<label class="form-label" for="backup-retention-days">Retention period</label>
+					<select class="form-select" id="backup-retention-days" name="retention_days">
+						<option value="1">1 day</option>
+						<option value="7">7 days</option>
+						<option value="14">14 days</option>
+						<option value="21">21 days</option>
+						<option value="30" selected>30 days</option>
+					</select>
+				</div>
+				<div id="backup-disk-warning" class="d-none mb-3">
+					{{ ju_warning('Low disk space. Scheduled backups may fail.') }}
+				</div>
+				<div id="scheduled-backup-stats" class="row g-2 small text-body-secondary mb-3">
+					<div class="col-4">
+						<div>Last backup</div>
+						<div class="fw-semibold text-body" id="scheduled-last-backup-time">Never</div>
+					</div>
+					<div class="col-4">
+						<div>Stored backups</div>
+						<div class="fw-semibold text-body" id="scheduled-backup-count">0</div>
+					</div>
+					<div class="col-4">
+						<div>Total size</div>
+						<div class="fw-semibold text-body" id="scheduled-backup-size">0 B</div>
+					</div>
+				</div>
+				<hr class="my-3">
+				<h3 class="h6 mb-2">Stored Backups</h3>
+				<p id="scheduled-backups-empty" class="text-body-secondary small mb-0">No scheduled backups stored yet.</p>
+				<div id="scheduled-backups-table-wrap" class="table-responsive d-none">
+					<table class="table table-sm align-middle mb-0">
+						<thead>
+							<tr>
+								<th scope="col">Date</th>
+								<th scope="col">Size</th>
+								<th scope="col" class="text-end">Actions</th>
+							</tr>
+						</thead>
+						<tbody id="scheduled-backups-tbody"></tbody>
+					</table>
+				</div>
+			</div>
+		</div>
 </div>

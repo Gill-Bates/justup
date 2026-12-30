@@ -280,7 +280,7 @@ def target_files(tsdb_dir: Path) -> dict[int, Path]:
     return {int(match[1]): path for match, path in matches if match}
 
 
-def has_samples(path: Path, *, since: datetime, until: datetime) -> bool | None:
+def has_samples(path: Path, *, since: datetime | None = None, until: datetime | None = None) -> bool | None:
     """Whether a store file holds a sample in the window; None if it cannot be read."""
     start, end = _bounds(since, until)
     try:

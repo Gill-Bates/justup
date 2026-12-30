@@ -75,6 +75,10 @@ server-side validation.
 | --- | --- | --- |
 | `GET`, `PATCH` | `/settings` | read / change runtime settings (admin); the response includes the non-secret SMTP values, the effective `smtp_use_tls` and `smtp_password_set`, never the password |
 | `POST` | `/settings/backup` | create and download a signed, encrypted backup (`scope` query: `settings` (default) or `settings_metrics_7d`; form field `backup_password`) |
+| `GET` | `/settings/backup/status` | read scheduled backup settings, disk warning, and host-stored backups |
+| `PATCH` | `/settings/backup/settings` | update scheduled backup switch, scope, and retention (`1`, `7`, `14`, `21`, `30` days) |
+| `POST` | `/settings/backup/scheduled/{filename}/restore` | restore a host-stored scheduled backup (admin `password` confirmation) |
+| `DELETE` | `/settings/backup/scheduled/{filename}` | delete a host-stored scheduled backup |
 | `POST` | `/settings/restore` | restore a backup (form fields `file`, `backup_password`, and admin `password` for confirmation); the response reports `metrics_kept` and `metrics_filled` |
 | `POST` | `/settings/auth/toggle` | switch Require Authentication off or on (`disable`: `true` turns it off; admin `password`; admin) |
 | `GET` | `/settings/storage`, `/settings/db-health` | storage and database status |

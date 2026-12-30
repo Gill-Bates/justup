@@ -648,6 +648,8 @@ RATE_LIMITED_ROUTES = {
     ("POST", "/settings/signal/unregister"): ["3/minute"],
     ("POST", "/settings/signal/unlink"): ["5/minute"],
     ("POST", "/settings/backup"): ["10/minute"],
+    ("POST", "/settings/backup/scheduled/{filename}/restore"): ["10/minute"],
+    ("DELETE", "/settings/backup/scheduled/{filename}"): ["10/minute"],
     ("POST", "/settings/restore"): ["10/minute"],
     ("POST", "/settings/smtp/test-mail"): ["5/minute"],
     ("GET", "/signal/status"): ["30/minute"],
@@ -710,7 +712,7 @@ def test_all_rate_limited_routes_keep_their_limit_exactly_once():
         network_scans.router,
     ):
         found |= _route_specs(router)
-    assert len(RATE_LIMITED_ROUTES) == 51
+    assert len(RATE_LIMITED_ROUTES) == 53
     assert found == {k: sorted(v) for k, v in RATE_LIMITED_ROUTES.items()}
 
 

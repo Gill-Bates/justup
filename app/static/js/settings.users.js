@@ -783,7 +783,10 @@ document.addEventListener('DOMContentLoaded', () => {
 	for (const [modalId, prefix] of [['createUserModal', 'new-user'], ['editUserModal', 'edit-user']]) {
 		const dialog = document.getElementById(modalId);
 		if (!dialog) continue;
-		dialog.addEventListener('show.bs.modal', () => syncUserChannels(dialog, prefix));
+		dialog.addEventListener('show.bs.modal', () => {
+			syncUserChannels(dialog, prefix);
+			window.SettingsPage?.Recipients?.openSignalGate?.(dialog);
+		});
 		dialog.addEventListener('change', (e) => {
 			if (e.target.matches('.ju-channel input[role="switch"]')) syncUserChannels(dialog, prefix);
 		});

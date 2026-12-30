@@ -41,6 +41,9 @@ const apiFetch = window.apiFetch;
 const SETTINGS_API = {
     storage: '/settings/storage',
     backup: '/settings/backup',
+    backupStatus: '/settings/backup/status',
+    backupSettings: '/settings/backup/settings',
+    backupScheduled: '/settings/backup/scheduled',
     restore: '/settings/restore',
     tsdbPurge: '/settings/tsdb/purge',
     alertsPurge: '/settings/alerts/purge',
@@ -54,6 +57,8 @@ const SETTINGS_API = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 let pendingRestoreFile = null;
+let pendingScheduledFilename = null;
+let pendingDeleteFilename = null;
 let backupBusy = false;
 
 /**
@@ -382,6 +387,207 @@ function initBackupControls() {
     if (backupFields) backupFields.disabled = false;
     bind('restore-btn', 'click', () => document.getElementById('restore-file')?.click());
     bind('restore-file', 'change', (e) => restoreBackup(e.currentTarget));
+    bind('backup-scheduled-enabled', 'change', (e) => {
+        updateScheduledBackupSetting({ scheduled_enabled: e.currentTarget.checked });
+    });
+    bind('backup-scheduled-scope', 'change', (e) => {
+        updateScheduledBackupSetting({ scheduled_scope: e.currentTarget.value });
+    });
+    bind('backup-retention-days', 'change', (e) => {
+        updateScheduledBackupSetting({ retention_days: Number.parseInt(e.currentTarget.value, 10) });
+    });
+    loadScheduledBackupStatus();
+}
+
+function renderScheduledBackupStatus(data) {
+    if (!data) return;
+    const enabledEl = document.getElementById('backup-scheduled-enabled');
+    const scopeEl = document.getElementById('backup-scheduled-scope');
+    const retentionEl = document.getElementById('backup-retention-days');
+    const warningEl = document.getElementById('backup-disk-warning');
+    const lastEl = document.getElementById('scheduled-last-backup-time');
+    const countEl = document.getElementById('scheduled-backup-count');
+    const sizeEl = document.getElementById('scheduled-backup-size');
+    const emptyEl = document.getElementById('scheduled-backups-empty');
+    const tableWrap = document.getElementById('scheduled-backups-table-wrap');
+    const tbody = document.getElementById('scheduled-backups-tbody');
+
+    if (enabledEl) enabledEl.checked = Boolean(data.scheduled_enabled);
+    if (scopeEl && data.scheduled_scope) scopeEl.value = data.scheduled_scope;
+    if (retentionEl && data.retention_days) retentionEl.value = String(data.retention_days);
+    if (warningEl) warningEl.classList.toggle('d-none', !data.disk_warning);
+    if (lastEl) {
+        lastEl.textContent = data.last_backup_at ? new Date(data.last_backup_at).toLocaleString() : 'Never';
+    }
+    if (countEl) countEl.textContent = String(data.backup_count ?? 0);
+    if (sizeEl) sizeEl.textContent = formatBytes(data.backup_size_bytes ?? 0);
+
+    const backups = Array.isArray(data.backups) ? data.backups : [];
+    if (emptyEl) emptyEl.classList.toggle('d-none', backups.length > 0);
+    if (tableWrap) tableWrap.classList.toggle('d-none', backups.length === 0);
+    if (!tbody) return;
+
+    tbody.replaceChildren();
+    for (const item of backups) {
+        const tr = document.createElement('tr');
+
+        const dateTd = document.createElement('td');
+        dateTd.className = 'small';
+        dateTd.textContent = item.created_at ? new Date(item.created_at).toLocaleString() : item.filename;
+        tr.appendChild(dateTd);
+
+        const sizeTd = document.createElement('td');
+        sizeTd.className = 'small text-nowrap';
+        sizeTd.textContent = formatBytes(item.size_bytes ?? 0);
+        tr.appendChild(sizeTd);
+
+        const actionsTd = document.createElement('td');
+        actionsTd.className = 'text-end text-nowrap';
+
+        const restoreBtn = document.createElement('button');
+        restoreBtn.type = 'button';
+        restoreBtn.className = 'btn btn-outline-danger btn-sm me-1';
+        restoreBtn.setAttribute('aria-label', `Restore backup ${item.filename}`);
+        restoreBtn.innerHTML = '<span class="material-icons" aria-hidden="true">restore</span>';
+        restoreBtn.addEventListener('click', () => openScheduledRestoreModal(item.filename, restoreBtn));
+        actionsTd.appendChild(restoreBtn);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'btn btn-outline-secondary btn-sm';
+        deleteBtn.setAttribute('aria-label', `Delete backup ${item.filename}`);
+        deleteBtn.innerHTML = '<span class="material-icons" aria-hidden="true">delete</span>';
+        deleteBtn.addEventListener('click', () => openScheduledDeleteModal(item.filename, deleteBtn));
+        actionsTd.appendChild(deleteBtn);
+
+        tr.appendChild(actionsTd);
+        tbody.appendChild(tr);
+    }
+}
+
+async function loadScheduledBackupStatus() {
+    if (!document.getElementById('backup-scheduled-enabled')) return;
+    try {
+        const resp = await apiFetch(SETTINGS_API.backupStatus);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        renderScheduledBackupStatus(data);
+    } catch (e) {
+        console.warn('Failed to load scheduled backup status:', e);
+    }
+}
+
+async function updateScheduledBackupSetting(payload) {
+    try {
+        const resp = await apiFetch(SETTINGS_API.backupSettings, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            notify('error', err.detail || 'Failed to update backup settings');
+            await loadScheduledBackupStatus();
+            return;
+        }
+        const data = await resp.json();
+        renderScheduledBackupStatus(data);
+        if (data.deleted_backups > 0) {
+            notify('info', `Removed ${data.deleted_backups} expired backup(s).`);
+        }
+    } catch (e) {
+        console.warn('Failed to update scheduled backup settings:', e);
+        notify('error', 'Failed to update backup settings');
+    }
+}
+
+function openScheduledRestoreModal(filename, triggerEl) {
+    pendingScheduledFilename = filename;
+    const filenameEl = document.getElementById('restore-scheduled-filename');
+    const modal = document.getElementById('restoreScheduledModal');
+    if (filenameEl) filenameEl.textContent = filename;
+    if (modal) showBootstrapModal(modal, triggerEl);
+}
+
+function openScheduledDeleteModal(filename, triggerEl) {
+    pendingDeleteFilename = filename;
+    const filenameEl = document.getElementById('delete-scheduled-filename');
+    const modal = document.getElementById('deleteScheduledBackupModal');
+    if (filenameEl) filenameEl.textContent = filename;
+    if (modal) showBootstrapModal(modal, triggerEl);
+}
+
+async function executeScheduledRestore() {
+    if (!pendingScheduledFilename || isDestructiveOpBusy()) return;
+    const modal = document.getElementById('restoreScheduledModal');
+    const passwordInput = document.getElementById('restore-scheduled-password');
+    const errorDiv = document.getElementById('restore-scheduled-error');
+    const confirmBtn = document.getElementById('confirm-restore-scheduled-btn');
+    const password = passwordInput?.value;
+    if (!password) {
+        showError(errorDiv, 'Please enter your current administrator password.');
+        passwordInput?.focus();
+        return;
+    }
+    setDestructiveOpBusy(true);
+    try {
+        await withSpinner(confirmBtn, 'Restoring...', async () => {
+            showError(errorDiv, null);
+            const formData = new FormData();
+            formData.append('password', password);
+            const resp = await apiFetch(
+                `${SETTINGS_API.backupScheduled}/${encodeURIComponent(pendingScheduledFilename)}/restore`,
+                { method: 'POST', body: formData },
+            );
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}));
+                showError(errorDiv, err.detail || 'Restore failed');
+                return;
+            }
+            const data = await resp.json();
+            hideModal(modal);
+            if (passwordInput) passwordInput.value = '';
+            notify('success', data.message || 'Backup restored successfully! Reloading...');
+            setTimeout(() => {
+                window.location.href = '/ui/dashboard';
+            }, 3000);
+        });
+    } catch (e) {
+        console.warn('Scheduled restore error:', e);
+        showError(errorDiv, e.message || 'Restore failed');
+    } finally {
+        setDestructiveOpBusy(false);
+    }
+}
+
+async function executeScheduledDelete() {
+    if (!pendingDeleteFilename || isDestructiveOpBusy()) return;
+    const modal = document.getElementById('deleteScheduledBackupModal');
+    const errorDiv = document.getElementById('delete-scheduled-error');
+    const confirmBtn = document.getElementById('confirm-delete-scheduled-btn');
+    setDestructiveOpBusy(true);
+    try {
+        await withSpinner(confirmBtn, 'Deleting...', async () => {
+            showError(errorDiv, null);
+            const resp = await apiFetch(
+                `${SETTINGS_API.backupScheduled}/${encodeURIComponent(pendingDeleteFilename)}`,
+                { method: 'DELETE' },
+            );
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}));
+                showError(errorDiv, err.detail || 'Delete failed');
+                return;
+            }
+            hideModal(modal);
+            notify('success', 'Scheduled backup deleted.');
+            await loadScheduledBackupStatus();
+        });
+    } catch (e) {
+        console.warn('Delete scheduled backup error:', e);
+        showError(errorDiv, e.message || 'Delete failed');
+    } finally {
+        setDestructiveOpBusy(false);
+    }
 }
 
 /**
@@ -1161,6 +1367,41 @@ function initRestoreModal() {
             if (backupPasswordInput) backupPasswordInput.value = '';
             if (errorDiv) errorDiv.classList.add('d-none');
             document.getElementById('restore-btn')?.focus();
+        });
+    }
+
+    const schedModal = document.getElementById('restoreScheduledModal');
+    const schedForm = document.getElementById('restore-scheduled-form');
+    if (schedForm && schedForm.dataset.restoreBound !== '1') {
+        schedForm.dataset.restoreBound = '1';
+        schedForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            executeScheduledRestore();
+        });
+    }
+    if (schedModal && schedModal.dataset.restoreBound !== '1') {
+        schedModal.dataset.restoreBound = '1';
+        schedModal.addEventListener('hidden.bs.modal', () => {
+            pendingScheduledFilename = null;
+            const passwordInput = document.getElementById('restore-scheduled-password');
+            const errorDiv = document.getElementById('restore-scheduled-error');
+            if (passwordInput) passwordInput.value = '';
+            if (errorDiv) errorDiv.classList.add('d-none');
+        });
+    }
+
+    const delModal = document.getElementById('deleteScheduledBackupModal');
+    const delBtn = document.getElementById('confirm-delete-scheduled-btn');
+    if (delBtn && delBtn.dataset.deleteBound !== '1') {
+        delBtn.dataset.deleteBound = '1';
+        delBtn.addEventListener('click', () => executeScheduledDelete());
+    }
+    if (delModal && delModal.dataset.deleteBound !== '1') {
+        delModal.dataset.deleteBound = '1';
+        delModal.addEventListener('hidden.bs.modal', () => {
+            pendingDeleteFilename = null;
+            const errorDiv = document.getElementById('delete-scheduled-error');
+            if (errorDiv) errorDiv.classList.add('d-none');
         });
     }
 }

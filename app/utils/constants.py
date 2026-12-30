@@ -174,6 +174,10 @@ class SettingKeys(StrEnum):
 
     # System
     LAST_BACKUP_AT = "last_backup_at"
+    BACKUP_SCHEDULED_ENABLED = "backup_scheduled_enabled"
+    BACKUP_SCHEDULED_SCOPE = "backup_scheduled_scope"
+    BACKUP_RETENTION_DAYS = "backup_retention_days"
+    BACKUP_FAILURE_EPISODE = "backup_failure_episode"
     METRICS_FILE_OWNERS = "metrics_file_owners"  # JSON: target id -> created_at of files without a target row
     AUTH_DISABLED = "auth_disabled"
     PUBLIC_HOSTNAME = "public_hostname"  # bare host/IP; the instance URL https://<host> is derived from it

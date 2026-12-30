@@ -254,12 +254,10 @@ def test_delete_recipient_refuses_a_user_bound_recipient_and_removes_a_standalon
 
 def test_delete_user_removes_recipient_and_assignments_but_nothing_else(conn):
     t1, t2 = _target(conn, "a"), _target(conn, "b")
-    keep_user = _user(conn, "keeper", email="k@e.org", enable_for_all_targets=True)
+    _user(conn, "keeper", email="k@e.org", enable_for_all_targets=True)
     gone = _user(conn, "goner", phone=PHONE, enable_for_all_targets=True)
     standalone = sqlite_db.create_recipient(conn, name="ops", email="ops@e.org")
     sqlite_db.set_target_recipients(conn, t1, [*sqlite_db.get_target_recipient_ids(conn, t1), standalone])
-    with sqlite_db.transaction(conn):
-        conn.executemany("INSERT INTO target_alert_users VALUES (?, ?)", [(t1, gone), (t1, keep_user)])
     gone_recipient = sqlite_db.get_user_recipient(conn, gone)["id"]
     assert gone_recipient in sqlite_db.get_target_recipient_ids(conn, t1)
 
@@ -279,7 +277,6 @@ def test_delete_user_removes_recipient_and_assignments_but_nothing_else(conn):
         conn.execute("SELECT COUNT(*) FROM target_recipients WHERE recipient_id = ?", (gone_recipient,)).fetchone()[0]
         == 0
     )
-    assert conn.execute("SELECT COUNT(*) FROM target_alert_users WHERE user_id = ?", (gone,)).fetchone()[0] == 0
     assert _snapshot(conn) == others_before
     assert [tuple(r) for r in conn.execute("SELECT * FROM users")] == users_before
     assert [tuple(r) for r in conn.execute("SELECT * FROM target_recipients ORDER BY 1, 2")] == links_before

@@ -229,28 +229,19 @@ def acknowledge_alert(
     alert_id: str,
     acknowledged_by: str,
 ) -> bool:
-    """Acknowledge (close) an alert. Sets status to resolved and records who closed it. Returns True if updated."""
+    """Acknowledge an alert while preserving its lifecycle status until recovery. Returns True if updated."""
     now = utcnow()
     with transaction(conn, immediate=True):
-        row = conn.execute("SELECT started_at FROM alerts WHERE id = ?", (alert_id,)).fetchone()
-        duration_seconds = None
-        if row:
-            duration_seconds = _duration_seconds(row["started_at"], now)
-
         cur = conn.execute(
             """
             UPDATE alerts SET
-                status = 'resolved',
-                active_incident = 0,
-                ended_at = COALESCE(ended_at, ?),
-                duration_seconds = COALESCE(duration_seconds, ?),
                 is_acknowledged = 1,
                 acknowledged_by = ?,
                 acknowledged_at = ?,
                 updated_at = ?
             WHERE id = ? AND is_acknowledged = 0
             """,
-            (now, duration_seconds, acknowledged_by, now, now, alert_id),
+            (acknowledged_by, now, now, alert_id),
         )
         return cur.rowcount > 0
 
@@ -259,27 +250,20 @@ def acknowledge_all_open_alerts(
     conn: sqlite3.Connection,
     acknowledged_by: str,
 ) -> int:
-    """Acknowledge (close) all open alerts and return number of updated rows."""
+    """Acknowledge all open alerts while keeping them open until recovery. Returns updated row count."""
     now = utcnow()
     with transaction(conn, immediate=True):
-        rows = conn.execute(
-            "SELECT id, started_at FROM alerts WHERE status = 'open' AND is_acknowledged = 0"
-        ).fetchall()
-        # Durations are computed in Python so all paths share one truncation rule.
+        rows = conn.execute("SELECT id FROM alerts WHERE status = 'open' AND is_acknowledged = 0").fetchall()
         conn.executemany(
             """
             UPDATE alerts SET
-                status = 'resolved',
-                active_incident = 0,
-                ended_at = COALESCE(ended_at, ?),
-                duration_seconds = COALESCE(duration_seconds, ?),
                 is_acknowledged = 1,
                 acknowledged_by = ?,
                 acknowledged_at = ?,
                 updated_at = ?
             WHERE id = ?
             """,
-            [(now, _duration_seconds(r["started_at"], now), acknowledged_by, now, now, r["id"]) for r in rows],
+            [(acknowledged_by, now, now, r["id"]) for r in rows],
         )
         return len(rows)
 
@@ -344,8 +328,7 @@ def summarize_alerts(
 
     The window is the half-open UTC interval ``[now - window, now]``:
     ``open`` is every alert still open (no window); ``started`` counts ``started_at``;
-    ``resolved`` counts ``ended_at`` of resolved alerts (acknowledged alerts included, as
-    acknowledging also resolves); ``acknowledged`` counts ``acknowledged_at``.
+    ``resolved`` counts ``ended_at`` of resolved alerts; ``acknowledged`` counts ``acknowledged_at``.
     """
     upper = ensure_utc(now) if now is not None else utcnow()
     since = upper - window
@@ -356,7 +339,7 @@ def summarize_alerts(
             (SELECT COUNT(*) FROM alerts WHERE started_at >= ? AND started_at <= ?),
             (SELECT COUNT(*) FROM alerts WHERE status = 'resolved' AND ended_at >= ? AND ended_at <= ?),
             (SELECT COUNT(*) FROM alerts
-             WHERE status = 'resolved' AND is_acknowledged = 1 AND acknowledged_at >= ? AND acknowledged_at <= ?)
+             WHERE is_acknowledged = 1 AND acknowledged_at >= ? AND acknowledged_at <= ?)
         """,
         (since, upper, since, upper, since, upper),
     ).fetchone()

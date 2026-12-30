@@ -48,7 +48,6 @@ EXPECTED_TABLES = {
     "report_jobs",
     "scheduler_runs",
     "settings",
-    "target_alert_users",
     "target_locks",
     "target_network_ports",
     "target_recipients",
@@ -116,7 +115,7 @@ def test_new_file_is_initialised_as_baseline(db_path: Path):
     _init(db_path)
     conn = sqlite_db.connect(db_path)
     try:
-        assert sqlite_db.SCHEMA_VERSION == 2
+        assert sqlite_db.SCHEMA_VERSION == 3
         assert sqlite_db.get_schema_version(conn) == sqlite_db.SCHEMA_VERSION
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         tables.discard("sqlite_sequence")
@@ -142,7 +141,7 @@ def test_empty_existing_file_counts_as_a_new_database(db_path: Path):
         sqlite_db.close_connection(conn)
 
 
-@pytest.mark.parametrize("old_version", [3, 9])
+@pytest.mark.parametrize("old_version", [4, 9])
 def test_intermediate_schema_versions_are_refused_without_writes(db_path: Path, old_version: int):
     _baseline_with(db_path, f"PRAGMA user_version = {old_version}")
     before = _snapshot(db_path.parent)

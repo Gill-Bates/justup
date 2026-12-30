@@ -293,20 +293,6 @@ def _create_baseline_schema(conn: sqlite3.Connection) -> None:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_target_locks_expires ON target_locks(expires_at)")
 
-    # Many-to-many: targets <-> users (who gets alerted)
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS target_alert_users (
-            target_id INTEGER NOT NULL,
-            user_id INTEGER NOT NULL,
-            PRIMARY KEY (target_id, user_id),
-            FOREIGN KEY(target_id) REFERENCES targets(id) ON DELETE CASCADE,
-            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-        )
-        """
-    )
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_target_alert_users_user ON target_alert_users(user_id)")
-
     # Alert recipients table (phone contacts for Signal notifications + email)
     conn.execute(_RECIPIENTS_DDL.format(name="recipients", if_not_exists="IF NOT EXISTS "))
     # Partial unique: several recipients without a phone stay possible, a number exists once.
@@ -568,7 +554,7 @@ _RECIPIENT_PHONE_UNIQUE_DDL = (
 
 
 # Only this schema version is accepted; empty databases receive the current baseline.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Dashboard summary (resolved / acknowledged in the last 24 h): range scans on their own timestamps.
 ALERT_SUMMARY_INDEXES = (

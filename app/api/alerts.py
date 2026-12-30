@@ -84,8 +84,8 @@ def alert_summary(
 ):
     """Dashboard counters: open now; acknowledged, started and resolved in the last 24 h (UTC).
 
-    ``started_24h`` counts ``started_at``, ``resolved_24h`` counts ``ended_at`` of resolved alerts
-    (acknowledging also resolves) and ``acknowledged_24h`` counts ``acknowledged_at``.
+    ``started_24h`` counts ``started_at``, ``resolved_24h`` counts ``ended_at`` of resolved alerts,
+    and ``acknowledged_24h`` counts ``acknowledged_at``.
     """
     return AlertSummary(**sqlite_db.summarize_alerts(conn))
 

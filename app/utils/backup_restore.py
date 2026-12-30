@@ -169,8 +169,10 @@ def _plan_metrics(
                 plan.append((target_id, False, backup, True))
                 continue
             samples = tsdb_db.has_samples(live, since=created_at - timedelta(days=METRICS_DAYS), until=created_at)
-            keep = bool(samples) or backup is None
-            plan.append((target_id, keep, None if keep else backup, False))
+            if samples or backup is None or (samples is False and not tsdb_db.has_samples(backup)):
+                plan.append((target_id, True, None, False))
+            else:
+                plan.append((target_id, False, backup, samples is False))
 
         orphans = {
             str(target_id): live_owners[target_id]

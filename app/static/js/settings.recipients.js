@@ -986,6 +986,7 @@ window.SettingsPage = window.SettingsPage || {};
 window.SettingsPage.Recipients = {
 	loadRecipients,
 	syncChannelFields,
+	openSignalGate,
 	recipientPayload,
 	validateRecipientInput,
 	addRecipient,

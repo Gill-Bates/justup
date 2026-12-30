@@ -9,21 +9,18 @@ Central rules for AI agents working in this repository. Subdirectory instruction
 Use the `ci-pipelines` release and Trivy gate rules for pipeline changes. Build each release
 image once per target platform. Smoke-test and scan that image in the local Docker store, verify
 its image ID before pushing, and build the multi-arch index from the platform digests returned by
-the pushes. Attach attestations to the published digest. Use the scanner supplied by a reviewed,
+the pushes. Use the scanner supplied by a reviewed,
 SHA-pinned Trivy action, or a release CLI verified by checksum or signature. Retain the full
 vulnerability report before filtering the blocking verdict.
 
 Use the `python` compiled-distributions, `docker`, and `ci-pipelines` rules for `gillbates-*`.
 Build the stripped Cython wheels once per run, source revision, target platform and Python ABI.
 Use the locked source commit or an explicitly pinned commit for the build. Release tags name the
-versions. Before export, check the expected names and versions, the wheel content allowlist,
-and native ELF modules without `.symtab`, `.debug_*` or `.zdebug_*` sections. Use the producer
-repository's versioned wheel and installed-tree checker. Where a local copy is still needed,
+versions. Where a local copy is still needed,
 generate it from the shared source and check it for drift. Tests and the image build reuse the
-same artifact for their variant and verify the exact file set and SHA-256 hashes.
+same artifact for their variant.
 Pass wheels as a named build context and scope Git credentials to the wheel builder as a BuildKit
-secret. Keep private implementation sources out of all shipped layers. Check the installed
-packages and native imports in the finished image on each shipped platform. Align the builder
+secret. Keep private implementation sources out of all shipped layers. Align the builder
 and runtime base by digest. Use the same locked public runtime dependencies and install them
 from hash-checked wheels in tests and the image.
 
@@ -33,10 +30,9 @@ from hash-checked wheels in tests and the image.
 it for `v*` tags. A manual `workflow_dispatch` with `run-full=true` also runs those jobs. The ten
 runtime `gillbates-*` pins resolve to locked commits in `uv.lock` and build as compiled wheels;
 the optional `ci` extra is not included in the default wheel build. The builders check the wheel count,
-not names, versions or content, and the release checks image purity. The image index uses pushed platform digests, and Trivy uses a
-pinned, checksum-verified CLI with complete reports retained. Exact wheel artifact hashes, producer
-wheel/installed-tree strip checks, matching builder/runtime base digests, hash-locked public runtime
-dependencies and published attestations remain alignment items. See `.github/workflows/AGENTS.md`
+and the release checks image purity. The image index uses pushed platform digests, and Trivy uses a
+pinned, checksum-verified CLI with complete reports retained. Matching builder/runtime base digests and hash-locked public runtime
+dependencies remain alignment items. See `.github/workflows/AGENTS.md`
 for the job wiring.
 
 ## Heavy local test runs

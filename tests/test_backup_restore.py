@@ -1242,7 +1242,7 @@ class TestPipelineChecks:
         _live(
             env,
             "PRAGMA foreign_keys = OFF",
-            "INSERT INTO target_alert_users(target_id, user_id) VALUES (999, 999)",
+            "INSERT INTO target_recipients(target_id, recipient_id) VALUES (999, 999)",
         )
         resp = _backup(env, scope="settings")
         assert resp.status_code == 500
@@ -1415,6 +1415,68 @@ class TestMetricsRestore:
 
         assert _post(env, "new.jupbackup", newer).status_code == 200
         assert _series(data_dir, target_id) == [5.0, 6.0]
+
+    def test_empty_backup_keeps_live_older_history_even_on_double_restore(self, env):
+        data_dir = env[2]
+        (target_id,) = _targets(env, "paused")
+        _point(data_dir, target_id, 4.0, days=30)
+        payload = _backup(env).content
+
+        for _ in range(2):
+            resp = _post(env, "paused.jupbackup", payload)
+            assert resp.status_code == 200, resp.text
+            assert (resp.json()["metrics_kept"], resp.json()["metrics_filled"]) == (1, 0)
+            assert _series(data_dir, target_id) == [4.0]
+            assert not list((data_dir / "tsdb-retired").glob("*.db"))
+            _restart(env)
+
+    def test_replaced_readable_metrics_move_to_retired_and_double_restore_is_idempotent(self, env):
+        data_dir = env[2]
+        (target_id,) = _targets(env, "resumed")
+        _point(data_dir, target_id, 1.0, days=1)
+        payload = _backup(env).content
+        tsdb.delete_target(data_dir / "tsdb", target_id)
+        _point(data_dir, target_id, 4.0, days=30)
+
+        first = _post(env, "resumed.jupbackup", payload)
+        assert first.status_code == 200, first.text
+        assert (first.json()["metrics_kept"], first.json()["metrics_filled"]) == (0, 1)
+        assert _series(data_dir, target_id) == [1.0]
+        retired = list((data_dir / "tsdb-retired").glob("*.db"))
+        assert len(retired) == 1
+        assert retired[0].name.endswith(f"target-{target_id}.db")
+        _restart(env)
+
+        second = _post(env, "resumed.jupbackup", payload)
+        assert second.status_code == 200, second.text
+        assert (second.json()["metrics_kept"], second.json()["metrics_filled"]) == (1, 0)
+        assert _series(data_dir, target_id) == [1.0]
+        assert len(list((data_dir / "tsdb-retired").glob("*.db"))) == 1
+
+    def test_spooler_resends_nothing_after_restore(self, env):
+        from app.services.notifications.spooler import get_spooler
+
+        data_dir = env[2]
+        stamp = "2026-01-01T00:00:00+00:00"
+        queue = (
+            "INSERT INTO notification_queue(notification_type, channel_type, recipient_name, recipient_address, "
+            "payload, status, next_retry_at, created_at, updated_at) "
+            "VALUES ('alert', 'email', 'r', 'a@example.com', '{}', ?, ?, ?, ?)"
+        )
+        _live(env, *((queue, (status, stamp, stamp, stamp)) for status in ("pending", "processing", "sent", "failed")))
+        payload = _backup(env, scope="settings").content
+
+        assert _post(env, "spooler.jupbackup", payload).status_code == 200
+        _restart(env)
+
+        sent_calls: list[tuple] = []
+        spooler = get_spooler(lambda: sqlite_db.connect(data_dir / "sqlite" / "justup.db"))
+        result = spooler.process_queue_sync(
+            send_signal=lambda *a, **_k: sent_calls.append(a) or True,
+            send_email=lambda *a, **_k: sent_calls.append(a) or True,
+        )
+        assert result == (0, 0)
+        assert sent_calls == []
 
 
 class TestRestoreQuiescing:
@@ -2263,3 +2325,160 @@ class TestRestoreBodyLimit:
             starts = [m for m in sent if m["type"] == "http.response.start"]
             assert [m["status"] for m in starts] == [413]
             assert reads < 500
+
+
+class TestScheduledBackup:
+    def test_seconds_until_next_backup_targets_0300_utc(self):
+        from datetime import UTC, datetime
+
+        from app.utils.scheduled_backup import seconds_until_next_backup
+
+        assert seconds_until_next_backup(now=datetime(2026, 6, 1, 2, 0, 0, tzinfo=UTC)) == 3600.0
+        assert seconds_until_next_backup(now=datetime(2026, 6, 1, 3, 0, 0, tzinfo=UTC)) == 86400.0
+        assert seconds_until_next_backup(now=datetime(2026, 6, 1, 2, 59, 30, tzinfo=UTC), min_gap=60.0) == 86430.0
+
+    def test_scheduled_backup_lifecycle_retention_and_restore(self, env):
+        import os
+        import stat
+        import time
+
+        from app.utils.scheduled_backup import (
+            BACKUP_MIN_FREE_BYTES,
+            cleanup_expired_backups,
+            run_scheduled_backup,
+        )
+
+        client, token, data_dir = env
+        db_path = data_dir / "sqlite" / "justup.db"
+        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
+
+        # Disabled by default; enabling + running creates a 0600 file in 0700 data/backup/
+        status_resp = client.get("/settings/backup/status", headers=headers)
+        assert status_resp.status_code == 200, status_resp.text
+        assert status_resp.json()["scheduled_enabled"] is False
+        assert run_scheduled_backup(db_path=db_path, data_dir=data_dir)["reason"] == "disabled"
+
+        patch = client.patch(
+            "/settings/backup/settings",
+            json={"scheduled_enabled": True, "scheduled_scope": "settings_metrics_7d", "retention_days": 7},
+            headers=headers,
+        )
+        assert patch.status_code == 200
+        assert patch.json()["scheduled_enabled"] is True
+
+        (target_id,) = _targets(env, "sched-target")
+        _point(data_dir, target_id, 2.5, days=1)
+
+        res = run_scheduled_backup(db_path=db_path, data_dir=data_dir)
+        assert res["ok"] is True
+        backup_dir = data_dir / "backup"
+        assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o700
+        backup_file = backup_dir / res["filename"]
+        assert stat.S_IMODE(backup_file.stat().st_mode) == 0o600
+
+        # Retention keeps the newest good backup even when expired, and ignores unrelated files
+        foreign = backup_dir / "notes.txt"
+        foreign.write_text("keep me", encoding="utf-8")
+        old_time = time.time() - (10 * 86400)
+        os.utime(backup_file, (old_time, old_time))
+        assert cleanup_expired_backups(backup_dir, 1) == 0
+        assert backup_file.exists()
+        assert foreign.exists()
+
+        # A second backup allows the expired older one to be pruned
+        res2 = run_scheduled_backup(db_path=db_path, data_dir=data_dir)
+        assert res2["ok"] is True
+        assert res2["deleted_old_backups"] == 1
+        assert not backup_file.exists()
+        assert (backup_dir / res2["filename"]).exists()
+        assert foreign.exists()
+
+        # Path traversal and non-matching filenames are rejected
+        for bad in ("..%2Fjustup.db", "notes.txt"):
+            assert client.delete(f"/settings/backup/scheduled/{bad}", headers=headers).status_code in (400, 404)
+            assert client.post(
+                f"/settings/backup/scheduled/{bad}/restore",
+                data={"password": PASSWORD},
+                headers=headers,
+            ).status_code in (400, 404)
+
+        # Restore from the scheduled list using admin password only; data/backup/ survives restore
+        _live(env, ("DELETE FROM targets WHERE id = ?", (target_id,)))
+        restore_resp = client.post(
+            f"/settings/backup/scheduled/{res2['filename']}/restore",
+            data={"password": PASSWORD},
+            headers=headers,
+        )
+        assert restore_resp.status_code == 200, restore_resp.text
+        _restart(env)
+        assert (backup_dir / res2["filename"]).exists()
+        assert [row[0] for row in _dump(db_path)["targets"]] == [target_id]
+
+        # Delete from the scheduled list
+        del_resp = client.delete(f"/settings/backup/scheduled/{res2['filename']}", headers=headers)
+        assert del_resp.status_code == 200
+        assert not (backup_dir / res2["filename"]).exists()
+        assert BACKUP_MIN_FREE_BYTES > 0
+
+    def test_scheduled_backup_disk_full_notifies_once_without_flooding(self, env, monkeypatch):
+        from collections import namedtuple
+
+        from app.utils import scheduled_backup
+
+        client, token, data_dir = env
+        db_path = data_dir / "sqlite" / "justup.db"
+        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
+        patch = client.patch("/settings/backup/settings", json={"scheduled_enabled": True}, headers=headers)
+        assert patch.status_code == 200, patch.text
+
+        Usage = namedtuple("Usage", ["total", "used", "free"])
+        monkeypatch.setattr(scheduled_backup.shutil, "disk_usage", lambda _p: Usage(1000, 999, 1024))
+
+        for _ in range(3):
+            out = scheduled_backup.run_scheduled_backup(db_path=db_path, data_dir=data_dir)
+            assert out["ok"] is False
+
+        conn = sqlite_db.connect(db_path)
+        try:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM notifications WHERE event_type = 'system.scheduled_backup.failed'"
+            ).fetchone()[0]
+            assert count == 1
+        finally:
+            sqlite_db.close_connection(conn)
+
+    def test_scheduled_backup_skips_when_lock_held(self, env):
+        from app.utils.scheduled_backup import release_backup_lock, run_scheduled_backup, try_acquire_backup_lock
+
+        _client, _csrf, data_dir = env
+        db_path = data_dir / "sqlite" / "justup.db"
+        assert try_acquire_backup_lock()
+        try:
+            assert run_scheduled_backup(db_path=db_path, data_dir=data_dir) == {"skipped": True, "reason": "busy"}
+        finally:
+            release_backup_lock()
+
+    def test_scheduled_backup_endpoints_require_admin(self, env):
+        client, _admin_token, data_dir = env
+        conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
+        try:
+            uid = sqlite_db.create_user(conn, username="viewer", password_hash=hash_password(PASSWORD), is_admin=False)
+            token, expires, max_expires = new_token()
+            sqlite_db.issue_token(
+                conn, user_id=uid, token_hash=hash_token(token), expires_at=expires, max_expires_at=max_expires
+            )
+        finally:
+            sqlite_db.close_connection(conn)
+        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
+        assert client.get("/settings/backup/status", headers=headers).status_code == 403
+        assert (
+            client.patch("/settings/backup/settings", json={"scheduled_enabled": True}, headers=headers).status_code
+            == 403
+        )
+        assert (
+            client.delete(
+                "/settings/backup/scheduled/justup_backup_20260101_000000_deadbeef.jupbackup",
+                headers=headers,
+            ).status_code
+            == 403
+        )

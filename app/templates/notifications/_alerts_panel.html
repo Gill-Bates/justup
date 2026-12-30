@@ -148,7 +148,7 @@
                      <div class="action-buttons">
                         {% if alert.is_acknowledged %}
                         <button type="button" class="btn btn-sm btn-icon btn-outline-secondary"
-                           title="Closed by {{ alert.acknowledged_by or 'unknown' }}" aria-label="Closed by {{ alert.acknowledged_by or 'unknown' }}" disabled>
+                           title="Acknowledged by {{ alert.acknowledged_by or 'unknown' }}" aria-label="Acknowledged by {{ alert.acknowledged_by or 'unknown' }}" disabled>
                            <span class="material-icons" aria-hidden="true">done_all</span>
                         </button>
                         {% else %}

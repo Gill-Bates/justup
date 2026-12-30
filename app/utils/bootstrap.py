@@ -77,13 +77,14 @@ def _get_default_settings() -> dict:
 def bootstrap(db_path: Path, tsdb_dir: Path, data_dir: Path | None = None) -> bool:
     """Initialize the database schema and seed default settings/users.
 
-    Returns True if the bootstrap admin was created on this start, in which
+    Returns True if the bootstrap admin still has its initial password (either
+    created on this start or still pending from an earlier start), in which
     case the application stays gated until its password was changed.
     """
     conn = sqlite_db.connect(db_path)
     # Initialize before try to prevent NameError if data_dir is None
     geoip_auto_update = None
-    admin_created = False
+    bootstrap_pending = False
 
     try:
         # init_schema creates the current schema on a new database and refuses an incompatible one
@@ -103,8 +104,7 @@ def bootstrap(db_path: Path, tsdb_dir: Path, data_dir: Path | None = None) -> bo
         # Initial admin password: printed on creation and again on every start until it was changed
         bootstrap_credentials.configure(data_dir if data_dir is not None else db_path.parent)
         admin_created = sqlite_db.ensure_default_admin(conn)
-        if not admin_created:
-            sqlite_db.reprint_pending_bootstrap_credentials(conn)
+        bootstrap_pending = admin_created or sqlite_db.reprint_pending_bootstrap_credentials(conn)
 
         # TSDB init (folder creation)
         from ..db import tsdb as tsdb_db
@@ -123,4 +123,4 @@ def bootstrap(db_path: Path, tsdb_dir: Path, data_dir: Path | None = None) -> bo
     if data_dir is not None and geoip_auto_update is not None:
         refresh_geoip(data_dir, auto_update=geoip_auto_update)
 
-    return admin_created
+    return bootstrap_pending

@@ -8,6 +8,8 @@ Review disk usage under **Settings > Storage**. You need an administrator accoun
 | --- | --- |
 | `sqlite/` | Settings, users, targets, alerts and notifications |
 | `tsdb/` | Measurement history for each target |
+| `tsdb-retired/` | Replaced or reassigned readable metrics files preserved on restore |
+| `backup/` | Scheduled daily backups stored on the host (never included in backups) |
 | `crypto/` | Installation key and identity; see [Encryption key](environment.md#encryption-key) |
 | `pdf_reports/` | Generated PDF reports |
 | `signal/` | signal-cli account and state |

@@ -104,7 +104,7 @@ take and verify a backup, stop writers, and run `VACUUM` once.
 ### Schema baseline and versioning
 
 The application database is `data/sqlite/justup.db`. Its layout is versioned with
-`PRAGMA user_version`; the current schema is version 2. `SCHEMA_VERSION` and
+`PRAGMA user_version`; the current schema is version 3. `SCHEMA_VERSION` and
 `_create_baseline_schema()` live in `app/db/sqlite/schema.py`. Validation and
 initialization live in `migrations.py`, and layout comparison in `layout.py`.
 The application creates a new database or opens the current schema; it does not
@@ -123,10 +123,10 @@ The stored `targets.ping_timeout_minutes` column is not used by monitoring.
 
 | State of the file | Result |
 | --- | --- |
-| No schema objects, `user_version` 0 | Create the complete baseline and stamp version 2 |
-| Version 2, matching layout and valid data | Open; repair missing user recipients and their triggers |
-| Any other version below 2 | Refuse without writes (`missing_migration_path`) |
-| Version above 2 | Refuse without writes (`future_schema`) |
+| No schema objects, `user_version` 0 | Create the complete baseline and stamp version 3 |
+| Version 3, matching layout and valid data | Open; repair missing user recipients and their triggers |
+| Any other version below 3 | Refuse without writes (`missing_migration_path`) |
+| Version above 3 | Refuse without writes (`future_schema`) |
 | Schema objects but `user_version` 0 | Refuse without writes (`unversioned_database`) |
 | Version 2 with layout drift or foreign key violations | Refuse without writes (`schema_drift`) |
 | Corrupt SQLite file | Refuse without writes (`corrupt_database`) |

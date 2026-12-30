@@ -47,6 +47,26 @@ Use the downloaded archive unchanged. justUp! checks its encryption, signature, 
 version and database compatibility before replacing live data. An archive that fails is rejected.
 See [Compatibility](#compatibility) before choosing a backup to restore.
 
+### Scheduled backups
+
+Under **Settings > Backup**, you can enable **Daily Backups (03:00 UTC)** (off by default). Choose
+**Backup content** (**Backup Settings only** or **Backup Settings + Metrics last 7 Days**) and a
+**Retention period** (`1`, `7`, `14`, `21`, or `30` days; default `30`).
+
+Scheduled backups are encrypted with a key derived from the installation key and written to
+`data/backup/` on the same host. They are never included in backups and survive a restore.
+After each successful scheduled backup (and when lowering the retention period), expired files
+are removed while always keeping the newest good backup.
+
+- If less than 100 MiB of free disk space is available, the scheduled backup does not start and
+  administrators receive one inbox notification per failure episode.
+- You can restore or delete stored backups directly from the **Stored Backups** list (restoring
+  requires your current administrator password; host backups are not offered for download).
+
+!!! warning "Scheduled backups stay on the same host"
+    Host-local backups in `data/backup/` do not protect against loss of the server or disk. Copy
+    manual backups and the `crypto/` installation key to a separate, secure location.
+
 ## Restore
 
 !!! danger "Restoring replaces current data"
@@ -67,7 +87,7 @@ Existing metrics win. For each target in the backup:
 | Metrics on the server | Result |
 | --- | --- |
 | Belong to this target and contain data from the 7 days before the backup was created | Kept unchanged, including older history. |
-| Missing, unreadable, or without data in those 7 days | Replaced with the backup's metrics. Samples newer than the backup are lost. Without backup metrics, the file stays. |
+| Missing, unreadable, or without data in those 7 days | Replaced with the backup's metrics (if it has samples; newer samples are lost). A replaced readable file is moved to `data/tsdb-retired/`. If the backup also has no samples, the live file stays unchanged. |
 | Belong to a different target with the same number | Moved to `data/tsdb-retired/`, then replaced with the backup's metrics if it has any. |
 
 Measurements are never merged. A **Backup Settings only** file replaces no metrics. If the current
