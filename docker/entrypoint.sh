@@ -7,6 +7,10 @@
 
 set -e
 
+# As PID 1 (no --init) an untrapped TERM is ignored, so a stop during setup would end in SIGKILL.
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
 # Ensure Python output is not lost on crashes/restarts
 export PYTHONUNBUFFERED=1
 export PYTHONFAULTHANDLER=1
@@ -134,6 +138,9 @@ echo ""
 # /run/justup-nmap.status. A worker failure is logged and never stops the web process,
 # which runs below without raw-socket rights.
 export JUSTUP_NMAP_SOCKET=${JUSTUP_NMAP_SOCKET:-/run/justup/nmap.sock}
+# A stop between the two starts is recorded and applied once both PIDs are known.
+pending_stop=""
+trap 'pending_stop=1' TERM INT
 /usr/local/bin/nmap-worker.sh &
 worker_supervisor_pid=$!
 echo "🔎 Nmap worker supervisor started (status: ${NMAP_WORKER_STATUS_FILE:-/run/justup-nmap.status})"
@@ -151,6 +158,8 @@ shutdown() {
 }
 trap 'shutdown TERM' TERM
 trap 'shutdown INT' INT
+# TERM even for an early INT: a background job ignores INT until Python installs its own handler.
+[ -z "$pending_stop" ] || shutdown TERM
 
 status=0
 wait "$web_pid" || status=$?

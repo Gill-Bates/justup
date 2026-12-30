@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import signal
@@ -85,6 +86,58 @@ def test_entrypoint_stops_worker_and_preserves_web_exit_status(tmp_path, termina
         if process.poll() is None:
             process.kill()
             process.communicate()
+
+
+def test_entrypoint_honors_a_stop_during_setup(tmp_path):
+    """A trapped TERM exits 143; an untrapped one is ignored when bash is PID 1."""
+    ready = tmp_path / "ready"
+    stubs = {
+        "gosu": 'shift; exec "$@"',
+        "id": 'case "$*" in *nmap) echo 10001 ;; -u) echo 0 ;; *) echo 1000 ;; esac',
+        "python": f'touch "{ready}"; sleep 1',
+    }
+    for name, body in stubs.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    process = subprocess.Popen(
+        ["bash", str(ENTRYPOINT), "true"],
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "PUID": "1000", "PGID": "1000"},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not ready.exists():
+            time.sleep(0.01)
+        assert ready.exists()
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=10) == 143
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def test_entrypoint_applies_a_stop_that_arrives_while_the_children_start(tmp_path):
+    gosu = tmp_path / "gosu"
+    gosu.write_text('#!/bin/sh\nshift\nexec "$@"\n')
+    gosu.chmod(0o755)
+    text = ENTRYPOINT.read_text()
+    launch = text[text.index('pending_stop=""') :].replace("/usr/local/bin/nmap-worker.sh &", "sleep 30 &")
+    launch = launch.replace('gosu justup "$@" &', 'kill -s TERM $$\ngosu justup "$@" &')
+    process = subprocess.Popen(
+        ["bash", "-c", launch, "entrypoint-test", "sleep", "30"],
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        assert process.wait(timeout=10) == 143
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
 
 
 @pytest.mark.parametrize(

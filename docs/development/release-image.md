@@ -120,6 +120,14 @@ Images referenced in the Dockerfile, such as `RUST_IMAGE`, carry a digest pin th
 
 The release workflow does not overwrite an existing version tag on Docker Hub. If `<version>` is already published, a re-run only confirms it: the platform digests built in the run must equal the ones in the published index, otherwise the run stops. Updated dependencies (Nmap, signal-cli, base image) ship as a new justUp version. `latest` and the tag cleanup are decided again against the registry immediately before they happen.
 
+## Architecture parity and environment markers
+
+The toolchain parity gate compares the installed versions of the direct dependencies across architectures. A dependency whose `pyproject.toml` marker is false in an image is recorded as `not-applicable` there. The gate evaluates the marker again against the environment recorded inside that image and fails if the two disagree, if the marker cannot be evaluated, or if the dependency applies to no architecture.
+
+## Stopping the container
+
+The entrypoint forwards `TERM` and `INT` to the web process and the Nmap worker supervisor, also during startup. Shutdown can take longer than Docker's default of 10 seconds: each application shutdown phase is bounded at up to 15 seconds, and the supplied Compose file allows 60 seconds (`stop_grace_period`). With `docker run`, use `--stop-timeout 60`. A restore ends the process with exit status 143; a restart policy such as `unless-stopped` starts the container again.
+
 ## Official release versus manual build
 
 Only the tag-driven workflow `docker-build.yml` produces a release: it publishes to Docker Hub after the CI gate, Trivy, the runtime-image purity check, multi-architecture toolchain parity and the manifest verification. A manual `docker buildx build --push` to another registry (for example a private one) skips all of these and is a convenience build, not a release proof.

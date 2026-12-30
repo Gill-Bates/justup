@@ -43,6 +43,8 @@ Requires Docker. Start justUp!:
 docker run -d \
   --name justup \
   --init \
+  --restart unless-stopped \
+  --stop-timeout 60 \
   -p 127.0.0.1:8000:8000 \
   -v justup-data:/app/data \
   giiibates/justup:latest

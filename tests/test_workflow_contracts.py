@@ -9,7 +9,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,7 +73,29 @@ def test_temporary_tag_cleanup_does_not_depend_on_artifacts():
     cleanup = RELEASE.split("  cleanup-arch-tags:", 1)[1].split("  cleanup-dockerhub-tags:", 1)[0]
     assert "download-artifact" not in cleanup
     assert "needs.meta.outputs.archs" in cleanup and "CANDIDATE_TAG" in cleanup
-    assert "fragment-${VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${arch}" in cleanup
+    assert "fragment-${VERSION}-${GITHUB_RUN_ID}-${attempt}-${arch}" in cleanup
+
+
+def test_temporary_tag_cleanup_covers_every_attempt_of_a_rerun(tmp_path):
+    step = RELEASE.split("      - name: Delete temporary tags", 1)[1].split("  # DESTRUCTIVE", 1)[0]
+    script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    python = tmp_path / "python3"
+    python.write_text('#!/bin/sh\nshift 2\nprintf "%s\\n" "$@"\n')
+    python.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "VERSION": "1.1.0-rc.1",
+        # meta was not re-run, so the candidate still carries attempt 1.
+        "CANDIDATE_TAG": "candidate-1.1.0-rc.1-77-1",
+        "ARCHS": "amd64 arm64",
+        "GITHUB_RUN_ID": "77",
+        "GITHUB_RUN_ATTEMPT": "2",
+    }
+    output = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
+    assert sorted(output.splitlines()[1:]) == sorted(
+        ["candidate-1.1.0-rc.1-77-1", "candidate-1.1.0-rc.1-77-2"]
+        + [f"fragment-1.1.0-rc.1-77-{attempt}-{arch}" for attempt in (1, 2) for arch in ("amd64", "arm64")]
+    )
 
 
 def test_no_trivy_result_is_defaulted_to_zero():

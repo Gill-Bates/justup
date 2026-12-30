@@ -19,12 +19,14 @@ Usage: image-dependency-versions.py [path/to/pyproject.toml]
 
 from __future__ import annotations
 
+import json
 import platform
 import sys
 import tomllib
 from importlib import metadata
 from pathlib import Path
 
+from packaging.markers import default_environment
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -41,6 +43,8 @@ def collect(pyproject: Path) -> list[str]:
     with pyproject.open("rb") as handle:
         project = tomllib.load(handle)["project"]
     lines = [f"python={platform.python_version()}", f"app_version={project['version']}"]
+    # toolchain-parity.py re-evaluates the markers against this image's environment, not the runner's.
+    lines.append(f"marker_environment={json.dumps(default_environment(), sort_keys=True)}")
     applicable: dict[str, bool] = {}
     for expression in project["dependencies"]:
         requirement = Requirement(expression)

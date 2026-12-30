@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from packaging.markers import default_environment
 
 if importlib.util.find_spec("gillbates_ci_toolkit") is None:
     _stub = types.ModuleType("gillbates_ci_toolkit")
@@ -184,7 +185,7 @@ def test_parity_requires_every_direct_dependency(tmp_path, capsys):
     pyproject = tmp_path / "pyproject.toml"
     deps = '["FastAPI>=1", "pydantic_settings[extra]>=2; python_version>\'3\'"]'
     pyproject.write_text(f'[project]\nname="x"\nversion="1"\ndependencies={deps}\n')
-    assert parity.direct_dependencies(pyproject) == ["fastapi", "pydantic-settings"]
+    assert list(parity.direct_dependencies(pyproject)) == ["fastapi", "pydantic-settings"]
     for arch in ("amd64", "arm64"):
         (tmp_path / "t").mkdir(exist_ok=True)
         (tmp_path / "t" / f"{arch}.txt").write_text("\n".join(f"{k}={v}" for k, v in FIELDS.items()))
@@ -193,10 +194,61 @@ def test_parity_requires_every_direct_dependency(tmp_path, capsys):
     assert parity.main(["x", str(tmp_path / "t")]) == 0
 
 
-def test_parity_rejects_unverified_inapplicable_dependencies():
-    missing = {**FIELDS, "fastapi": "not-applicable"}
-    found = parity.problems({"amd64": missing, "arm64": dict(missing)}, ["fastapi"])
-    assert any("marker-aware parity is unavailable" in problem for problem in found)
+def marker_records(amd64: str, arm64: str, python: str = "3.14.0") -> dict[str, dict[str, str]]:
+    records = {}
+    for arch, machine, value in (("amd64", "x86_64", amd64), ("arm64", "aarch64", arm64)):
+        environment = {**default_environment(), "platform_machine": machine, "python_full_version": python}
+        records[arch] = {"python": python, "marker_environment": json.dumps(environment), "dep": value}
+    return records
+
+
+def marker_problems(tmp_path, recorded, *markers):
+    pyproject = tmp_path / "pyproject.toml"
+    dependencies = json.dumps([f"dep; {marker}" if marker else "dep" for marker in markers])
+    pyproject.write_text(f"[project]\ndependencies={dependencies}\n")
+    return parity.problems(recorded, ["dep"], parity.direct_dependencies(pyproject))
+
+
+X86 = "platform_machine == 'x86_64'"
+ARM = "platform_machine == 'aarch64'"
+
+
+def test_parity_accepts_not_applicable_exactly_where_the_marker_is_false(tmp_path):
+    assert marker_problems(tmp_path, marker_records("1", "not-applicable"), X86) == []
+    assert marker_problems(tmp_path, marker_records("1", "1"), X86, ARM) == []
+
+
+@pytest.mark.parametrize(
+    ("values", "markers", "message"),
+    [
+        (("1", "1"), (X86,), "does not apply here"),
+        (("not-applicable", "not-applicable"), (X86,), "applies here but has no version"),
+        (("", "not-applicable"), (X86,), "applies here but has no version"),
+        (("1", "2"), (X86, ARM), "dep: amd64=1, arm64=2"),
+        (("not-applicable", "not-applicable"), ("python_version < '3'",), "applies to no release architecture"),
+        (("not-applicable", "not-applicable"), ("",), "has no environment marker"),
+    ],
+)
+def test_parity_rejects_values_that_contradict_the_marker(tmp_path, values, markers, message):
+    found = marker_problems(tmp_path, marker_records(*values), *markers)
+    assert any(message in problem for problem in found), found
+
+
+@pytest.mark.parametrize("fault", ["unknown-arch", "no-environment", "partial-environment", "wrong-machine", "python"])
+def test_parity_fails_closed_when_markers_cannot_be_evaluated(tmp_path, fault):
+    recorded = marker_records("1", "not-applicable")
+    if fault == "unknown-arch":
+        recorded["riscv64"] = recorded.pop("arm64")
+    elif fault == "no-environment":
+        del recorded["arm64"]["marker_environment"]
+    elif fault == "partial-environment":
+        recorded["arm64"]["marker_environment"] = '{"platform_machine": "aarch64"}'
+    elif fault == "wrong-machine":
+        recorded["arm64"]["marker_environment"] = recorded["amd64"]["marker_environment"]
+    else:
+        recorded["arm64"]["python"] = "3.13.0"
+    found = marker_problems(tmp_path, recorded, X86)
+    assert any("cannot evaluate markers of dep" in problem for problem in found), found
 
 
 def report(vulns=(), classes=("os-pkgs",), types=(), name="justup:test-amd64", **extra):

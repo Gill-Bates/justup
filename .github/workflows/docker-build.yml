@@ -909,6 +909,9 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --no-deps --no-compile "$RUNNER_TEMP"/ci-wheels/gillbates_ci_toolkit-*.whl
+          # The parity gate evaluates dependency markers; same pin as pyproject.toml.
+          packaging_pin="$(python3 tools/pyproject-deps.py | grep '^packaging==')"
+          python -m pip install --no-deps --only-binary=:all: "$packaging_pin"
 
       - name: Log in to Docker Hub
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
@@ -1107,8 +1110,8 @@ jobs:
 
   # always(): a failed or cancelled build or manifest leaves temporary tags on Docker
   # Hub that nothing else would remove. The tags are derived from the version, the
-  # matrix architectures and this run (run-specific fragment tags, the run-specific
-  # candidate), never from artifacts that a failed upload could have lost. A tag that
+  # matrix architectures and this run (fragment and candidate tags of every attempt so
+  # far), never from artifacts that a failed upload could have lost. A tag that
   # does not exist is fine; any other deletion error fails the job and stays visible.
   cleanup-arch-tags:
     name: Remove temporary tags (fragments, candidate)
@@ -1150,8 +1153,13 @@ jobs:
 
           read -ra archs <<< "$ARCHS"
           tags=("$CANDIDATE_TAG")
-          for arch in "${archs[@]}"; do
-            tags+=("fragment-${VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${arch}")
+          # A re-run of failed jobs gets a new attempt number; earlier attempts may have left tags.
+          for (( attempt = 1; attempt <= GITHUB_RUN_ATTEMPT; attempt++ )); do
+            candidate="${CANDIDATE_TAG%-*}-${attempt}"
+            [[ "$candidate" == "$CANDIDATE_TAG" ]] || tags+=("$candidate")
+            for arch in "${archs[@]}"; do
+              tags+=("fragment-${VERSION}-${GITHUB_RUN_ID}-${attempt}-${arch}")
+            done
           done
           echo "Deleting temporary tags (if present): ${tags[*]}"
           python3 tools/dockerhub.py delete "${tags[@]}"
