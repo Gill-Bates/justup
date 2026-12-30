@@ -263,3 +263,65 @@ for (const viewport of IPAD_VIEWPORTS) {
 		}
 	});
 }
+// Opening the tab must not move the page sideways at any width, narrow desktop windows included. The sidebar, the
+// brand and the breadcrumb keep their position and nothing scrolls horizontally except the hop table's own wrapper.
+const JUMP_VIEWPORTS = [
+	{ name: "390x844", width: 390, height: 844 }, { name: "680x900", width: 680, height: 900 },
+	{ name: "900x700", width: 900, height: 700 }, { name: "1100x800", width: 1100, height: 800 },
+];
+const JUMP_HOSTS = ["gateway.home.example.net", "dsl-rtr-01.long-carrier-name.example-backbone.net", "", "ae12-100.cr2.fra1.very-long-transit-provider.example.com"];
+const JUMP_PAYLOAD = {
+	points: PAYLOAD.points,
+	hops: Array.from({ length: 9 }, (_, index) => ({
+		hop: index + 1, ip_full: index === 5 ? "2001:4dd0:ff00:1c:abcd:ef01:2345:6789" : `10.30.${index}.1`, is_ipv6: index === 5,
+		hostname: JUMP_HOSTS[index % JUMP_HOSTS.length], city: "Frankfurt am Main", country: "de", latency_display: `${index + 5}.2 ms`,
+		status: "ok", on_map: index % 2 === 0,
+	})),
+	kpis: { hop_count: 9, latency_display: "12 ms", city: "Ratingen", country: "de" },
+	total_hops: 9,
+};
+const measureJump = (page) => page.evaluate(() => {
+	const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+	const clientWidth = document.documentElement.clientWidth;
+	const scrolled = [document.documentElement, document.body, ...document.querySelectorAll("#app-shell, .ju-content, main, .target-detail-page, .target-detail-tab-content")]
+		.filter((el) => el.scrollLeft !== 0).map((el) => `${el.tagName}.${el.className}=${el.scrollLeft}`);
+	const wider = [...document.querySelectorAll("main *")].filter((el) => {
+		const r = el.getBoundingClientRect();
+		return r.width > 0 && r.right > clientWidth + 1 && !el.closest(".tr-table-scroll, .leaflet-container, .visually-hidden, .visually-hidden-focusable");
+	}).slice(0, 5).map((el) => `${el.tagName}.${el.className} right=${Math.round(el.getBoundingClientRect().right)}`);
+	return {
+		scrollX: window.scrollX, overflowX: document.documentElement.scrollWidth - clientWidth, clientWidth, scrolled, wider,
+		sidebarLeft: rect("#app-sidebar")?.left, mainLeft: rect("main")?.left, mainRight: rect("main")?.right,
+		crumbLeft: rect("main .breadcrumb, main nav[aria-label*='readcrumb']")?.left,
+	};
+});
+for (const viewport of JUMP_VIEWPORTS) {
+	test(`network diagnostics: opening the tab keeps the page in place at ${viewport.name} @network-diagnostics-layout`, async ({ browser, app, adminState }) => {
+		const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, storageState: adminState });
+		const page = await context.newPage();
+		const errors = [];
+		collectPageErrors(page, errors);
+		const body = render(JUMP_PAYLOAD);
+		await page.route("**/ui/fragments/traceroute/*", (route) => route.fulfill({ status: 200, contentType: "text/html", headers: { "X-Measured-At": String(Date.now()) }, body }));
+		try {
+			await page.goto(`${app.base}/ui/targets/1`, { waitUntil: "load" });
+			await waitForVisualStability(page);
+			const before = await measureJump(page);
+			await page.click("#target-network-diagnostics-tab");
+			await page.waitForSelector("#target-network-diagnostics-pane .hop-table", { state: "visible" });
+			await waitForVisualStability(page);
+			const after = await measureJump(page);
+			const detail = JSON.stringify({ before, after });
+			assert.deepEqual(errors, []);
+			assert.equal(after.scrollX, 0, `the page scrolled sideways: ${detail}`);
+			assert.deepEqual(after.scrolled, [], `a layout container scrolled sideways: ${detail}`);
+			assert.ok(after.overflowX <= 0, `horizontal page overflow ${after.overflowX}px: ${detail}`);
+			assert.deepEqual(after.wider, [], `an element sticks out of the viewport: ${detail}`);
+			for (const key of ["sidebarLeft", "mainLeft", "crumbLeft"]) {
+				assert.equal(after[key], before[key], `${key} moved after the click: ${detail}`);
+			}
+		} finally {
+			await context.close();
+		}
+	});
+}

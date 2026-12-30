@@ -39,6 +39,7 @@
 	overscroll-behavior: contain;
 	container-type: inline-size;
 }
+
 /* Enlarged text must not push the score past the card: the size follows the card width. */
 .dashboard-grid [data-widget-id="quality"] .dashboard-widget-value {
 	font-size: min(var(--ju-dashboard-value-size), 40cqi) !important;

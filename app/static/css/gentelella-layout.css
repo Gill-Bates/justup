@@ -639,6 +639,7 @@ html {
 	align-items: center;
 	justify-content: center;
 	gap: 0.25rem;
+
 	/* A pixel target size: the 44px touch minimum must not grow with enlarged text and push the bar past the viewport. */
 	min-width: 44px;
 	min-height: 44px;
