@@ -79,3 +79,21 @@ def test_legend_hides_kinds_the_route_does_not_have() -> None:
     assert "Hop (approximate)" not in legend
     assert "Hop order; path estimated or unknown" not in legend
     assert "Destination" not in legend
+
+
+def test_route_header_omits_none_title_and_rejects_non_iso_country_codes() -> None:
+    markup = _render(
+        route_timeline={
+            "hop_count": 1,
+            "first_ip": None,
+            "last_ip": None,
+            "first_hop": 1,
+            "last_hop": 1,
+            "nodes": [],
+            "legend": [],
+            "has_unlocated": False,
+        },
+        kpis={"hop_count": 1, "latency_display": None, "city": None, "country": "??"},
+    )
+    assert 'title="None"' not in markup
+    assert "/flags/??.svg" not in markup

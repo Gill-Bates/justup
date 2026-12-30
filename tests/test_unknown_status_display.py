@@ -89,7 +89,7 @@ def test_dashboard_counts_an_unknown_target_neither_online_nor_offline(seeded) -
 
     def value(name: str) -> int:
         match = re.search(
-            rf'id="dashboard-status-{name}".*?<span class="visually-hidden">(\d+)</span>', html, re.DOTALL
+            rf'id="dashboard-status-{name}-metric".*?<span class="visually-hidden">(\d+)</span>', html, re.DOTALL
         )
         return int(match.group(1))
 
@@ -134,3 +134,8 @@ def test_targets_table_marks_the_unknown_endpoint_apart_from_down(seeded) -> Non
     unknown_row = rows[str(ids["unknown"])]
     assert "UDP:161" in unknown_row and "ju-status-dot--unknown" in unknown_row
     assert "ju-status-dot--danger" not in unknown_row
+    assert "Status: Offline" in rows[str(ids["down"])]
+    assert "Status: Online" in rows[str(ids["up"])]
+    assert "Status: Unknown" in unknown_row
+    assert "/ui/fragments/target-status/" in html
+    assert not re.search(r'hx-get="/ui/fragments/target-status/[^"]+"\s+hx-trigger="load', html)

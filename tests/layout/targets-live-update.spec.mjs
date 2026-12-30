@@ -48,7 +48,7 @@ async function open(browser, app, adminState, viewport, { transform = null } = {
 	});
 	await page.goto(app.base + "/ui/targets", { waitUntil: "load" });
 	await page.waitForFunction(() => document.querySelectorAll("#targets-table tbody tr[data-search]").length >= 4, null, { timeout: 20000 });
-	await page.waitForFunction(() => !document.querySelector("#targets-table .status-unknown, #targets-table [aria-label='Loading uptime']"), null, { timeout: 20000 });
+	await page.waitForFunction(() => !document.querySelector("#targets-table .status-unknown, #targets-table [hx-get*='/ui/fragments/uptime/']"), null, { timeout: 20000 });
 	await waitForVisualStability(page);
 	return { context, page, problems, setMode: (value) => { mode = value; }, getRouteError: () => routeError };
 }
@@ -314,7 +314,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 			await refreshAndSettle(page);
 			// The swapped rows start with status and uptime placeholders that htmx fills in with their own requests.
 			// Measure the settled list, as the "before" reading was, not a list that is still loading its cells.
-			await page.waitForFunction(() => !document.querySelector("#targets-table .status-unknown, #targets-table [aria-label='Loading uptime']"));
+			await page.waitForFunction(() => !document.querySelector("#targets-table .status-unknown, #targets-table [hx-get*='/ui/fragments/uptime/']"));
 			await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 			const after = await anchorOf(page);
 			assert.equal(after.id, before.id, "the anchor row changed");
@@ -381,7 +381,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 			drop = ids.slice(-2);
 			await refreshAndSettle(page);
 			// The cells load with their own requests and grow the list; measure the settled state, not a state in between.
-			await page.waitForFunction(() => !document.querySelector("#targets-table .status-unknown, #targets-table [aria-label='Loading uptime']"));
+			await page.waitForFunction(() => !document.querySelector("#targets-table .status-unknown, #targets-table [hx-get*='/ui/fragments/uptime/']"));
 			await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 			const state = await scrollOf(page);
 			assert.ok(state.top > 0, "the list jumped to the top");

@@ -1444,6 +1444,7 @@ def test_target_detail_header_renders_current_status_immediately(status, label):
 
     assert f"target-status-pill--{status}" in rendered
     assert f"<span>{label}</span>" in rendered
+    assert 'hx-trigger="load' not in rendered
 
 
 def test_target_status_row_created_by_default_is_unknown_not_empty(conn):

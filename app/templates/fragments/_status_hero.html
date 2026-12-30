@@ -1,0 +1,6 @@
+{# Shared status-hero metric markup for dashboard.html and OOB live updates in status_summary.html. #}
+{% macro status_hero_metric(icon, icon_tone, value_display, value_tone, raw_value=none) -%}
+<span class="material-icons fs-5 {{ icon_tone }}" aria-hidden="true">{{ icon }}</span>
+<span class="dashboard-widget-value fs-3 fw-bold {{ value_tone }}"{% if raw_value is not none %} aria-hidden="true" title="{{ raw_value }}"{% endif %}>{{ value_display }}</span>
+{%- if raw_value is not none %}<span class="visually-hidden">{{ raw_value }}</span>{% endif -%}
+{%- endmacro %}

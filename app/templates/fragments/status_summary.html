@@ -1,11 +1,6 @@
+{% from "fragments/_status_hero.html" import status_hero_metric %}
 {# Status Summary Cards Fragment (HTMX) #}
 {# Targeted innerHTML OOB swaps keep the focusable -body container in the DOM across live updates. #}
-{% macro status_hero_metric(icon, icon_tone, value_display, value_tone, raw_value=none) -%}
-<span class="material-icons fs-5 {{ icon_tone }}" aria-hidden="true">{{ icon }}</span>
-<span class="dashboard-widget-value fs-3 fw-bold {{ value_tone }}"{% if raw_value is not none %} aria-hidden="true" title="{{ raw_value }}"{% endif %}>{{ value_display }}</span>
-{%- if raw_value is not none %}<span class="visually-hidden">{{ raw_value }}</span>{% endif -%}
-{%- endmacro %}
-
 <div id="dashboard-status-online-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2" hx-swap-oob="innerHTML">
 	{{ status_hero_metric('check_circle', 'text-success', stats.up | format_compact_count, 'text-success', stats.up) }}
 </div>

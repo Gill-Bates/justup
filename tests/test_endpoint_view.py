@@ -377,3 +377,21 @@ def test_stale_udp_result_is_unknown_but_keeps_its_timestamps() -> None:
     assert by_key["udp:53"]["status"] == "unknown" and by_key["udp:53"]["measured"] is True
     assert by_key["udp:53"]["checked_at"] == old["checked_at"] and by_key["udp:53"]["last_up_at"] == old["last_up_at"]
     assert by_key["udp:161"]["status"] == "up"
+
+
+def test_info_cards_render_cert_days_and_empty_port_hint() -> None:
+    t = target(
+        enable_ping=False,
+        enable_udp_scan=False,
+        enable_tcp_connect=True,
+        tcp_ports="",
+        enable_cert_expiration=True,
+        cert_status="ok",
+        cert_days_left=14,
+    )
+    html = render_cards(t)
+    assert ">14 days<" in html
+    assert 'id="cert-days-hint" class="target-kpi-hint" hidden' in html
+
+    empty_ports = target(enable_ping=False, enable_udp_scan=False, enable_tcp_connect=True, tcp_ports="")
+    assert "No checks enabled" in render_cards(empty_ports)

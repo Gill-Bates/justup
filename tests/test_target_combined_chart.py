@@ -60,10 +60,31 @@ def test_canvas_has_image_role_accessible_name_and_text_alternatives() -> None:
 
 
 def test_empty_states_are_rendered_for_targets_without_checks() -> None:
+    from types import SimpleNamespace
+
+    from app.api.frontend import templates
+
     html = TEMPLATE.read_text(encoding="utf-8")
     assert 'id="combined-empty"' in html
     assert "/ui/targets/{{ target.id }}/edit" in html
     assert "{% else %}" in html and "No checks are enabled" in html
+
+    tpl = templates.env.get_template("fragments/target_detail/charts_and_downtime.html")
+    base = {
+        "id": 1,
+        "enable_http_check": False,
+        "enable_ping": False,
+        "enable_tcp_connect": False,
+        "enable_udp_scan": False,
+        "enable_cert_expiration": False,
+    }
+    non_admin = tpl.render(target=SimpleNamespace(**base), user={"is_admin": False})
+    admin = tpl.render(target=SimpleNamespace(**base), user={"is_admin": True})
+    cert_target = SimpleNamespace(**(base | {"enable_cert_expiration": True}))
+    cert_only = tpl.render(target=cert_target, user={"is_admin": False})
+    assert "No checks are enabled" in non_admin and "/ui/targets/1/edit" not in non_admin
+    assert "/ui/targets/1/edit" in admin
+    assert "Only certificate expiration checks are enabled" in cert_only and "No checks are enabled" not in cert_only
 
 
 def test_page_loads_combined_chart_scripts_after_the_chart_builder() -> None:

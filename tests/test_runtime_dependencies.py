@@ -132,6 +132,19 @@ def test_no_direct_dependency_is_a_url_or_vcs_requirement():
         )
 
 
+def test_public_dependencies_of_shared_packages_are_declared_directly():
+    """The gillbates wheels are installed with --no-deps, so the manifest must provide what they require."""
+    packages = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
+    declared = {canonicalize_name(dep.name) for dep in _direct_dependencies()}
+    required = {
+        entry["name"]
+        for name in declared
+        if name.startswith("gillbates-")
+        for entry in packages[name].get("dependencies", [])
+    }
+    assert required - declared == set()
+
+
 def test_runtime_installers_do_not_reference_github_sslyze_sources():
     for rel in ("pyproject.toml", "docker/Dockerfile", ".github/workflows/ci.yml"):
         text = (ROOT / rel).read_text(encoding="utf-8")

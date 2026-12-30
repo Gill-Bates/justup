@@ -37,6 +37,7 @@ def test_reset_and_delete_buttons_carry_the_data_for_the_dialog() -> None:
                 assert "data-ju-confirm" in tag, f"{name}: {tag}"
                 assert 'data-confirm-title="' in tag and 'data-confirm-message="' in tag, f"{name}: {tag}"
                 assert 'data-confirm-label="' in tag, f"{name}: {tag}"
+                assert 'hx-disabled-elt="this"' in tag, f"{name}: {tag}"
 
 
 def test_dialog_message_names_the_target_and_the_consequence() -> None:

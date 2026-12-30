@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "fragments/status_summary.html" import status_hero_metric %}
+{% from "fragments/_status_hero.html" import status_hero_metric %}
 {% block title %}Dashboard – justUp!{% endblock %}
 
 {% block styles %}
@@ -51,35 +51,55 @@
 	</div>
 	{% endmacro %}
 	{% macro status_hero_body(status_key, label, icon, icon_tone='text-body-secondary') %}
-		<div class="grid-stack-item-content">
-			<button type="button" class="dashboard-widget-handle" hidden
-				aria-label="Move or resize widget: {{ label }}. Arrow keys move it, Shift with arrow keys resizes it.">
-				<span class="material-icons" aria-hidden="true">drag_indicator</span>
-			</button>
-			<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-{{ status_key }}" data-status="{{ status_key }}">
-				<div id="dashboard-status-{{ status_key }}-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="{{ label }} summary">
-					<div id="dashboard-status-{{ status_key }}-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
-						{{ status_hero_metric(icon, icon_tone, '–', 'text-body-secondary') }}
-					</div>
-					<div class="dashboard-widget-label text-body-secondary small text-uppercase">{{ label }}</div>
-				</div>
+		<div id="dashboard-status-{{ status_key }}-body" class="dashboard-widget-body dashboard-hero-body" tabindex="0" role="region" aria-label="{{ label }} summary">
+			<div id="dashboard-status-{{ status_key }}-metric" class="dashboard-hero-metric d-flex justify-content-center align-items-center gap-2">
+				{{ status_hero_metric(icon, icon_tone, '–', 'text-body-secondary') }}
 			</div>
+			<div class="dashboard-widget-label text-body-secondary small text-uppercase">{{ label }}</div>
 		</div>
 	{% endmacro %}
 	<div class="grid-stack dashboard-grid dashboard-grid--loading" id="dashboard-grid" data-is-admin="{{ 'true' if user.is_admin else 'false' }}">
 
-		{# Four independently movable status heroes; outer wrappers keep literal data-widget-id attributes. #}
+		{# Four independently movable status heroes; outer wrappers and card ids stay literal for contract checks. #}
 		<div class="grid-stack-item" gs-id="status-online" data-widget-id="status-online">
-			{{ status_hero_body('online', 'Online', 'check_circle', 'text-success') }}
+			<div class="grid-stack-item-content">
+				<button type="button" class="dashboard-widget-handle" hidden aria-label="Move or resize widget: Online. Arrow keys move it, Shift with arrow keys resizes it.">
+					<span class="material-icons" aria-hidden="true">drag_indicator</span>
+				</button>
+				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-online" data-status="online">
+					{{ status_hero_body('online', 'Online', 'check_circle', 'text-success') }}
+				</div>
+			</div>
 		</div>
 		<div class="grid-stack-item" gs-id="status-offline" data-widget-id="status-offline">
-			{{ status_hero_body('offline', 'Offline', 'cancel') }}
+			<div class="grid-stack-item-content">
+				<button type="button" class="dashboard-widget-handle" hidden aria-label="Move or resize widget: Offline. Arrow keys move it, Shift with arrow keys resizes it.">
+					<span class="material-icons" aria-hidden="true">drag_indicator</span>
+				</button>
+				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-offline" data-status="offline">
+					{{ status_hero_body('offline', 'Offline', 'cancel') }}
+				</div>
+			</div>
 		</div>
 		<div class="grid-stack-item" gs-id="status-disabled" data-widget-id="status-disabled">
-			{{ status_hero_body('disabled', 'Disabled', 'pause_circle') }}
+			<div class="grid-stack-item-content">
+				<button type="button" class="dashboard-widget-handle" hidden aria-label="Move or resize widget: Disabled. Arrow keys move it, Shift with arrow keys resizes it.">
+					<span class="material-icons" aria-hidden="true">drag_indicator</span>
+				</button>
+				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-disabled" data-status="disabled">
+					{{ status_hero_body('disabled', 'Disabled', 'pause_circle') }}
+				</div>
+			</div>
 		</div>
 		<div class="grid-stack-item" gs-id="status-total" data-widget-id="status-total">
-			{{ status_hero_body('total', 'Total', 'gps_fixed') }}
+			<div class="grid-stack-item-content">
+				<button type="button" class="dashboard-widget-handle" hidden aria-label="Move or resize widget: Total. Arrow keys move it, Shift with arrow keys resizes it.">
+					<span class="material-icons" aria-hidden="true">drag_indicator</span>
+				</button>
+				<div class="card ui-card card-status dashboard-widget-card dashboard-hero" id="dashboard-status-total" data-status="total">
+					{{ status_hero_body('total', 'Total', 'gps_fixed') }}
+				</div>
+			</div>
 		</div>
 
 		{# quality #}
