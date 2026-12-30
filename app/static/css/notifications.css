@@ -321,9 +321,6 @@
 .ju-topbar .ju-notif-popover .btn-outline-secondary {
 	color: var(--bs-body-color);
 }
-.ju-topbar .ju-notif-popover .btn-outline-secondary:is(:hover, :active) {
-	color: var(--bs-body-bg);
-}
 
 .ju-unread-dot {
 	display: inline-block;
@@ -506,7 +503,6 @@
 
 /* Keyboard focus on the delete button reveals it at once; it must not sit under the content mid-slide. */
 .ju-notif-swipe-item:has(.ju-notif-dismiss-button:focus-visible)>.ju-notif-swipe-content {
-	width: calc(100% - var(--ju-notif-dismiss-width));
 	transition: none;
 }
 

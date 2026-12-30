@@ -1505,23 +1505,23 @@
 }
 
 .target-detail-more-item--warning {
-	color: var(--bs-warning-text-emphasis);
+	color: var(--bs-warning);
 }
 
 .target-detail-more-item--warning:hover,
 .target-detail-more-item--warning:focus {
 	background-color: rgb(var(--bs-warning-rgb), 0.12);
-	color: var(--bs-warning-text-emphasis);
+	color: var(--bs-warning);
 }
 
 .target-detail-more-item--danger {
-	color: var(--bs-danger-text-emphasis);
+	color: var(--bs-danger);
 }
 
 .target-detail-more-item--danger:hover,
 .target-detail-more-item--danger:focus {
 	background-color: rgb(var(--bs-danger-rgb), 0.12);
-	color: var(--bs-danger-text-emphasis);
+	color: var(--bs-danger);
 }
 
 /* Visually hidden label: the icon button keeps its aria-label on desktop */

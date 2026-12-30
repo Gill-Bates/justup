@@ -2955,7 +2955,7 @@ textarea.smtp-editor-frame {
 }
 
 .ios-chat-bubble-right {
-	--signal-bubble-bg: #2c62d6;
+	--signal-bubble-bg: #3a76f0;
 	--signal-bubble-border: rgb(0 0 0 / 8%);
 
 	margin-left: auto;
@@ -2973,6 +2973,7 @@ textarea.smtp-editor-frame {
 }
 
 [data-bs-theme="dark"] .ios-chat-bubble-right {
+	--signal-bubble-bg: #4f8cff;
 	--signal-bubble-border: rgb(255 255 255 / 8%);
 }
 
@@ -3289,11 +3290,6 @@ body.server-offline #server-offline-overlay {
 	box-shadow: none;
 }
 
-/* Bootstrap's validation focus rule (same specificity) keeps the red or green edge; the V1 focus edge must still show. */
-:is(.form-control, .form-select):is(.is-valid, .is-invalid):focus,
-.was-validated :is(.form-control, .form-select):is(:valid, :invalid):focus {
-	border-color: var(--ju-focus-field-border);
-}
 :is(.form-control, .form-select, .form-check-input):is(.is-valid, .is-invalid):focus,
 .was-validated :is(.form-control, .form-select, .form-check-input):is(:valid, :invalid):focus {
 	box-shadow: none;
