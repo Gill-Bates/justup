@@ -1050,7 +1050,7 @@ class TestSnapshotAndIntegrity:
         conn = sqlite_db.connect(db)
         conn.execute("CREATE TABLE ledger(id INTEGER PRIMARY KEY, a INTEGER NOT NULL, b INTEGER NOT NULL)")
         conn.commit()
-        conn.close()
+        sqlite_db.close_connection(conn)
         stop, wrote = threading.Event(), threading.Event()
         errors: list[Exception] = []
 
@@ -1065,7 +1065,7 @@ class TestSnapshotAndIntegrity:
             except Exception as exc:  # noqa: BLE001 - surfaced by the assertion below
                 errors.append(exc)
             finally:
-                wconn.close()
+                sqlite_db.close_connection(wconn)
 
         thread = threading.Thread(target=writer)
         thread.start()
@@ -1459,7 +1459,8 @@ class TestMetricsRestore:
         monkeypatch.setattr(spooler_module, "_spooler", None)
         data_dir = env[2]
         db_path = data_dir / "sqlite" / "justup.db"
-        stamp = "2026-01-01T00:00:00+00:00"
+        # Recent enough that a surviving row would be sent rather than expired.
+        stamp = (tsdb.utcnow() - timedelta(minutes=1)).isoformat()
         queue = (
             "INSERT INTO notification_queue(notification_type, channel_type, recipient_name, recipient_address, "
             "payload, status, next_retry_at, created_at, updated_at) "
@@ -2499,7 +2500,10 @@ class TestScheduledBackup:
         finally:
             sqlite_db.close_connection(conn)
 
-    @pytest.mark.parametrize("error", [sqlite3.OperationalError("secret-row-value"), KeyError("secret-row-value")])
+    @pytest.mark.parametrize(
+        "error",
+        [sqlite3.OperationalError("secret-row-value"), KeyError("secret-row-value"), RuntimeError("secret-row-value")],
+    )
     def test_every_failed_run_notifies_admins_without_the_error_text(self, env, monkeypatch, error):
         from app.utils import scheduled_backup
 

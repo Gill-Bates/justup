@@ -339,7 +339,7 @@ async function loadUsers() {
 				? '<span class="badge bg-secondary">Admin</span>'
 				: '<span class="badge bg-secondary">User</span>';
 
-			// Can close alerts indicator
+			// Can acknowledge alerts indicator
 			const canCloseAlerts = user.is_admin || user.can_close_alerts;
 			const closeAlertsIcon = canCloseAlerts
 				? '<span class="material-icons text-body-secondary" role="img" aria-label="Can acknowledge alerts" title="Can acknowledge alerts">check_circle</span>'

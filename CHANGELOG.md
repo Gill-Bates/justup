@@ -1,6 +1,6 @@
 ## [1.1.0] - 2026-12-30
 
-- `New` Backups contain the settings only or settings with 7 days of metrics, are checked and signed, and a restore keeps existing metrics (moving replaced readable files to `tsdb-retired/`). Optional daily scheduled backups (`03:00 UTC`, `1–30` days retention) can be stored on the host in `data/backup/`.
+- `New` Backups contain the settings only or settings with 7 days of metrics, are checked and signed, and a restore keeps existing metrics (moving replaced readable files to `tsdb-retired/`). Optional daily scheduled backups (`03:00 UTC`, `1–30` days retention) can be stored on the host in `data/backup/`; they run while monitoring continues, and failed runs notify administrators.
 - `New` **Use UTC** can now also be set separately for email, Signal and PDF reports, and PDF numbers and dates follow your browser's locale.
 - `New` Settings > Users has a search field, the Delivery Queue updates live, and its alert entries link to the event's time range.
 - `Changed` **Breaking (upgrade):** 1.0.x data directories and backups cannot be used; set up 1.1.0 with a new, empty data directory. `SECRET_KEY` and `SECRET_KEYS` are replaced by an installation key in `crypto/`, which you must preserve separately from backups.
@@ -8,7 +8,8 @@
 - `Changed` **Breaking (API):** backup and restore require `backup_password`, `purge_enabled` is removed, and `/targets/{target_id}/recipients` and `/ui/alerts` are replaced by `/targets/{target_id}/alert-users` and `/ui/notifications?category=monitoring`.
 - `Changed` Adding a recipient or changing its phone number requires a registered Signal account (API: `409`), and **Save** in Edit Recipient finishes in the background.
 - `Changed` Inbox alerts also reach users whose linked recipient is assigned to the target, and PDF charts are sharp, searchable vector graphics.
-- `Fix` A failed Signal lookup no longer reads as "not registered", and acknowledged alerts remain open across restarts until recovery while preserving acknowledgement details afterwards.
+- `Fix` A failed Signal lookup no longer reads as "not registered".
+- `Fix` Acknowledging an alert no longer closes it: it stays open until recovery, survives restarts without a second DOWN notification, and keeps who acknowledged it and when. With auto-close off, an alert closes once it is both recovered and acknowledged.
 - `Fix` **Save Target** shows and focuses invalid fields in other tabs, UDP ports can be typed with commas on phones, and SLA placeholders match the chart defaults (500/100 ms).
 - `Security` Password and key forms can no longer put their values into the URL when the page script has not loaded.
 - `Security` Sign-in requires a signed challenge; API clients must send the `form_proof` from `GET /login/challenge` with `POST /login`.

@@ -50,6 +50,6 @@ An acknowledged alert continues through a restart of justUp!: no second alert or
 DOWN notification is created for the same outage. Recovery resolves it, also with
 automatic closing disabled, and keeps who acknowledged it and when. A later outage creates a new, unacknowledged alert.
 
-Only administrators and users with the **Can close alerts** permission can acknowledge
+Only administrators and users with the **Can acknowledge alerts** permission can acknowledge
 them. A disabled action may mean you lack permission or the alert was already
 acknowledged. See [Users & roles](users.md).

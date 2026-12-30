@@ -150,7 +150,9 @@ def test_manual_open_alert_is_historical_after_recovery_and_restart(db_path, tmp
     assert historical_id is not None
 
     rt.down_since_by_service["http"] = None
-    asyncio.run(_alert(sched, target_id, TargetStatus.UP))
+    with mock.patch.object(scheduler.event_bus, "publish") as publish:
+        asyncio.run(_alert(sched, target_id, TargetStatus.UP))
+    publish.assert_called_once_with("alert.changed", {"target_id": target_id})
     assert rt.current_alert_id is None
 
     rt.down_since_by_service["http"] = utcnow() - timedelta(minutes=10)

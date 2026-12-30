@@ -2472,6 +2472,7 @@ class MonitorScheduler:
                             sqlite_db.deactivate_alert(conn, open_alert_id)
 
                     await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), deactivate_alert))
+                    event_bus.publish("alert.changed", {"target_id": target_id})
 
                 rt.current_alert_id = None
                 rt.failed_services.clear()
