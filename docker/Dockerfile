@@ -560,7 +560,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIA
  && printf '#!/bin/sh\nexec /usr/local/bin/signal-cli --config "${SIGNAL_DATA_DIR:-/app/data/signal}" "$@"\n' \
      > /usr/local/bin/signal \
  && chmod +x /usr/local/bin/signal \
- # File capability works when privilege escalation is allowed; Compose uses ping sockets instead.
+ # Under no-new-privileges, ping sockets depend on the kernel's ping_group_range.
  && setcap cap_net_raw+ep /bin/ping \
  && chmod u-s /bin/ping \
  && apt-get autoremove -y \

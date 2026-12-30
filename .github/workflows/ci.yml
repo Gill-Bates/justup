@@ -298,7 +298,7 @@ jobs:
           bash -n docker/nmap-worker.sh
 
       - name: Entrypoint shellcheck
-        run: shellcheck docker/entrypoint.sh docker/nmap-worker.sh docker/vendor/sslyze/build-wheel.sh
+        run: shellcheck docker/entrypoint.sh docker/nmap-worker.sh
 
       # BuildKit checks the justUp image stages and COPY targets without
       # running the build.

@@ -9,18 +9,13 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import importlib.util
-import json
-import os
 import re
 import subprocess
 import sys
-import tempfile
 import tomllib
 import zipfile
-from email.parser import Parser
 from pathlib import Path
 
 import pytest
@@ -29,12 +24,9 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parent.parent
-WHEEL_DIR = ROOT / "docker" / "vendor" / "wheels"
-PROVENANCE = ROOT / "docker" / "vendor" / "PROVENANCE.json"
 DOCKERFILE = ROOT / "docker" / "Dockerfile"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "docker-build.yml"
-SSLYZE_BUILD_SCRIPT = ROOT / "docker" / "vendor" / "sslyze" / "build-wheel.sh"
 
 
 def _load_tool(filename: str):
@@ -66,25 +58,6 @@ def _runtime_requirements() -> list[str]:
         check=True,
     )
     return result.stdout.splitlines()
-
-
-def _provenance() -> dict:
-    return json.loads(PROVENANCE.read_text(encoding="utf-8"))
-
-
-def _sslyze_wheel() -> Path:
-    wheels = sorted(WHEEL_DIR.glob("*.whl"))
-    assert [w.name for w in wheels if w.name.startswith("sslyze-")] == [w.name for w in wheels], (
-        "only the SSLyze wheel is vendored"
-    )
-    assert len(wheels) == 1, f"expected exactly one vendored wheel, found {[w.name for w in wheels]}"
-    return wheels[0]
-
-
-def _wheel_metadata(wheel: Path):
-    with zipfile.ZipFile(wheel) as archive:
-        meta_name = next(n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
-        return Parser().parsestr(archive.read(meta_name).decode("utf-8"))
 
 
 def _sha256(path: Path) -> str:
@@ -262,173 +235,6 @@ def test_official_wheel_fetch_is_pinned_and_fails_closed(tmp_path, monkeypatch):
     assert not wheel.exists()
 
 
-def test_wheel_hash_equals_provenance():
-    wheel = _sslyze_wheel()
-    actual = _sha256(wheel)
-    provenance = _provenance()
-    assert provenance["sha256"] == actual
-    assert provenance["size_bytes"] == wheel.stat().st_size
-    assert provenance["version"] == str(parse_wheel_filename(wheel.name)[1])
-    assert re.fullmatch(r"[0-9a-f]{40}", provenance["upstream"]["commit"])
-    build_script = (ROOT / "docker" / "vendor" / "sslyze" / "build-wheel.sh").read_text(encoding="utf-8")
-    assert f'UPSTREAM_COMMIT="{provenance["upstream"]["commit"]}"' in build_script
-
-
-def test_vendored_wheel_is_tracked_by_git_and_not_ignored():
-    # A gitignored wheel passes locally but is missing from a fresh CI/release checkout.
-    if not (ROOT / ".git").exists():
-        pytest.skip("not a git checkout")
-    rel = _sslyze_wheel().relative_to(ROOT).as_posix()
-    tracked = subprocess.run(
-        ["git", "ls-files", "--error-unmatch", "--", rel], cwd=ROOT, capture_output=True, text=True, check=False
-    )
-    if tracked.returncode != 0:
-        # Before the first commit the wheel may only be staged-to-be; it must at least not be ignored.
-        ignored = subprocess.run(["git", "check-ignore", "-q", "--", rel], cwd=ROOT, check=False)
-        assert ignored.returncode == 1, f"{rel} is gitignored and cannot be committed"
-        pytest.fail(f"{rel} is not tracked by git; run: git add {rel}")
-
-
-def test_wheel_metadata_license_and_cryptography_range():
-    meta = _wheel_metadata(_sslyze_wheel())
-    assert meta["Name"] == "sslyze" and meta["Version"] == str(parse_wheel_filename(_sslyze_wheel().name)[1])
-    assert "LICENSE.txt" in meta.get_all("License-File", [])
-    requires = {canonicalize_name(r.name): r for r in map(Requirement, meta.get_all("Requires-Dist", []))}
-    crypto = requires["cryptography"].specifier
-    assert crypto.contains("50.0.2"), "wheel must accept the patched cryptography"
-    assert not crypto.contains("51.0.0"), "upper bound must stay below the untested 51 line"
-    manifest = {canonicalize_name(req.name): req for req in _direct_dependencies()}
-    specs = list(manifest["cryptography"].specifier)
-    assert len(specs) == 1 and specs[0].operator == "=="
-    pinned = Version(specs[0].version)
-    assert pinned >= Version("50.0.2"), f"cryptography pin must be >=50.0.2, got {pinned}"
-    assert Version("43") <= pinned < Version("52"), f"cryptography pin {pinned} falls outside sslyze 7.1.0 range"
-
-
-def test_wheel_contents_match_record_and_carry_no_junk():
-    with zipfile.ZipFile(_sslyze_wheel()) as archive:
-        names = archive.namelist()
-        record = next(n for n in names if n.endswith(".dist-info/RECORD"))
-        for line in archive.read(record).decode("utf-8").splitlines():
-            path, digest, size = line.rsplit(",", 2)
-            if not digest:
-                continue
-            algo, _, value = digest.partition("=")
-            data = archive.read(path)
-            assert hashlib.new(algo, data).digest() == base64.urlsafe_b64decode(value + "=="), path
-            assert int(size) == len(data), path
-        assert any(n.endswith(".dist-info/WHEEL") for n in names)
-        assert "Tag: py3-none-any" in archive.read(next(n for n in names if n.endswith(".dist-info/WHEEL"))).decode()
-        junk = [n for n in names if re.search(r"\.pyc$|(^|/)(tests?|__pycache__|\.git[^/]*)(/|$)", n)]
-        assert junk == []
-        assert all(n.startswith("sslyze/") or ".dist-info/" in n for n in names)
-
-
-def test_build_wheel_help_and_unknown_arguments_have_documented_exit_codes():
-    help_result = subprocess.run(
-        [str(SSLYZE_BUILD_SCRIPT), "--help"], capture_output=True, text=True, timeout=5, check=False
-    )
-    unknown_result = subprocess.run(
-        [str(SSLYZE_BUILD_SCRIPT), "--not-a-valid-option"],
-        capture_output=True,
-        text=True,
-        timeout=5,
-        check=False,
-    )
-    assert help_result.returncode == 0 and "Usage:" in help_result.stdout
-    assert unknown_result.returncode == 2 and "Unknown option" in unknown_result.stderr
-
-
-def test_build_wheel_selects_exactly_one_expected_filename(tmp_path: Path):
-    output_dir = tmp_path / "out"
-    output_dir.mkdir()
-    expected = output_dir / _sslyze_wheel().name
-    expected.touch()
-    selected = subprocess.run(
-        ["bash", "-c", 'source "$1"; select_wheel "$2"', "bash", str(SSLYZE_BUILD_SCRIPT), str(output_dir)],
-        capture_output=True,
-        text=True,
-        timeout=5,
-        check=False,
-    )
-    assert selected.returncode == 0 and selected.stdout == str(expected)
-
-    extra = output_dir / "sslyze-9.9.9-py3-none-any.whl"
-    extra.touch()
-    multiple = subprocess.run(
-        ["bash", "-c", 'source "$1"; select_wheel "$2"', "bash", str(SSLYZE_BUILD_SCRIPT), str(output_dir)],
-        capture_output=True,
-        text=True,
-        timeout=5,
-        check=False,
-    )
-    assert multiple.returncode == 1 and "exactly one" in multiple.stderr
-
-
-def _provenance_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
-    wheel = tmp_path / _sslyze_wheel().name
-    wheel.write_bytes(_sslyze_wheel().read_bytes())
-    manifest = tmp_path / "pyproject.toml"
-    manifest.write_text(
-        f'[project]\ndependencies = ["sslyze=={parse_wheel_filename(wheel.name)[1]}"]\n',
-        encoding="utf-8",
-    )
-    provenance = tmp_path / "PROVENANCE.json"
-    provenance.write_text(PROVENANCE.read_text(encoding="utf-8"), encoding="utf-8")
-    return wheel, manifest, provenance
-
-
-def _verify_provenance(wheel: Path, manifest: Path, provenance: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [
-            "bash",
-            "-c",
-            'source "$1"; verify_wheel_provenance "$2" "$3" "$4" "$5"',
-            "bash",
-            str(SSLYZE_BUILD_SCRIPT),
-            str(wheel),
-            str(manifest),
-            str(provenance),
-            sys.executable,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-
-
-def test_build_wheel_checks_the_manifest_and_provenance(tmp_path: Path):
-    wheel, manifest, provenance = _provenance_fixture(tmp_path)
-    good = _verify_provenance(wheel, manifest, provenance)
-    assert good.returncode == 0, good.stderr
-
-    manifest.write_text('[project]\ndependencies = ["sslyze==6.3.1"]\n', encoding="utf-8")
-    bad_manifest = _verify_provenance(wheel, manifest, provenance)
-    assert bad_manifest.returncode == 1 and "manifest pin" in bad_manifest.stderr
-
-    manifest.write_text(
-        f'[project]\ndependencies = ["sslyze=={parse_wheel_filename(wheel.name)[1]}"]\n',
-        encoding="utf-8",
-    )
-    data = json.loads(provenance.read_text(encoding="utf-8"))
-    data["sha256"] = "0" * 64
-    provenance.write_text(json.dumps(data), encoding="utf-8")
-    bad_provenance = _verify_provenance(wheel, manifest, provenance)
-    assert bad_provenance.returncode == 1 and "SHA-256" in bad_provenance.stderr
-
-
-def test_build_wheel_hardening_contract_is_enforced_in_ci_tests():
-    text = SSLYZE_BUILD_SCRIPT.read_text(encoding="utf-8")
-    assert 'BUILD_PYTHON_VERSION="3.13.5"' in text
-    assert "umask 0002" in text
-    assert "unshare --net --" in text
-    assert 'flock -x "$BUILD_LOCK_FD"' in text
-    assert 'mv -f -- "$temp_wheel" "$final_wheel"' in text
-    assert 'sha256sum -- "$path"' in text
-    assert 'find "$out"' not in text and "head -n 1" not in text
-
-
 # --- installers: Dockerfile and CI ----------------------------------------------------------
 
 
@@ -525,54 +331,6 @@ def test_ci_resolves_runtime_manifest_and_checks_all_wheels():
     assert "pip install --require-hashes" not in text
     assert 'pip download --quiet --dest "$RUNNER_TEMP/wheels-${arch}"' in text
     assert "--no-deps --require-hashes" not in text
-
-
-# --- install failure modes (offline, no dependencies) --------------------------------------------
-
-
-def _pip_install(requirements: Path, find_links: Path) -> subprocess.CompletedProcess:
-    # Exercise local wheel discovery without resolving unrelated dependencies or using the network.
-    if importlib.util.find_spec("pip") is None:
-        message = "pip is not installed in this interpreter (e.g. a bare uv venv)"
-        if os.environ.get("CI"):
-            pytest.fail(message)
-        pytest.skip(message)
-    with tempfile.TemporaryDirectory(dir=requirements.parent) as target:
-        command = [sys.executable, "-m", "pip", "install", "--target", target, "--no-deps", "--no-index"]
-        command += ["--no-cache-dir", "--only-binary=:all:"]
-        command += ["--find-links", str(find_links), "-r", str(requirements)]
-        return subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
-
-
-def _sslyze_requirement(tmp_path: Path) -> Path:
-    version = str(parse_wheel_filename(_sslyze_wheel().name)[1])
-    path = tmp_path / "req.txt"
-    path.write_text(f"sslyze=={version}\n", encoding="utf-8")
-    return path
-
-
-def test_install_finds_vendored_sslyze_wheel_without_network(tmp_path):
-    requirements = _sslyze_requirement(tmp_path)
-    assert _pip_install(requirements, WHEEL_DIR).returncode == 0, "the vendored wheel must install"
-
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert _pip_install(requirements, empty).returncode != 0, "a missing wheel must abort the install"
-
-
-def test_tampered_wheel_bytes_are_rejected_by_provenance_check(tmp_path):
-    wheel = _sslyze_wheel()
-    forged = tmp_path / wheel.name
-    forged.write_bytes(wheel.read_bytes() + b"\0")
-    manifest = tmp_path / "pyproject.toml"
-    manifest.write_text(
-        f'[project]\ndependencies = ["sslyze=={parse_wheel_filename(wheel.name)[1]}"]\n',
-        encoding="utf-8",
-    )
-    provenance = tmp_path / "PROVENANCE.json"
-    provenance.write_text(PROVENANCE.read_text(encoding="utf-8"), encoding="utf-8")
-    result = _verify_provenance(forged, manifest, provenance)
-    assert result.returncode == 1 and "SHA-256" in result.stderr
 
 
 # --- release workflow: installed-version capture -------------------------------------------------
