@@ -1,3 +1,10 @@
+#!/usr/bin/env python3
+#
+# app/utils/backup_encryption.py
+# Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
+# SPDX-License-Identifier: MPL-2.0
+#
+
 """Password-encrypted backup boundary using the shared auth-toolkit file format."""
 
 from __future__ import annotations

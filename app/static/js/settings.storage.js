@@ -304,39 +304,33 @@ export async function createBackup() {
 
     try {
         await withSpinner(btn, async () => {
-        try {
-            // POST is semantically correct for "create backup" and avoids
-            // firewall/proxy issues with side-effect GETs
-            const scope = DOM.backupScope()?.value || 'all';
-            const body = new FormData();
-            body.append('backup_password', password);
-            const resp = await apiFetch(`${SETTINGS_API.backup}?scope=${encodeURIComponent(scope)}`, { method: 'POST', body });
+            try {
+                const scope = DOM.backupScope()?.value || 'all';
+                const body = new FormData();
+                body.append('backup_password', password);
+                const resp = await apiFetch(`${SETTINGS_API.backup}?scope=${encodeURIComponent(scope)}`, { method: 'POST', body });
 
-            if (resp.ok) {
-                // Get filename from Content-Disposition header
-                // Handles both quoted (filename="foo.tar.bz2") and unquoted formats
-                const disposition = resp.headers.get('Content-Disposition');
-                let filename = 'backup.jupbackup';
-                if (disposition) {
-                    const match = disposition.match(/filename="?([^";]+)"?/);
-                    if (match) filename = match[1].trim();
+                if (resp.ok) {
+                    const disposition = resp.headers.get('Content-Disposition');
+                    let filename = 'backup.jupbackup';
+                    if (disposition) {
+                        const match = disposition.match(/filename="?([^";]+)"?/);
+                        if (match) filename = match[1].trim();
+                    }
+
+                    const blob = await resp.blob();
+                    downloadBlob(blob, filename);
+                    if (passwordInput?.value === password) passwordInput.value = '';
+                    if (confirmation?.value === password) confirmation.value = '';
+
+                    await refreshLastBackup();
+                } else {
+                    showError(error, await getErrorMessage(resp));
                 }
-
-                const blob = await resp.blob();
-                downloadBlob(blob, filename);
-                if (passwordInput?.value === password) passwordInput.value = '';
-                if (confirmation?.value === password) confirmation.value = '';
-
-                // Only the backup time changed; do not reload the whole form
-                await refreshLastBackup();
-            } else {
-                const error = await getErrorMessage(resp);
-                showError(document.getElementById('backup-create-error'), error);
+            } catch (e) {
+                console.warn('Create backup error:', e);
+                showError(error, 'Backup download failed. Please try again.');
             }
-        } catch (e) {
-            console.warn('Create backup error:', e);
-            showError(error, 'Backup download failed. Please try again.');
-        }
         });
     } finally {
         backupBusy = false;

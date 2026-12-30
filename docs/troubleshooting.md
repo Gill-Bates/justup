@@ -118,8 +118,8 @@ and storage problems need an instance administrator with access to the container
 
 ## Backup cannot be restored
 
-Check that the filename is unchanged and that you are restoring to the same application version.
-Keep the original installation key. A validation failure does not replace live data; the error
+Check the backup password and that you are restoring to the same application version.
+Use an encrypted `.jupbackup` file and keep the original installation key. A validation failure does not replace live data; the error
 message identifies the problem. If recovery after replacement also failed, stop retrying and ask
 the instance administrator to recover the retained data. See [Backup & restore](features/backup.md).
 

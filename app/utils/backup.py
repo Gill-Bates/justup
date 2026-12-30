@@ -586,9 +586,11 @@ def validate_staged_database(extracted_data: Path) -> int:
         if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
             raise BackupError("Staging foreign_key_check failed; existing data was not changed.")
         try:
-            for (value,) in conn.execute("SELECT value FROM settings WHERE value LIKE 'enc:v1:%'"):
-                decrypt_secret(value)
-            for (value,) in conn.execute("SELECT http_password FROM targets WHERE http_password LIKE 'enc:v1:%'"):
+            for (raw,) in conn.execute("SELECT value FROM settings"):
+                value = json.loads(raw)
+                if isinstance(value, str) and value.startswith("enc$"):
+                    decrypt_secret(value)
+            for (value,) in conn.execute("SELECT http_password FROM targets WHERE http_password LIKE 'enc$%'"):
                 decrypt_secret(value)
         except ValueError as exc:
             raise BackupError(
