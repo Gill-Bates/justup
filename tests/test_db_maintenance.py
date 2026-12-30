@@ -221,10 +221,10 @@ def test_retention_keeps_open_and_recent_alerts_and_drops_old_resolved(conn):
     old = utcnow() - timedelta(days=retention.ALERT_RETENTION_DAYS + 5)
     for aid, status, started in [("a", "resolved", old), ("b", "open", old), ("c", "resolved", utcnow())]:
         conn.execute(
-            "INSERT INTO alerts (id, target_id, target_name, failed_service, status, started_at, created_at, "
+            "INSERT INTO alerts (id, target_id, target_name, failed_service, status, started_at, ended_at, created_at, "
             "updated_at)"
-            " VALUES (?,1,'t','http',?,?,?,?)",
-            (aid, status, started, started, started),
+            " VALUES (?,1,'t','http',?,?,?,?,?)",
+            (aid, status, started, started if status == "resolved" else None, started, started),
         )
     conn.commit()
     retention.run_retention(conn)
@@ -537,7 +537,7 @@ def _alert(conn, aid, status, started, ended=None):
     )
 
 
-def test_resolved_alert_retention_counts_from_resolution_with_legacy_fallback(conn):
+def test_resolved_alert_retention_counts_from_resolution(conn):
     now = utcnow()
     limit = retention.ALERT_RETENTION_DAYS
     long_ago = now - timedelta(days=limit + 70)
@@ -545,11 +545,9 @@ def test_resolved_alert_retention_counts_from_resolution_with_legacy_fallback(co
     _alert(conn, "resolved-today", "resolved", long_ago, now)
     _alert(conn, "resolved-long-ago", "resolved", long_ago, now - timedelta(days=limit + 5))
     _alert(conn, "open", "open", long_ago)
-    _alert(conn, "legacy-old", "resolved", long_ago)
-    _alert(conn, "legacy-recent", "resolved", now - timedelta(days=5))
     conn.commit()
     retention.run_retention(conn)
-    assert {r[0] for r in conn.execute("SELECT id FROM alerts")} == {"resolved-today", "open", "legacy-recent"}
+    assert {r[0] for r in conn.execute("SELECT id FROM alerts")} == {"resolved-today", "open"}
 
 
 def test_delivery_queue_rule_honours_the_fixed_reference_time(conn):

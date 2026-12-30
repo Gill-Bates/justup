@@ -193,7 +193,7 @@ def test_visibility_and_per_user_unread_counts(db):
     alice = _user(conn, "alice")
     bob = _user(conn, "bob")
     tid = _target(conn)
-    sqlite_db.set_target_alert_users(conn, tid, [alice["id"]])
+    sqlite_db.set_target_recipients(conn, tid, [sqlite_db.get_user_recipient(conn, alice["id"])["id"]])
     _alert(conn, tid)
     inbox.notify_admin_password_changed(conn, user_id=admin["id"], username="root", event_key="k1")
     inbox.notify_report(conn, stage="completed", job_id="j1", user_id=alice["id"], target_id=tid, target_name="T1")
@@ -503,15 +503,13 @@ def test_summary_endpoint_is_private_and_scoped(client):
     assert c.post("/ui/notifications/1/read", headers=_h(tokens, "bob")).status_code in (403, 404)
 
 
-def test_notifications_page_renders_and_alerts_redirects(client):
+def test_notifications_page_renders(client):
     c, tokens = client
     c.cookies.set("token", tokens["boss"])
     page = c.get("/ui/notifications")
     assert page.status_code == 200 and "Notifications" in page.text
     mon = c.get("/ui/notifications?category=monitoring")
     assert mon.status_code == 200 and "alert-filters" in mon.text
-    legacy = c.get("/ui/alerts?status=open", follow_redirects=False)
-    assert legacy.status_code == 302 and legacy.headers["location"].startswith("/ui/notifications?category=monitoring")
 
 
 def test_crash_recovered_item_yields_no_sent_event(db, spooler):

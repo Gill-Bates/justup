@@ -21,7 +21,6 @@ from app.db import sqlite as sqlite_db
 from app.models.users import hash_password
 from app.utils import bootstrap, crypto
 from tests import _support
-from tests._legacy_db import build_v1_database, seed_v1_data
 
 
 @pytest.fixture
@@ -41,59 +40,25 @@ def _files(directory: Path) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in directory.iterdir() if p.is_file()}
 
 
-@pytest.mark.parametrize("stamp", [1, 10])
-@pytest.mark.parametrize("variant", ["intact", "drift", "duplicates", "blank", "scratch"])
-def test_old_schema_is_rejected_without_changing_any_contents(path: Path, stamp: int, variant: str):
-    build_v1_database(path, stamp=stamp)
-    seed_v1_data(path)
-    with closing(sqlite3.connect(path)) as raw:
-        if variant == "drift":
-            raw.execute("ALTER TABLE recipients ADD COLUMN junk TEXT")
-        elif variant == "duplicates":
-            raw.execute("DROP INDEX idx_recipients_phone")
-            raw.execute("CREATE INDEX idx_recipients_phone ON recipients(phone)")
-            raw.execute(
-                "INSERT INTO recipients(name, phone, created_at, updated_at) "
-                "VALUES ('duplicate', '+4915112345678', 't', 't')"
-            )
-        elif variant == "blank":
-            raw.execute(
-                "INSERT INTO recipients(name, phone, email, created_at, updated_at) VALUES ('blank', '', ' ', 't', 't')"
-            )
-        elif variant == "scratch":
-            raw.execute("CREATE TABLE recipients_new(note TEXT)")
-            raw.execute("INSERT INTO recipients_new VALUES ('keep me')")
-        raw.commit()
-    before = _files(path.parent)
-    with closing(sqlite3.connect(path)) as conn:
-        statements: list[str] = []
-        conn.set_trace_callback(statements.append)
-        for operation in (sqlite_db.check_schema_compatibility, sqlite_db.init_schema):
-            with pytest.raises(sqlite_db.IncompatibleSchemaError) as exc:
-                operation(conn)
-            expected = (
-                sqlite_db.SCHEMA_FUTURE if stamp > sqlite_db.SCHEMA_VERSION else sqlite_db.SCHEMA_NO_MIGRATION_PATH
-            )
-            assert exc.value.kind == expected
-            assert exc.value.version == stamp
-            assert not conn.in_transaction
-        assert not any(statement.startswith("PRAGMA") and "=" in statement for statement in statements)
-    assert _files(path.parent) == before
-
-
 @pytest.mark.parametrize("stamp", [0, 1, 10, sqlite_db.SCHEMA_VERSION + 1])
 def test_current_layout_does_not_override_an_unsupported_stamp(path: Path, stamp: int):
     _init(path)
     with closing(sqlite3.connect(path)) as raw:
         raw.execute(f"PRAGMA user_version = {stamp}")
     before = _files(path.parent)
+    expected = sqlite_db.SCHEMA_UNVERSIONED if stamp == 0 else sqlite_db.SCHEMA_NO_MIGRATION_PATH
+    if stamp > sqlite_db.SCHEMA_VERSION:
+        expected = sqlite_db.SCHEMA_FUTURE
     with closing(sqlite3.connect(path)) as conn:
-        with pytest.raises(sqlite_db.IncompatibleSchemaError) as exc:
-            sqlite_db.init_schema(conn)
-        expected = sqlite_db.SCHEMA_UNVERSIONED if stamp == 0 else sqlite_db.SCHEMA_NO_MIGRATION_PATH
-        if stamp > sqlite_db.SCHEMA_VERSION:
-            expected = sqlite_db.SCHEMA_FUTURE
-        assert exc.value.kind == expected
+        statements: list[str] = []
+        conn.set_trace_callback(statements.append)
+        for operation in (sqlite_db.check_schema_compatibility, sqlite_db.init_schema):
+            with pytest.raises(sqlite_db.IncompatibleSchemaError) as exc:
+                operation(conn)
+            assert exc.value.kind == expected
+            assert exc.value.version == stamp
+            assert not conn.in_transaction
+        assert not any(statement.startswith("PRAGMA") and "=" in statement for statement in statements)
     assert _files(path.parent) == before
 
 
@@ -347,12 +312,13 @@ def test_startup_serves_current_users_and_their_recipients(app_env: Path, existi
 
 
 @pytest.mark.parametrize("stamp", [1, 10])
-def test_startup_rejects_an_old_database_and_leaves_it_untouched(app_env: Path, stamp: int):
+def test_startup_rejects_an_unsupported_version_and_leaves_it_untouched(app_env: Path, stamp: int):
     from app.main import create_app
 
     db_file = app_env / "sqlite" / "justup.db"
-    build_v1_database(db_file, stamp=stamp)
-    seed_v1_data(db_file)
+    _init(db_file)
+    with closing(sqlite3.connect(db_file)) as raw:
+        raw.execute(f"PRAGMA user_version = {stamp}")
     before = _files(db_file.parent)
     app = create_app()
     with pytest.raises(sqlite_db.IncompatibleSchemaError), TestClient(app):

@@ -12,8 +12,6 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
-from collections.abc import Callable
-from typing import NamedTuple
 
 from .connection import BUSY_TIMEOUT_MS, ensure_wal_mode, transaction
 from .layout import (
@@ -39,19 +37,6 @@ from .schema import (
 from .users import ensure_user_recipients
 
 _log = logging.getLogger("app.db.sqlite")
-
-
-class Migration(NamedTuple):
-    """Retained import shape; this release does not execute migration steps."""
-
-    version: int
-    description: str
-    apply: Callable[[sqlite3.Connection], None]
-    foreign_keys_off: bool = False
-
-
-LEGACY_SCHEMA_VERSION = 10
-MIGRATIONS: tuple[Migration, ...] = ()
 
 
 def check_schema_compatibility(conn: sqlite3.Connection) -> int:
@@ -108,11 +93,6 @@ def check_schema_compatibility(conn: sqlite3.Connection) -> int:
     finally:
         if owns_snapshot and conn.in_transaction:
             conn.rollback()
-
-
-def _missing_migrations(current: int) -> bool:
-    """Unsupported versions have no migration path, regardless of the retained registry."""
-    return current not in (0, SCHEMA_VERSION)
 
 
 def init_schema(conn: sqlite3.Connection) -> None:

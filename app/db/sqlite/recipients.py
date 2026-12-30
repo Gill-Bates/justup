@@ -49,8 +49,7 @@ class UserBoundRecipientError(ValueError):
 def _assert_phone_free(conn: sqlite3.Connection, phone: str, *, exclude_id: int | None = None) -> None:
     """Raise DuplicatePhoneError if another recipient owns ``phone``.
 
-    Must run inside the same write transaction as the INSERT/UPDATE. It keeps the rule atomic even
-    on a legacy database whose non-unique phone index could not be upgraded because of duplicates.
+    Must run inside the same write transaction as the INSERT/UPDATE.
     """
     row = conn.execute(
         "SELECT 1 FROM recipients WHERE phone = ? AND id IS NOT ? LIMIT 1", (phone, exclude_id)
@@ -219,10 +218,7 @@ def update_recipient(
             "SELECT enable_for_all_targets FROM recipients WHERE id = ?", (recipient_id,)
         ).fetchone()
         if phone:
-            current = conn.execute("SELECT phone FROM recipients WHERE id = ?", (recipient_id,)).fetchone()
-            # An unchanged number stays editable even while legacy duplicates of it exist.
-            if current is None or current["phone"] != phone:
-                _assert_phone_free(conn, phone, exclude_id=recipient_id)
+            _assert_phone_free(conn, phone, exclude_id=recipient_id)
         conn.execute(f"UPDATE recipients SET {', '.join(updates)} WHERE id = ?", params)  # noqa: S608 - code-built column list, values bound as params
         if enable_for_all_targets and previous is not None:
             _assign_to_all_targets(conn, recipient_id)

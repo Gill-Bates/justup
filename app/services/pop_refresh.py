@@ -1022,7 +1022,7 @@ def compute_next_action(
       install downloads promptly without a rigid wait, but still spreads load).
     - A prior failure streak: wait the exponential backoff measured from the last attempt, so
       repeated restarts during an outage resume the backoff instead of retrying immediately.
-    - No IXP snapshot yet (an upgrade added the IXP tables): the facility import's freshness does not
+    - No IXP snapshot yet: the facility import's freshness does not
       count; the first IXP import follows after the startup offset, never faster than the base backoff
       after the previous attempt, so an import that cannot produce a snapshot cannot loop.
     - Fresh data: wait until the freshness window expires, plus light jitter.

@@ -549,10 +549,7 @@ def _patch_locked(target_id: int, payload: TargetUpdate, conn, owner_id: int | N
         for field in ("sla_availability_pct", "sla_response_time_ms", "sla_ping_latency_ms")
     ):
         raise HTTPException(status_code=422, detail="SLA enabled but no SLA targets configured")
-    # Judge the merged credentials only when the patch touches them, so stored legacy rows stay editable.
-    if patch_db.keys() & {"http_basic_auth_enabled", "http_username", "http_password"} and (
-        _merge("http_basic_auth_enabled") and not (_merge("http_username") and _merge("http_password"))
-    ):
+    if _merge("http_basic_auth_enabled") and not (_merge("http_username") and _merge("http_password")):
         raise HTTPException(status_code=422, detail="HTTP Basic Auth enabled but username or password missing")
 
     # Check for host collisions using COMPLETE effective state
@@ -1370,37 +1367,6 @@ def _build_welcome_email_html(
   </table>
 </body>
 </html>"""
-
-
-# ─── Legacy User-Based Alerts (DEPRECATED) ─────────────────────────────────
-# Old architecture: Users received alerts via notification_channels table
-# New architecture: Recipients receive alerts (phone/email on recipient model)
-
-
-@router.get("/{target_id}/recipients", deprecated=True)
-def get_target_recipients_legacy(target_id: int, conn=Depends(get_conn), _user=Depends(get_current_user)):
-    """[DEPRECATED] Old user-based alert system. Use /alert-users for recipient-based."""
-    if sqlite_db.get_target(conn, target_id) is None:
-        raise HTTPException(status_code=404, detail="Target not found")
-    users = sqlite_db.get_target_alert_users(conn, target_id)
-    return [u["id"] for u in users]
-
-
-@router.put("/{target_id}/recipients", deprecated=True)
-def set_target_recipients_legacy(
-    target_id: int, user_ids: list[int], conn=Depends(get_conn), _user=Depends(require_admin)
-):
-    """[DEPRECATED] Old user-based alert system. Use /alert-users for recipient-based."""
-    if sqlite_db.get_target(conn, target_id) is None:
-        raise HTTPException(status_code=404, detail="Target not found")
-
-    user_ids = list(dict.fromkeys(user_ids))
-    for uid in user_ids:
-        if sqlite_db.get_user(conn, uid) is None:
-            raise HTTPException(status_code=400, detail=f"User {uid} not found")
-
-    sqlite_db.set_target_alert_users(conn, target_id, user_ids)
-    return {"status": "ok", "user_ids": user_ids}
 
 
 # ─── Test Alert ────────────────────────────────────────────────────────────

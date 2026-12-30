@@ -12,8 +12,6 @@
 (function () {
 	'use strict';
 
-	try { localStorage.removeItem('token'); } catch (e) { /* storage unavailable */ }
-
 	// ─────────────────────────────────────────────────────────────────────────
 	// Global Fetch Helper (available immediately)
 	// ─────────────────────────────────────────────────────────────────────────

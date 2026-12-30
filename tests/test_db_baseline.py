@@ -20,7 +20,6 @@ from app.utils import bootstrap
 from app.utils.constants import SettingKeys
 from app.utils.time import utcnow
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
-from tests._legacy_db import build_v1_database
 
 EXPECTED_TABLES = {
     "alert_dispatch_outbox",
@@ -143,28 +142,6 @@ def test_empty_existing_file_counts_as_a_new_database(db_path: Path):
         sqlite_db.close_connection(conn)
 
 
-def test_former_schema_is_rejected_without_changing_rows(db_path: Path):
-    build_v1_database(db_path, stamp=sqlite_db.LEGACY_SCHEMA_VERSION)
-    raw = sqlite3.connect(db_path)
-    raw.execute(
-        "INSERT INTO targets(name, interval_seconds, retention_days, enable_ping, enable_http_check, "
-        "enable_cert_expiration, host, created_at, updated_at) VALUES ('preserved', 60, 30, 1, 0, 0, 'p.example.org', "
-        "'t', 't')"
-    )
-    raw.commit()
-    raw.close()
-    conn = sqlite_db.connect(db_path)
-    try:
-        with pytest.raises(sqlite_db.IncompatibleSchemaError):
-            sqlite_db.init_schema(conn)
-        assert sqlite_db.get_schema_version(conn) == sqlite_db.LEGACY_SCHEMA_VERSION
-        assert conn.execute("SELECT name FROM targets").fetchone()[0] == "preserved"
-        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-    finally:
-        sqlite_db.close_connection(conn)
-
-
 @pytest.mark.parametrize("old_version", [3, 9])
 def test_intermediate_schema_versions_are_refused_without_writes(db_path: Path, old_version: int):
     _baseline_with(db_path, f"PRAGMA user_version = {old_version}")
@@ -268,8 +245,8 @@ def _baseline_with(path: Path, *statements: str) -> None:
     [
         pytest.param(_old_unversioned, "unversioned", sqlite_db.SCHEMA_UNVERSIONED, id="old-unversioned-tables"),
         pytest.param(
-            lambda p: _baseline_with(p, f"PRAGMA user_version = {sqlite_db.LEGACY_SCHEMA_VERSION + 1}"),
-            f"schema version is {sqlite_db.LEGACY_SCHEMA_VERSION + 1}",
+            lambda p: _baseline_with(p, f"PRAGMA user_version = {sqlite_db.SCHEMA_VERSION + 1}"),
+            f"schema version is {sqlite_db.SCHEMA_VERSION + 1}",
             sqlite_db.SCHEMA_FUTURE,
             id="newer-user_version",
         ),
@@ -374,25 +351,6 @@ def test_init_rejects_duplicate_phones_and_keeps_database_unchanged(db_path: Pat
     assert conn.execute("SELECT COUNT(*) FROM recipients").fetchone()[0] == 2
     assert "UNIQUE" not in _phone_index_sql(conn)
     assert conn.execute("SELECT * FROM recipients ORDER BY id").fetchall() == before
-    sqlite_db.close_connection(conn)
-
-
-def test_legacy_duplicates_block_new_duplicates_but_not_unrelated_edits(db_path: Path) -> None:
-    conn = sqlite_db.connect(db_path)
-    sqlite_db.init_schema(conn)
-    _downgrade_phone_index(conn)
-    a = sqlite_db.create_recipient(conn, name="A", phone="+4915112345678")
-    conn.execute("INSERT INTO recipients(name, phone, created_at, updated_at) VALUES ('B', '+4915112345678', 't', 't')")
-    conn.commit()
-    c = sqlite_db.create_recipient(conn, name="C", phone="+4915100000001")
-
-    with pytest.raises(sqlite_db.DuplicatePhoneError):
-        sqlite_db.create_recipient(conn, name="D", phone="+4915112345678")
-    with pytest.raises(sqlite_db.DuplicatePhoneError):
-        sqlite_db.update_recipient(conn, c, phone="+4915112345678")
-    # Unchanged number and other fields stay editable; nothing was deleted.
-    sqlite_db.update_recipient(conn, a, name="A2", phone="+4915112345678")
-    assert conn.execute("SELECT COUNT(*) FROM recipients").fetchone()[0] == 3
     sqlite_db.close_connection(conn)
 
 

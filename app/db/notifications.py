@@ -56,10 +56,8 @@ SENT_GROUP_SECONDS = 600
 # Retired notices (e.g. a release the installation already runs): kept for idempotency, never listed or counted.
 EVENT_RELEASE_SUPERSEDED = "activity.release.superseded"
 
-# Shared by inbox visibility and the SSE audience. target_alert_users is the deprecated endpoint's assignment table.
+# Shared by inbox visibility and the SSE audience.
 _ASSIGNED_USERS = """
-    SELECT user_id FROM target_alert_users WHERE target_id = :target_id
-    UNION
     SELECT rc.user_id FROM target_recipients tr JOIN recipients rc ON rc.id = tr.recipient_id
     WHERE tr.target_id = :target_id AND rc.user_id IS NOT NULL
 """

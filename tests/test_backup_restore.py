@@ -35,7 +35,6 @@ from app.utils.backup import BackupError
 from app.utils.rate_limit import reset_all
 from app.utils.version import get_version
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
-from tests._legacy_db import build_v1_database
 
 PASSWORD = "correct horse battery"  # noqa: S105 - throwaway test value
 BACKUP_PASSWORD = "backup passphrase " + "for tests"
@@ -76,21 +75,11 @@ def _tar(path: Path, entries: list[tuple[str, bytes | None]], *, extra=None) -> 
 
 
 def _db_bytes(schema_version: int = sqlite_db.SCHEMA_VERSION) -> bytes:
-    """A database with a chosen version stamp for compatibility checks.
-
-    Stamps 1 and the former-current 10 get the real version-1 layout (with one user and no recipient for it);
-    every other stamp is written onto the current layout.
-    """
+    """A current-layout database with a chosen version stamp for compatibility checks."""
     with TemporaryDirectory() as tmp:
         db = Path(tmp) / "justup.db"
-        if schema_version in (1, sqlite_db.LEGACY_SCHEMA_VERSION):
-            build_v1_database(db, stamp=schema_version)
-            conn = sqlite_db.connect(db)  # no init_schema: the file keeps its old layout
-            conn.execute("INSERT INTO users(username, password_hash, created_at) VALUES ('old-user', 'x', 't')")
-            conn.commit()
-        else:
-            conn = sqlite_db.connect(db)
-            sqlite_db.init_schema(conn)
+        conn = sqlite_db.connect(db)
+        sqlite_db.init_schema(conn)
         conn.execute(f"PRAGMA user_version = {schema_version}")
         conn.commit()
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -955,13 +944,13 @@ class TestRestoreEndpoint:
         assert resp.status_code == 422, resp.text
         assert live.read_bytes() == before
 
-    def test_legacy_filename_is_rejected_with_message(self, env, tmp_path: Path):
+    def test_unencrypted_archive_is_rejected_with_message(self, env, tmp_path: Path):
         archive = _good(tmp_path / "a.tar.bz2")
         resp = _assert_upload_rejected(
             env, "justup_backup_20260101_000000_0123456789abcdef.tar.bz2", archive.read_bytes()
         )
         assert resp.status_code == 400
-        assert "Unencrypted legacy backups" in resp.json()["detail"]
+        assert "encrypted backup is invalid" in resp.json()["detail"]
 
     def test_encrypted_but_unsafe_archive_is_rejected(self, env, tmp_path: Path):
         info = tarfile.TarInfo("data/sqlite/link")
@@ -1005,14 +994,6 @@ class TestRestoreEndpoint:
         resp = _post(env, name, payload)
         assert resp.status_code == 400
         assert "Application version must match" in resp.json()["detail"]
-
-    def test_former_current_schema_is_rejected_before_restore(self, env, tmp_path: Path):
-        schema_version = sqlite_db.LEGACY_SCHEMA_VERSION
-        _assert_rejected(
-            env,
-            _good(tmp_path / "schema-10.tar.bz2", db=_db_bytes(schema_version)),
-            f"schema version {schema_version} must match",
-        )
 
     def test_new_backup_carries_udp_configuration_and_port_metadata(self, env):
         _client, _token, data_dir = env
@@ -1962,36 +1943,27 @@ class TestRestoreAfterRestore:
         assert again.headers["retry-after"] == "30"
 
 
-class TestFormerCurrentSchemaBackup:
-    """Historical layouts are rejected without importing data or invoking initialization."""
+class TestOtherSchemaVersionBackup:
+    """Other schema versions are rejected without importing data or invoking initialization."""
 
     def test_old_schema_with_side_data_is_rejected_before_swap(self, env, tmp_path: Path):
         marker = env[2] / "tsdb" / "keep.txt"
         marker.parent.mkdir(exist_ok=True)
         marker.write_text("live metrics")
         archive = _archive(
-            tmp_path / "v10.tar.bz2",
-            _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION),
+            tmp_path / "v1.tar.bz2",
+            _db_bytes(1),
             extra=(("data/tsdb/replacement.txt", b"old metrics"),),
         )
-        _assert_rejected(env, archive, f"schema version {sqlite_db.LEGACY_SCHEMA_VERSION} must match")
+        _assert_rejected(env, archive, "schema version 1 must match")
         assert marker.read_text() == "live metrics"
         assert not (marker.parent / "replacement.txt").exists()
-
-    def test_version_1_backup_with_former_global_value_is_rejected(self, env, tmp_path: Path):
-        old = _app_db_with(
-            "INSERT INTO settings VALUES ('metrics_timeout_minutes', '3', '2026-01-01')", db=_db_bytes(1)
-        )
-        _assert_rejected(env, _archive(tmp_path / "v1.tar.bz2", old), "schema version 1 must match")
-
-    def test_version_1_backup_without_former_global_value_is_rejected(self, env, tmp_path: Path):
-        _assert_rejected(env, _archive(tmp_path / "v1.tar.bz2", _db_bytes(1)), "schema version 1 must match")
 
     def test_next_initialization_after_rejection_keeps_live_data(self, env, tmp_path: Path):
         _assert_rejected(
             env,
-            _archive(tmp_path / "v10.tar.bz2", _db_bytes(sqlite_db.LEGACY_SCHEMA_VERSION)),
-            f"schema version {sqlite_db.LEGACY_SCHEMA_VERSION} must match",
+            _archive(tmp_path / "v1.tar.bz2", _db_bytes(1)),
+            "schema version 1 must match",
         )
         live = env[2] / "sqlite" / "justup.db"
         conn = sqlite_db.connect(live)

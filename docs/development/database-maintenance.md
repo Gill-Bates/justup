@@ -107,8 +107,8 @@ The application database is `data/sqlite/justup.db`. Its layout is versioned wit
 `PRAGMA user_version`; the current schema is version 2. `SCHEMA_VERSION` and
 `_create_baseline_schema()` live in `app/db/sqlite/schema.py`. Validation and
 initialization live in `migrations.py`, and layout comparison in `layout.py`.
-The migration registry is empty: this release creates a Greenfield database or
-opens the current schema, without converting older data.
+The application creates a new database or opens the current schema; it does not
+convert older data.
 
 Users have one linked recipient (`recipients.user_id`, `UNIQUE`, `ON DELETE CASCADE`).
 Triggers create a disabled, channel-less recipient for a new user, prevent deleting
@@ -125,7 +125,7 @@ The stored `targets.ping_timeout_minutes` column is not used by monitoring.
 | --- | --- |
 | No schema objects, `user_version` 0 | Create the complete baseline and stamp version 2 |
 | Version 2, matching layout and valid data | Open; repair missing user recipients and their triggers |
-| Version 1 | Refuse without writes (`missing_migration_path`) |
+| Any other version below 2 | Refuse without writes (`missing_migration_path`) |
 | Version above 2 | Refuse without writes (`future_schema`) |
 | Schema objects but `user_version` 0 | Refuse without writes (`unversioned_database`) |
 | Version 2 with layout drift or foreign key violations | Refuse without writes (`schema_drift`) |

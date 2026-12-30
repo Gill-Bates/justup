@@ -26,7 +26,6 @@ from app.api import settings as settings_api
 from app.api import targets as targets_api
 from app.api.auth import get_current_user, require_admin
 from app.db import sqlite as sqlite_db
-from app.models.settings import Settings, SettingsUpdate
 from app.models.targets import TargetCreate, TargetUpdate
 from app.models.users import hash_password
 from app.monitor.scheduler import MonitorScheduler, TargetStatus
@@ -35,10 +34,8 @@ from app.utils.constants import MONITORING_LIMITS
 from app.utils.deps import get_conn
 from app.utils.time import utcnow
 from tests import _support
-from tests._legacy_db import STAMP, build_v1_database, seed_v1_data
 
-OLD_KEY = "metrics_timeout_minutes"
-SUPPORTED_STAMPS = [1, sqlite_db.LEGACY_SCHEMA_VERSION]
+STAMP = "2026-01-01T00:00:00Z"
 
 
 # ─── helpers ─────────────────────────────────────────────────────────────────
@@ -88,30 +85,12 @@ def _sha(directory: Path) -> dict[str, str]:
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(directory.iterdir()) if p.is_file()}
 
 
-def _set_old_key(path: Path, raw_value: str | None) -> None:
-    """Write the former global setting as the raw stored JSON text (None: no row at all)."""
-    if raw_value is None:
-        return
-    conn = sqlite3.connect(path)
-    try:
-        conn.execute("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", (OLD_KEY, raw_value, STAMP))
-        conn.commit()
-    finally:
-        conn.close()
-
-
 def _init(path: Path) -> None:
     conn = sqlite_db.connect(path)
     try:
         sqlite_db.init_schema(conn)
     finally:
         sqlite_db.close_connection(conn)
-
-
-def _v1_database(path: Path, *, stamp: int = 1, old_value: str | None = None) -> None:
-    build_v1_database(path, stamp=stamp)
-    seed_v1_data(path)
-    _set_old_key(path, old_value)
 
 
 def _delays(path: Path) -> list[int]:
@@ -164,21 +143,6 @@ def test_changed_delay_takes_effect_at_the_next_refresh(db_path, tmp_path):
     assert _alert_count(db_path) == 1
 
 
-def test_a_leftover_global_setting_no_longer_matters(db_path, tmp_path):
-    tid = _target(db_path, down_alert_delay_minutes=10)
-    conn = sqlite_db.connect(db_path)
-    try:
-        sqlite_db.set_setting(conn, OLD_KEY, 1)
-    finally:
-        sqlite_db.close_connection(conn)
-    sched = _sched(db_path, tmp_path)
-    sched._refresh_targets(utcnow())
-    asyncio.run(_down(sched, tid, down_for=timedelta(minutes=2)))
-    assert _alert_count(db_path) == 0
-    assert not hasattr(sched, "_metrics_timeout_minutes")
-
-
-# ─── validation at the model boundary ────────────────────────────────────────
 def test_limits_are_published_with_the_other_monitoring_limits():
     assert MONITORING_LIMITS["down_alert_delay_minutes"] == {"min": 1, "max": 10}
 
@@ -270,65 +234,7 @@ def test_wizard_preview_shows_the_default(api):
     assert override.json()["values"]["down_alert_delay_minutes"] == 2
 
 
-# ─── the global setting is gone ──────────────────────────────────────────────
-def test_settings_patch_with_the_removed_field_is_422(api):
-    client, conn = api
-    assert client.patch("/settings", json={OLD_KEY: 3}).status_code == 422
-    assert sqlite_db.get_setting(conn, OLD_KEY, "<missing>") == "<missing>"
-
-
-def test_settings_response_has_no_such_field(api):
-    client, _conn = api
-    response = client.get("/settings")
-    assert response.status_code == 200, response.text
-    assert OLD_KEY not in response.json()
-    assert OLD_KEY not in Settings.model_fields and OLD_KEY not in SettingsUpdate.model_fields
-
-
-def test_bootstrap_does_not_seed_the_removed_key(tmp_path, monkeypatch):
-    monkeypatch.setattr(bootstrap, "refresh_geoip", lambda *_a, **_k: None)
-    db = tmp_path / "sqlite" / "justup.db"
-    db.parent.mkdir()
-    bootstrap.bootstrap(db, tmp_path / "tsdb", tmp_path)
-    assert _rows(db, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
-
-
-# ─── Greenfield: former databases are rejected without importing old settings ──
-@pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-@pytest.mark.parametrize("raw", [None, "7", "0", "17", "-3", '"abc"', "null", "2.9", "{not json"])
-def test_old_global_setting_is_not_migrated(path: Path, stamp: int, raw: str | None):
-    _v1_database(path, stamp=stamp, old_value=raw)
-    before = _sha(path.parent)
-    conn = sqlite_db.connect(path)
-    try:
-        with pytest.raises(sqlite_db.IncompatibleSchemaError):
-            sqlite_db.init_schema(conn)
-        assert sqlite_db.get_schema_version(conn) == stamp
-        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-    finally:
-        sqlite_db.close_connection(conn)
-    assert _sha(path.parent) == before
-
-
-@pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-def test_old_database_without_a_global_setting_is_rejected(path: Path, stamp: int):
-    _v1_database(path, stamp=stamp)
-    before = _sha(path.parent)
-    with pytest.raises(sqlite_db.IncompatibleSchemaError):
-        _init(path)
-    assert _sha(path.parent) == before
-
-
-def test_old_database_without_targets_is_rejected(path: Path):
-    build_v1_database(path)
-    _set_old_key(path, "3")
-    with pytest.raises(sqlite_db.IncompatibleSchemaError):
-        _init(path)
-    assert _rows(path, "SELECT COUNT(*) FROM targets") == [(0,)]
-    assert _rows(path, "SELECT value FROM settings WHERE key = ?", (OLD_KEY,)) == [("3",)]
-
-
+# ─── existing values ──────────────────────────────────────────────────────────
 def test_second_start_changes_nothing(path: Path):
     _init(path)
     _target(path, name="first", down_alert_delay_minutes=7)
@@ -349,42 +255,18 @@ def test_current_initialization_keeps_per_target_values_and_unrelated_settings(p
     _target(path, name="second", down_alert_delay_minutes=9)
     conn = sqlite3.connect(path)
     conn.execute("UPDATE targets SET down_alert_delay_minutes = 9 WHERE id = 2")
-    conn.execute("INSERT INTO settings(key, value, updated_at) VALUES (?, '1', ?)", (OLD_KEY, STAMP))
+    conn.execute("INSERT INTO settings(key, value, updated_at) VALUES ('unrelated', '1', ?)", (STAMP,))
     conn.commit()
     sqlite_db.init_schema(conn)
     conn.close()
     assert _delays(path) == [7, 9]
-    assert _rows(path, "SELECT value FROM settings WHERE key = ?", (OLD_KEY,)) == [("1",)]
+    assert _rows(path, "SELECT value FROM settings WHERE key = 'unrelated'") == [("1",)]
 
 
-@pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-def test_rejected_old_schema_keeps_columns_values_and_key(path: Path, stamp: int):
-    _v1_database(path, stamp=stamp, old_value="7")
-    snapshot = _rows(path, "SELECT * FROM targets ORDER BY id")
-    settings_before = _rows(path, "SELECT * FROM settings ORDER BY key")
-    conn = sqlite_db.connect(path)
-    try:
-        with pytest.raises(sqlite_db.IncompatibleSchemaError) as caught:
-            sqlite_db.init_schema(conn)
-    finally:
-        sqlite_db.close_connection(conn)
-    expected_kind = sqlite_db.SCHEMA_FUTURE if stamp > sqlite_db.SCHEMA_VERSION else sqlite_db.SCHEMA_NO_MIGRATION_PATH
-    assert caught.value.kind == expected_kind
-    assert _rows(path, "PRAGMA user_version") == [(stamp,)]
-    assert _rows(path, "SELECT * FROM targets ORDER BY id") == snapshot
-    assert "down_alert_delay_minutes" not in {r[1] for r in _rows(path, "PRAGMA table_info(targets)")}
-    assert _rows(path, "SELECT * FROM settings ORDER BY key") == settings_before
-
-
-def test_no_migration_steps_are_enabled():
-    assert sqlite_db.migrations.MIGRATIONS == ()
-
-
-def test_fresh_database_has_the_column_with_its_default_and_no_key(path: Path):
+def test_fresh_database_has_the_column_with_its_default(path: Path):
     _init(path)
     columns = {r[1]: r for r in _rows(path, "PRAGMA table_info(targets)")}
     assert columns["down_alert_delay_minutes"][2:5] == ("INTEGER", 1, "5")
-    assert _rows(path, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
     conn = sqlite_db.connect(path)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -395,22 +277,6 @@ def test_fresh_database_has_the_column_with_its_default_and_no_key(path: Path):
             )
     finally:
         sqlite_db.close_connection(conn)
-
-
-# ─── regression: layout drift of a stamp-2 database stays fail-closed ────────
-def test_stamp_two_database_with_the_old_recipients_checks_is_drift_and_untouched(path: Path):
-    """A development database stamped 2 but still carrying the version-1 recipients CHECKs is not repaired."""
-    build_v1_database(path, stamp=2)
-    seed_v1_data(path)
-    before = _sha(path.parent)
-    conn = sqlite_db.connect(path)
-    try:
-        with pytest.raises(sqlite_db.IncompatibleSchemaError) as caught:
-            sqlite_db.init_schema(conn)
-    finally:
-        sqlite_db.close_connection(conn)
-    assert caught.value.kind == sqlite_db.SCHEMA_DRIFT
-    assert _sha(path.parent) == before
 
 
 # ─── startup ─────────────────────────────────────────────────────────────────
@@ -451,23 +317,10 @@ def _start_and_list_targets(db_file: Path) -> list[dict]:
         headers = _sign_in(client)
         listing = client.get("/targets", headers=headers)
         assert listing.status_code == 200, listing.text
-        settings = client.get("/settings", headers=headers)
-        assert OLD_KEY not in settings.json()
         return listing.json()
 
 
 def test_startup_on_a_fresh_database(_app_env: Path):
     db_file = _app_env / "sqlite" / "justup.db"
     assert _start_and_list_targets(db_file) == []
-    assert _rows(db_file, "SELECT 1 FROM settings WHERE key = ?", (OLD_KEY,)) == []
     assert "down_alert_delay_minutes" in {r[1] for r in _rows(db_file, "PRAGMA table_info(targets)")}
-
-
-@pytest.mark.parametrize("stamp", SUPPORTED_STAMPS)
-def test_startup_on_an_old_database_rejects_without_changing_data(_app_env: Path, stamp: int):
-    db_file = _app_env / "sqlite" / "justup.db"
-    _v1_database(db_file, stamp=stamp, old_value="9")
-    before = _sha(db_file.parent)
-    with pytest.raises(SystemExit):
-        _start_and_list_targets(db_file)
-    assert _sha(db_file.parent) == before

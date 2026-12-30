@@ -2514,7 +2514,7 @@ class MonitorScheduler:
         Run daily housekeeping tasks: rollups, retention pruning and compression of closed days.
         Each target has a stable jitter offset (0-5 min) to spread I/O load.
         There is no user switch: rollups and compression are always on. A target whose compression
-        backlog was not drained (migration of an existing install) is retried after a few minutes.
+        backlog was not drained is retried after a few minutes.
         """
         generation = maintenance.current_generation() if generation is None else generation
         await self._run_db_maintenance(now, generation)

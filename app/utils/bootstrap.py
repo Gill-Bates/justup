@@ -86,8 +86,8 @@ def bootstrap(db_path: Path, tsdb_dir: Path, data_dir: Path | None = None) -> bo
     admin_created = False
 
     try:
-        # init_schema creates the current schema on a new database, migrates a supported older one in
-        # one transaction and refuses an incompatible one (IncompatibleSchemaError) without touching it.
+        # init_schema creates the current schema on a new database and refuses an incompatible one
+        # (IncompatibleSchemaError) without touching it.
         cursor = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")
         is_fresh_install = cursor.fetchone() is None
 

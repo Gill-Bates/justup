@@ -98,6 +98,6 @@ All `/reports/...` and `/ui/reports/...` routes answer `403` (`PDF export is dis
 
 The notification endpoints live under `/ui/` (cookie auth and CSRF protection),
 respond with `Cache-Control: private, no-store`, and return 404 for IDs not visible.
-`/ui/alerts` redirects to `/ui/notifications?category=monitoring`. Report jobs
+Report jobs
 (`/reports/jobs/{id}`, `/download`) are accessible to the requester and admins;
 expired downloads return `410`.

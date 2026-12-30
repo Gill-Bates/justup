@@ -843,8 +843,6 @@ async def restore_backup(
     filename = file.filename or ""
 
     try:
-        if filename.lower().endswith(".tar.bz2"):
-            raise BackupError("Unencrypted legacy backups are not supported. Create a new encrypted backup.")
         validate_password(backup_password)
         encryption_backend()
     except BackupEncryptionUnavailableError as exc:

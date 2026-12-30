@@ -57,9 +57,7 @@ FUNCTIONS: dict[str, str] = {
     "_database_file": "conn",
     "_layout_problems": "conn",
     "_drift_error": "conn, version, diffs, *, expected_version=",
-    "_layout_for_version": "version",
     "check_schema_compatibility": "conn",
-    "_missing_migrations": "current",
     "init_schema": "conn",
     "set_setting": "conn, key, value, *, auto_commit=",
     "get_setting": "conn, key, default=",
@@ -96,8 +94,6 @@ FUNCTIONS: dict[str, str] = {
     "revoke_tokens_for_user": "conn, user_id",
     "get_user_for_token": "conn, *, token_hash",
     "get_user_for_token_readonly": "conn, *, token_hash",
-    "set_target_alert_users": "conn, target_id, user_ids",
-    "get_target_alert_users": "conn, target_id",
     "_resolve_group_id": "conn, name",
     "list_targets": "conn",
     "list_targets_paginated": "conn, page=, page_size=",
@@ -175,7 +171,6 @@ CLASSES = (
     "DatabaseQuiescedError",
     "_TxState",
     "IncompatibleSchemaError",
-    "Migration",
     "_TableShape",
     "_IndexShape",
     "DuplicateTargetError",
@@ -208,12 +203,8 @@ CONSTANTS = (
     "SCHEMA_UNVERSIONED",
     "SCHEMA_NO_MIGRATION_PATH",
     "SCHEMA_DRIFT",
-    "SCHEMA_MIGRATION_FAILED",
     "SCHEMA_CORRUPT",
-    "MIGRATIONS",
     "_Layout",
-    "_TOLERATED_COLUMN_DEFAULTS",
-    "_TOLERATED_INDEX_VARIANTS",
     "_SQLITE_CORRUPT_CODES",
     "_MAX_REPORTED_DIFFS",
     "_SQL_TOKEN",
@@ -264,7 +255,7 @@ def test_constant_is_exported(name: str) -> None:
 
 
 def test_from_import_form_resolves() -> None:
-    from app.db.sqlite import IncompatibleSchemaError, Migration, init_schema, transaction  # noqa: F401
+    from app.db.sqlite import IncompatibleSchemaError, init_schema, transaction  # noqa: F401
 
     assert issubclass(IncompatibleSchemaError, RuntimeError)
 

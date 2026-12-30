@@ -15,7 +15,7 @@ Layout (imports only point downwards, domain modules never import ``migrations``
 - ``connection``: connection registry, quiesce, pragmas, transactions
 - ``schema_notifications`` / ``schema``: baseline DDL, schema version constants, error type
 - ``layout``: structural schema layout reading and comparison
-- ``migrations``: ``MIGRATIONS`` registry, ``check_schema_compatibility``, ``init_schema``
+- ``migrations``: ``check_schema_compatibility``, ``init_schema``
 - domain modules: settings, target_status, auth_tokens, users, targets, groups, login_attempts,
   recipients, alerts, monitor_quality, report_jobs, network_ports, scheduler_runs, bootstrap
 
@@ -137,8 +137,6 @@ from .layout import (
     _SAFE_HINT,
     _SQL_TOKEN,
     _SQLITE_CORRUPT_CODES,
-    _TOLERATED_COLUMN_DEFAULTS,
-    _TOLERATED_INDEX_VARIANTS,
     _check_expressions,
     _database_file,
     _describe_column,
@@ -148,7 +146,6 @@ from .layout import (
     _IndexShape,
     _Layout,
     _layout,
-    _layout_for_version,
     _layout_problems,
     _normalise_sql,
     _short,
@@ -166,10 +163,6 @@ from .login_attempts import (
     record_failed_login,
 )
 from .migrations import (
-    LEGACY_SCHEMA_VERSION,
-    MIGRATIONS,
-    Migration,
-    _missing_migrations,
     check_schema_compatibility,
     init_schema,
 )
@@ -226,7 +219,6 @@ from .schema import (
     SCHEMA_CORRUPT,
     SCHEMA_DRIFT,
     SCHEMA_FUTURE,
-    SCHEMA_MIGRATION_FAILED,
     SCHEMA_NO_MIGRATION_PATH,
     SCHEMA_UNVERSIONED,
     SCHEMA_VERSION,
@@ -261,10 +253,8 @@ from .targets import (
     create_target,
     delete_target,
     get_target,
-    get_target_alert_users,
     list_targets,
     list_targets_paginated,
-    set_target_alert_users,
     update_target,
 )
 from .users import (

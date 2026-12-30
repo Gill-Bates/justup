@@ -188,17 +188,6 @@ test("logout clears the user-scoped job key", () => {
   a.window.JustUpUserStorage.clearUserScoped(); // what app.js does on logout
   assert.deepEqual(a.stored, {});
 });
-test("legacy global keys and the old per-user ready list are deleted on load, never shown", () => {
-  const entry = JSON.stringify([{ jobId: "old", targetId: 1, filename: "leak.pdf", readyAt: 1_000_000 }]);
-  const stored = {
-    justup_pdf_ready: entry, justup_pdf_jobs: JSON.stringify([{ jobId: "old", targetId: 1, addedAt: 1_000_000 }]),
-    "justup.u.userB.pdf_ready": entry,
-  };
-  const h = harness({ stored, user: "userB" });
-  assert.equal(h.window.justUpPdfJobs.getPending().length, 0);
-  assert.deepEqual(Object.keys(stored), []);
-  assert.equal(h.created.length, 0);
-});
 test("without a user key nothing is persisted and foreign entries are removed", async () => {
   const a = harness({ user: "userA" });
   a.window.justUpPdfJobs.add("j1", 7);

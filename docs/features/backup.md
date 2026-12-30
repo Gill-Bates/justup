@@ -66,7 +66,7 @@ If an upload times out, check the [reverse proxy](../configuration/reverse-proxy
 | Same application version and current supported database structure | Can be restored after validation. |
 | Different application version or unsupported database structure | Rejected without replacing live data. |
 | Wrong backup password, modified or damaged encrypted file | Rejected before live data is changed. |
-| Older unencrypted `.tar.bz2` backup | Not supported by this restore flow. |
+| Unencrypted `.tar.bz2` file | Rejected before live data is changed. |
 
 A development-build backup also needs a matching, verifiable build identity. Restore does not
 convert older data formats. Signal linking and geolocation databases are not restored by this archive.

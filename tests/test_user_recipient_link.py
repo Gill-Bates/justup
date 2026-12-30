@@ -258,7 +258,8 @@ def test_delete_user_removes_recipient_and_assignments_but_nothing_else(conn):
     gone = _user(conn, "goner", phone=PHONE, enable_for_all_targets=True)
     standalone = sqlite_db.create_recipient(conn, name="ops", email="ops@e.org")
     sqlite_db.set_target_recipients(conn, t1, [*sqlite_db.get_target_recipient_ids(conn, t1), standalone])
-    sqlite_db.set_target_alert_users(conn, t1, [gone, keep_user])
+    with sqlite_db.transaction(conn):
+        conn.executemany("INSERT INTO target_alert_users VALUES (?, ?)", [(t1, gone), (t1, keep_user)])
     gone_recipient = sqlite_db.get_user_recipient(conn, gone)["id"]
     assert gone_recipient in sqlite_db.get_target_recipient_ids(conn, t1)
 

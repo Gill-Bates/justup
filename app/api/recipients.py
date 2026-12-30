@@ -275,11 +275,6 @@ def list_recipients(conn=Depends(get_conn), _user=Depends(get_current_user)):
     targets_by_recipient = sqlite_db.get_targets_by_recipient(conn)
     result: list[RecipientPublic] = []
     for r in rows:
-        if r["user_id"] is None and not (r["phone"] or r["email"]):
-            # A standalone legacy row without a usable channel must not break the whole list. A user's recipient
-            # may legitimately have none and stays visible.
-            _log.warning("Skipping recipient id=%s: stored contact data is invalid", r["id"])
-            continue
         try:
             result.append(_row_to_public(r, targets_by_recipient.get(r["id"])))
         except ValidationError:

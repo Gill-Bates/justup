@@ -131,7 +131,7 @@ def handoff_incident(channel: str) -> str:
 RECENT_FAILURE_SECONDS = 24 * 3600
 
 # A test message is never retried, so any earlier attempt (retry_count > 0) makes it final. The status
-# API and the spooler both use this one predicate (rows queued by older versions are still PENDING).
+# API and the spooler both use this one predicate (crash recovery can leave such a row PENDING).
 TEST_FINAL_SQL = "retry_count > 0"
 # Bounded wait for a finalize that meets an active maintenance window (not a stale generation).
 FINALIZE_WAIT_SECONDS = 30.0
@@ -344,7 +344,7 @@ class NotificationSpooler:
 
     @staticmethod
     def _finalize_retried_tests(conn: sqlite3.Connection) -> int:
-        """Close PENDING test messages that already had an attempt (queued by an older version); idempotent."""
+        """Close PENDING test messages that already had an attempt; idempotent."""
         cur = conn.execute(
             f"""
             UPDATE notification_queue
@@ -476,7 +476,7 @@ class NotificationSpooler:
                         channel_type.value,
                         recipient_id,
                         payload["alert_id"],
-                        # Legacy payloads without the field count as the open phase
+                        # A payload without the field counts as the open phase
                         payload.get("alert_event") or "open",
                     ),
                 ).fetchone()

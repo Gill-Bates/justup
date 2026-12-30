@@ -16,7 +16,6 @@ from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from .schema import SCHEMA_DRIFT, SCHEMA_VERSION, IncompatibleSchemaError, _create_baseline_schema
-from .schema_v1 import V1_DDL
 
 
 class _TableShape(NamedTuple):
@@ -36,16 +35,6 @@ class _IndexShape(NamedTuple):
 
 
 _Layout = tuple[dict[str, _TableShape], dict[str, _IndexShape]]
-
-
-_TOLERATED_COLUMN_DEFAULTS: dict[tuple[str, str], frozenset[str]] = {}
-
-
-_TOLERATED_INDEX_VARIANTS: frozenset[str] = frozenset()
-
-
-# Stored versions whose layout is the frozen version-1 layout (1 itself and the former-current stamp 10).
-_VERSION1_LAYOUT_STAMPS = frozenset({1, 10})
 
 
 _SQLITE_CORRUPT_CODES = frozenset({11, 26})  # SQLITE_CORRUPT, SQLITE_NOTADB
@@ -187,18 +176,6 @@ def _expected_layout() -> _Layout:
         reference.close()
 
 
-@functools.cache
-def _version1_layout() -> _Layout:
-    """Table and index structure of schema version 1 (also the former version-10 stamp), from its frozen DDL."""
-    reference = sqlite3.connect(":memory:")
-    try:
-        for statement in V1_DDL:
-            reference.execute(statement)
-        return _layout(reference)
-    finally:
-        reference.close()
-
-
 def normalise_trigger_sql(sql: str | None) -> str:
     """Comparable form of a stored trigger definition (case, spacing and ``IF NOT EXISTS`` are irrelevant)."""
     return _normalise_sql(re.sub(r"\bIF\s+NOT\s+EXISTS\b", "", sql or "", flags=re.IGNORECASE))
@@ -220,13 +197,6 @@ def _expected_triggers() -> dict[str, str]:
 def expected_triggers() -> dict[str, str]:
     """Triggers the current schema defines (name -> normalised definition); anything else is foreign."""
     return dict(_expected_triggers())
-
-
-def _layout_for_version(version: int) -> _Layout:
-    """Expected layout of a stored schema version: the frozen version-1 layout for 1 and 10, else the current."""
-    if version != SCHEMA_VERSION and version in _VERSION1_LAYOUT_STAMPS:
-        return _version1_layout()
-    return _expected_layout()
 
 
 def _describe_column(column: tuple[str, int, str | None, int]) -> str:

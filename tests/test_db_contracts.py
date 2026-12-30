@@ -395,41 +395,6 @@ def test_target_duplicate_check_includes_legacy_rows_without_signature(db_path: 
         sqlite_db.close_connection(conn)
 
 
-def test_registered_migrations_cannot_admit_an_older_database(db_path: Path, monkeypatch: pytest.MonkeyPatch):
-    base = sqlite_db.SCHEMA_VERSION
-    calls: list[int] = []
-
-    def add_table(conn):
-        calls.append(base + 1)
-        conn.execute("CREATE TABLE future_a (x INTEGER)")
-
-    def add_index(conn):
-        calls.append(base + 2)
-        conn.execute("CREATE INDEX idx_future_a ON future_a(x)")
-
-    monkeypatch.setattr(sqlite_db, "SCHEMA_VERSION", base + 2)
-    monkeypatch.setattr(
-        sqlite_db,
-        "MIGRATIONS",
-        (
-            *sqlite_db.MIGRATIONS,
-            sqlite_db.Migration(base + 2, "index", add_index),
-            sqlite_db.Migration(base + 1, "table", add_table),
-        ),
-    )
-    conn = sqlite_db.connect(db_path)
-    try:
-        before = list(conn.iterdump())
-        with pytest.raises(sqlite_db.IncompatibleSchemaError) as exc:
-            sqlite_db.init_schema(conn)
-        assert exc.value.kind == sqlite_db.SCHEMA_NO_MIGRATION_PATH
-        assert calls == []
-        assert sqlite_db.get_schema_version(conn) == base
-        assert list(conn.iterdump()) == before
-    finally:
-        sqlite_db.close_connection(conn)
-
-
 def test_failing_baseline_creation_rolls_back_schema_and_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     def broken(conn):
         conn.execute("CREATE TABLE half_done (x INTEGER)")
@@ -452,7 +417,7 @@ def test_failing_baseline_creation_rolls_back_schema_and_version(tmp_path: Path,
 
 def test_database_without_migration_path_is_refused(db_path: Path, monkeypatch: pytest.MonkeyPatch):
     base = sqlite_db.SCHEMA_VERSION
-    monkeypatch.setattr(sqlite_db, "SCHEMA_VERSION", base + 1)  # no Migration(base + 1) registered
+    monkeypatch.setattr(sqlite_db, "SCHEMA_VERSION", base + 1)
     conn = sqlite_db.connect(db_path)
     with pytest.raises(sqlite_db.IncompatibleSchemaError, match=f"supports only {base + 1}"):
         sqlite_db.init_schema(conn)

@@ -127,7 +127,7 @@ class UserUpdate(BaseModel):
 class LoginRequest(BaseModel):
     """Request body for user login."""
 
-    # Same caps as UserCreate; no minimum, so legacy short credentials still log in.
+    # Same caps as UserCreate; no minimum, the length policy applies when a password is set.
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
     # Honeypot: hidden in the login form; humans never fill it (see api/users.py).
@@ -143,7 +143,6 @@ class LoginRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     """Request body for changing a user's password."""
 
-    # Allow legacy passwords shorter than PASSWORD_MIN_LENGTH to be rotated via self-service.
     current_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
     new_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 

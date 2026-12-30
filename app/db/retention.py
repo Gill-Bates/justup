@@ -152,8 +152,7 @@ def run_retention(
         "alerts": lambda: delete_in_batches(
             conn,
             "alerts",
-            # Age counts from the resolution; legacy rows without ended_at fall back to started_at.
-            "status = 'resolved' AND COALESCE(ended_at, started_at) < ?",
+            "status = 'resolved' AND ended_at < ?",
             (ts(timedelta(days=ALERT_RETENTION_DAYS)),),
             deadline=deadline,
         ),

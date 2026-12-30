@@ -1255,14 +1255,6 @@ _NOTIFICATION_TAB_KEYS = {key for key, _label, _icon in NOTIFICATION_TABS}
 NOTIFICATION_CATEGORY_ICONS = {key: icon for key, _label, icon in NOTIFICATION_TABS if key not in ("all", "unread")}
 
 
-@router.get("/ui/alerts", response_class=HTMLResponse)
-def alerts_redirect(request: Request):
-    """Legacy URL: the alert management now lives on the Notifications page (Monitoring tab)."""
-    params = [(k, v) for k, v in request.query_params.multi_items() if k != "category"]
-    query = urlencode([("category", "monitoring"), *params])
-    return RedirectResponse(f"/ui/notifications?{query}", status_code=302)
-
-
 @router.get("/ui/notifications", response_class=HTMLResponse)
 def notifications_page(
     request: Request,

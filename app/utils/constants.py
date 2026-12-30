@@ -198,7 +198,7 @@ DEFAULT_SMTP_USE_TLS = True
 # Enhanced Accuracy (online geolocation) default while no value is stored; an explicit choice is stored durably.
 DEFAULT_ONLINE_GEO_FALLBACK_ENABLED = False
 DEFAULT_PDF_PAGE_SIZE = "a4"
-# PDF export is on unless an administrator stored false; a missing value (older installs) keeps it on.
+# PDF export is on unless an administrator stored false; a missing value keeps it on.
 DEFAULT_PDF_EXPORT_ENABLED = True
 
 # --- Runtime setting defaults and bounds (formerly ENV-driven) ---

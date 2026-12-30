@@ -8,6 +8,7 @@
 - `Changed` **Breaking (backups):** backups are password-encrypted `.jupbackup` files with a password of at least 12 characters. Older `.tar.bz2` backups and backups from another version cannot be restored.
 - `Changed` **Breaking (API):** backup and restore require `backup_password`; `POST /login` requires a `form_proof` from `GET /login/challenge`.
 - `Changed` **Breaking (API):** the `purge_enabled` setting is removed; deleting metrics or alert history needs only administrator access and the password.
+- `Changed` **Breaking (API):** the deprecated `GET`/`PUT /targets/{target_id}/recipients` endpoints and the `/ui/alerts` redirect are removed. Use `/targets/{target_id}/alert-users` and `/ui/notifications?category=monitoring`.
 - `Changed` Measurement history is stored in one SQLite database per target.
 - `Changed` Alert and certificate notifications in the inbox also reach users whose linked recipient is assigned to the target.
 - `New` PDF reports use your browser's locale for number separators, percentages and date/time order; the report time zone still decides which local times appear.

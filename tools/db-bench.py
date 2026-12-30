@@ -124,8 +124,6 @@ QUERIES: dict[str, tuple[str, tuple]] = {
         (),
     ),
     "pop_runs_recent": ("SELECT * FROM pop_import_runs ORDER BY started_at DESC LIMIT 10", ()),
-    "alert_users_for_target": ("SELECT user_id FROM target_alert_users WHERE target_id = ?", (17,)),
-    "alert_targets_for_user": ("SELECT target_id FROM target_alert_users WHERE user_id = ?", (3,)),
     "recipients_for_target": ("SELECT recipient_id FROM target_recipients WHERE target_id = ?", (17,)),
     "targets_for_recipient": ("SELECT target_id FROM target_recipients WHERE recipient_id = ?", (3,)),
 }
@@ -171,8 +169,6 @@ def populate(conn: sqlite3.Connection, scale: float) -> dict[str, int]:
                 ),
             )
         for tid in range(1, n_targets + 1):
-            for uid in rnd.sample(range(1, 51), 2):
-                conn.execute("INSERT INTO target_alert_users VALUES (?,?)", (tid, uid))
             for rid in rnd.sample(range(1, 51), 2):
                 conn.execute("INSERT INTO target_recipients VALUES (?,?)", (tid, rid))
         conn.executemany(

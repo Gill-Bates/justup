@@ -49,13 +49,10 @@
 		removeWhere(function () { return false; });
 	}
 
-	/** Page load: keep only the current user's entries and delete unscoped legacy keys. */
-	function dropOtherUsers(legacyKeys) {
+	/** Page load: keep only the current user's entries. */
+	function dropOtherUsers() {
 		var own = scopedKey('');
 		removeWhere(function (key) { return own !== null && key.indexOf(own) === 0; });
-		try {
-			(legacyKeys || []).forEach(function (key) { localStorage.removeItem(key); });
-		} catch (e) { /* storage unavailable */ }
 	}
 
 	window.JustUpUserStorage = {

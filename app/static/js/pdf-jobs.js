@@ -22,7 +22,6 @@
 (function () {
 	'use strict';
 
-	var LEGACY_KEYS = ['justup_pdf_jobs', 'justup_pdf_ready']; // global, owner unknown: deleted
 	var userStorage = window.JustUpUserStorage;
 	var JOB_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/; // same format the server accepts
 	var MAX_JOB_AGE_MS = 5 * 60 * 1000; // 5 minutes
@@ -60,13 +59,6 @@
 			(store || localStorage).setItem(key, JSON.stringify(list));
 			return true;
 		} catch (e) { return false; /* storage unavailable: memory only */ }
-	}
-
-	// The 'ready' list of earlier versions held file names; nothing writes it any more.
-	function dropReadyList() {
-		var key = storageKey('pdf_ready');
-		if (!key) return;
-		try { localStorage.removeItem(key); } catch (e) { /* storage unavailable */ }
 	}
 
 	function loadStoredJobs() {
@@ -255,8 +247,7 @@
 		getPending: getPendingJobs
 	};
 
-	if (userStorage) userStorage.dropOtherUsers(LEGACY_KEYS);
-	dropReadyList();
+	if (userStorage) userStorage.dropOtherUsers();
 	loadStoredJobs();
 	loadDeferred();
 	flushDeferred();

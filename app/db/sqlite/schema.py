@@ -59,7 +59,7 @@ def ensure_target_network_ports_table(conn: sqlite3.Connection) -> None:
 
 
 # A contact channel has content: NULL, the empty string and whitespace-only values (space, tab, CR, LF) are none.
-# Shared by the CHECKs below and the legacy normalisation of the migration (constants, never user input).
+# Shared by the CHECKs below (constants, never user input).
 BLANK_CHARS_SQL = "' ' || char(9, 10, 13)"
 HAS_PHONE_SQL = f"(phone IS NOT NULL AND trim(phone, {BLANK_CHARS_SQL}) <> '')"
 HAS_EMAIL_SQL = f"(email IS NOT NULL AND trim(email, {BLANK_CHARS_SQL}) <> '')"
@@ -641,9 +641,6 @@ SCHEMA_NO_MIGRATION_PATH = "missing_migration_path"
 
 
 SCHEMA_DRIFT = "schema_drift"
-
-
-SCHEMA_MIGRATION_FAILED = "migration_failed"
 
 
 SCHEMA_CORRUPT = "corrupt_database"

@@ -455,10 +455,6 @@ def test_alert_assignment_ignores_duplicate_ids(conn):
     assert resp.json()["recipient_ids"] == [first]
     assert sqlite_db.get_target_recipient_ids(conn, tid) == [first]
 
-    resp = client.put(f"/targets/{tid}/recipients", json=[admin["id"], admin["id"]])
-    assert resp.status_code == 200
-    assert [row["id"] for row in sqlite_db.get_target_alert_users(conn, tid)] == [admin["id"]]
-
 
 def test_alert_users_without_new_recipients_is_not_limited(conn, monkeypatch):
     from app.api import targets

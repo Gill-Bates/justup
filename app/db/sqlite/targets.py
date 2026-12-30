@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Monitoring targets and their alert-user assignment."""
+"""Monitoring targets."""
 
 from __future__ import annotations
 
@@ -16,34 +16,6 @@ from typing import Any
 from ...utils.constants import DEFAULT_TARGET_DOWN_ALERT_DELAY_MINUTES
 from ...utils.time import utcnow
 from .connection import transaction
-
-# ─── Target Alert Users ─────────────────────────────────────────────────────────
-
-
-def set_target_alert_users(conn: sqlite3.Connection, target_id: int, user_ids: list[int]) -> None:
-    """Set which users get alerts for a target (replaces existing)."""
-    with transaction(conn):
-        conn.execute("DELETE FROM target_alert_users WHERE target_id = ?", (target_id,))
-        for user_id in user_ids:
-            conn.execute(
-                "INSERT INTO target_alert_users(target_id, user_id) VALUES (?, ?)",
-                (target_id, user_id),
-            )
-
-
-def get_target_alert_users(conn: sqlite3.Connection, target_id: int) -> list[sqlite3.Row]:
-    """Get all users that should receive alerts for a target."""
-    return conn.execute(
-        """
-            SELECT u.*
-            FROM users u
-            JOIN target_alert_users tau ON tau.user_id = u.id
-            WHERE tau.target_id = ?
-            ORDER BY u.username
-            """,
-        (target_id,),
-    ).fetchall()
-
 
 # Target rows carry the group name from the groups table as "group" (the public API field).
 _TARGET_SELECT = 'SELECT t.*, g.name AS "group" FROM targets t LEFT JOIN groups g ON g.id = t.group_id'

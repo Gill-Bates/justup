@@ -31,7 +31,7 @@ class GroupBase(BaseModel):
 class GroupCreate(GroupBase):
     """Request model for creating a group."""
 
-    # Input-only validation: stored legacy names (e.g. whitespace-only) must stay readable in responses.
+    # Input-only validation: responses do not re-validate stored names.
     @field_validator("name")
     @classmethod
     def _name_nonblank(cls, v: str) -> str:
