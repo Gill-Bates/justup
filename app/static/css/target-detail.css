@@ -324,8 +324,11 @@
 }
 
 .target-kpi-badges .ju-status-item {
+	max-width: 100%;
 	font-size: 0.8125rem;
 	font-weight: 600;
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 
 /* ---- 3. Control toolbar ---- */
@@ -1076,6 +1079,19 @@
 	font-size: 0.8125rem;
 }
 
+/* Enlarged text narrows the page below the 40rem threshold without changing the window: stack there as well. */
+@container ju-page (width <40rem) {
+	.combined-layout--donut {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.combined-donut-plot {
+		flex: none;
+		height: 260px;
+		min-height: 0;
+	}
+}
+
 @media (width <=991.98px) {
 	.combined-layout--donut {
 		grid-template-columns: minmax(0, 1fr);
@@ -1534,7 +1550,8 @@
 	white-space: nowrap;
 }
 
-@media (width <=576px) {
+/* The compact toolbar follows the page container (40rem, DESIGN.md) so that enlarged text switches it too. */
+@container ju-page (width <40rem) {
 	.target-detail-heading {
 		gap: 0.75rem;
 	}

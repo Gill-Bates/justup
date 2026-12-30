@@ -170,6 +170,8 @@ code.tr-ip {
 }
 
 .tr-route-meta {
+    /* Containing block for the visually hidden text; otherwise it lands in the document and makes it scroll. */
+    position: relative;
     margin: 0;
     color: var(--tr-muted);
     font-size: 0.8125rem;
@@ -422,7 +424,7 @@ code.tr-ip {
 }
 
 /* Horizontal timeline: one row, never wraps; the inner track scrolls instead */
-@container (min-width: 720px) {
+@container (min-width: 45rem) {
     .tr-route-track {
         overflow: auto hidden;
         overscroll-behavior-x: contain;
