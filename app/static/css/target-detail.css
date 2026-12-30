@@ -469,13 +469,6 @@
 	color: var(--ju-title);
 }
 
-.target-panel-sub {
-	color: var(--bs-secondary-color);
-	font-size: 0.8125rem;
-	font-weight: 400;
-	line-height: 1.4;
-}
-
 .target-availability-plot {
 	position: relative;
 	height: var(--td-panel-plot-h);
@@ -1233,12 +1226,6 @@
 
 	#target-dashboard-pane.active .target-panel>.card-header {
 		padding: 0.6rem 1rem;
-	}
-
-	#target-dashboard-pane.active .target-panel-sub {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
 	#target-dashboard-pane.active .target-panel>.card-body {

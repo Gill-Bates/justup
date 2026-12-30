@@ -915,14 +915,14 @@ def test_smtp_template_preview_uses_unsaved_editor_html(conn):
 
 
 def test_smtp_template_reset_returns_the_new_default(conn):
-    from app.services.notifications.email_template import DEFAULT_HTML_TEMPLATE
+    from app.services.notifications.email_template import DEFAULT_HTML_TEMPLATE, template_to_preview
 
     client = _client(conn, settings.router, user=_mk_user(conn, "adm", admin=True))
     # A custom template is stored first, then reset clears it back to the default.
     sqlite_db.set_setting(conn, "smtp_mail_template_html", "<p>mine</p>")
     resp = client.post("/settings/smtp/template/reset")
     assert resp.status_code == 200
-    assert resp.json()["html"] == DEFAULT_HTML_TEMPLATE
+    assert resp.json()["html"] == template_to_preview(DEFAULT_HTML_TEMPLATE)
     assert sqlite_db.get_setting(conn, "smtp_mail_template_html", None) is None
 
 

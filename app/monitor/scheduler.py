@@ -419,7 +419,6 @@ class MonitorScheduler:
         self._last_refresh = 0.0
         # Housekeeping: track next rollup time per target
         self._housekeeping_due: dict[int, datetime] = {}
-        # Connectivity tracking with caching
         # Quality probe tracking
         self._last_quality_probe_at: datetime | None = None
         self._quality_state: QualityState = QualityState.OK

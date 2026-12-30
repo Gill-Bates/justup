@@ -190,7 +190,7 @@ a notification never acknowledges an alert.
 
 | Event | Audience |
 | --- | --- |
-| Alert opened or resolved, certificate warning | admins and users assigned to the target |
+| Alert opened or resolved, certificate warning | admins and users assigned to the target, directly or through their linked recipient |
 | PDF report completed or failed | the requesting user |
 | Admin password changed or reset, user created, target created | admins |
 | New release available | admins |

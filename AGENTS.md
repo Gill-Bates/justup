@@ -32,8 +32,8 @@ from hash-checked wheels in tests and the image.
 `ci.yml` exports `wheels-<arch>` for the full test jobs and the release workflow, which calls
 it for `v*` tags. A manual `workflow_dispatch` with `run-full=true` also runs those jobs. The ten
 runtime `gillbates-*` pins resolve to locked commits in `uv.lock` and build as compiled wheels;
-the optional `ci` extra is not included in the default wheel build. The builder checks wheel count
-and the release checks image purity. The image index uses pushed platform digests, and Trivy uses a
+the optional `ci` extra is not included in the default wheel build. The builders check the wheel count,
+not names, versions or content, and the release checks image purity. The image index uses pushed platform digests, and Trivy uses a
 pinned, checksum-verified CLI with complete reports retained. Exact wheel artifact hashes, producer
 wheel/installed-tree strip checks, matching builder/runtime base digests, hash-locked public runtime
 dependencies and published attestations remain alignment items. See `.github/workflows/AGENTS.md`

@@ -77,7 +77,7 @@ To set up a new instance, follow [Quick start](getting-started/quick-start.md).
 
 -   **Backup & restore**
 
-    Download a signed backup and restore your installation.
+    Download an encrypted backup and restore your installation.
 
     [Backup & restore](features/backup.md)
 

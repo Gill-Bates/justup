@@ -40,7 +40,7 @@ let respond;
 globalThis.window.apiFetch = async () => respond();
 await import("../../app/static/js/utils/warning.js");
 await import("../../app/static/js/utils/api-error.js");
-const core = await import("../../app/static/js/settings.core.js");
+const core = await import("../../app/static/js/settings.signal-core.js");
 const registration = await import("../../app/static/js/settings.signal-registration.js");
 let statusReloads = 0;
 let busyAtReload = null;

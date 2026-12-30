@@ -1,10 +1,22 @@
-## [1.0.4] - 2026-xx-xx
+## [1.1.0] - 2026-xx-xx
+- `New` Settings > Backup lets you choose the content: settings only, settings with 7 days of metrics, or everything.
+- `New` Settings > General has separate **Use UTC** switches for dashboard, email, Signal and PDF reports.
+- `New` Settings > Users has a search field for username, email address and role.
+- `New` The Delivery Queue updates live, and log entries for an alert link to the event's time range.
+- `Changed` **Breaking (upgrade):** 1.0.x data directories cannot be used. Start 1.1.0 with a new, empty data directory and set up the instance again.
+- `Changed` **Breaking (configuration):** `SECRET_KEY` and `SECRET_KEYS` are no longer used. justUp! creates an installation key in `crypto/` in the data directory; preserve it separately from backups.
+- `Changed` **Breaking (backups):** backups are password-encrypted `.jupbackup` files with a password of at least 12 characters. Older `.tar.bz2` backups and backups from another version cannot be restored.
+- `Changed` **Breaking (API):** backup and restore require `backup_password`; `POST /login` requires a `form_proof` from `GET /login/challenge`.
+- `Changed` **Breaking (API):** the `purge_enabled` setting is removed; deleting metrics or alert history needs only administrator access and the password.
+- `Changed` Measurement history is stored in one SQLite database per target.
+- `Changed` Alert and certificate notifications in the inbox also reach users whose linked recipient is assigned to the target.
 - `New` PDF reports use your browser's locale for number separators, percentages and date/time order; the report time zone still decides which local times appear.
 - `Changed` **Breaking (API):** `POST /recipients`, and `PATCH /recipients/{id}` with a changed phone number, answer `409` while no Signal account is registered. Register one under Settings > Signal first.
 - `Changed` The Signal switch in the recipient dialogs stays locked, with a link to Settings > Signal, until a Signal account is registered; an already active switch can still be turned off.
 - `Changed` **Save** in the Edit Recipient dialog closes it at once and finishes in the background; a failure reopens the dialog with the error and your input.
 - `Changed` PDF charts are vector graphics: they stay sharp at any zoom and their text is searchable. The image no longer ships Matplotlib and is smaller.
 - `Fix` A failed or unavailable Signal lookup no longer reads as "not registered": saving a recipient shows "Could not verify" instead, and a negative answer is cached only after repeated lookups agree.
+- `Fix` A PDF request while the report queue is full answers `503` with `Retry-After` instead of failing without a retry hint.
 
 <details markdown="1">
 <summary>Previous versions...</summary>

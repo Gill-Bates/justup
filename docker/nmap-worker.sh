@@ -38,7 +38,7 @@ write_status() {
 }
 
 # Starts the worker in the background ($! is its PID): own UID, only net_raw in the ambient
-# set, no_new_privs, scrubbed environment (no SECRET_KEY).
+# set, no_new_privs, scrubbed environment.
 launch_worker() {
     install -d -m 0750 -o "$WORKER_UID_NAME" -g "$WORKER_UID_NAME" "$(dirname "$JUSTUP_NMAP_SOCKET")" || return 1
     setpriv --reuid="$WORKER_UID_NAME" --regid="$WORKER_UID_NAME" --clear-groups \

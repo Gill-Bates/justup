@@ -393,7 +393,7 @@
 		}
 	}
 	for (const heading of content.querySelectorAll(".target-panel-heading")) {
-		compareText(Array.from(heading.querySelectorAll(":scope > .target-panel-title, :scope > .target-panel-sub")), "target-panel-heading");
+		compareText(Array.from(heading.querySelectorAll(":scope > .target-panel-title")), "target-panel-heading");
 	}
 	const dashboardPane = document.getElementById("target-dashboard-pane");
 	const kpiRow = document.querySelector("#target-info-cards > .target-kpi-row");

@@ -398,7 +398,6 @@ jobs:
 
           docker run -d --name "$CONTAINER_NAME" \
             --platform "$PLATFORM" \
-            -e SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" \
             "$TEST_IMAGE"
 
           echo "Waiting for in-container health endpoint..."
@@ -508,7 +507,7 @@ jobs:
           docker run -d --name "$CONTAINER" --platform "$PLATFORM" --init \
             --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add SETUID --cap-add SETGID --cap-add NET_RAW \
             --security-opt no-new-privileges:true \
-            -e SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" "$TEST_IMAGE"
+            "$TEST_IMAGE"
           for _ in $(seq 1 45); do
             docker exec -u justup "$CONTAINER" test -S /run/justup/nmap.sock 2>/dev/null && break
             sleep 1

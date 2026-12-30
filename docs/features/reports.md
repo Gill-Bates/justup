@@ -64,5 +64,6 @@ or security scan for every point in that period.
 
 Check the error beside the report button or the **PDF failed** notification.
 Use a valid period with **From** before **To**, no longer than 730 days, then retry.
+If PDF generation is reported as busy, wait about 30 seconds and retry.
 If the report is expired or no longer available, create a new one. If failures
 continue, ask the administrator to check the PDF worker and server logs.

@@ -74,11 +74,11 @@ server-side validation.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET`, `PATCH` | `/settings` | read / change runtime settings (admin); the response includes the non-secret SMTP values, the effective `smtp_use_tls` and `smtp_password_set`, never the password |
-| `POST` | `/settings/backup` | create and download a backup |
-| `POST` | `/settings/restore` | restore a backup with admin password confirmation |
+| `POST` | `/settings/backup` | create and download an encrypted backup (`scope` query: `all` (default), `settings`, `settings_metrics_7d`; form field `backup_password`) |
+| `POST` | `/settings/restore` | restore a backup (form fields `file`, `backup_password`, and admin `password` for confirmation) |
 | `POST` | `/settings/auth/toggle` | switch Require Authentication off or on (`disable`: `true` turns it off; admin `password`; admin) |
 | `GET` | `/settings/storage`, `/settings/db-health` | storage and database status |
-| `POST` | `/reports/targets/{target_id}/pdf/request` | start an asynchronous RGB PDF report |
+| `POST` | `/reports/targets/{target_id}/pdf/request` | start an asynchronous RGB PDF report; `503` with `Retry-After: 30` when the queue is full |
 | `GET` | `/reports/jobs/{job_id}` | read report status |
 | `GET` | `/reports/jobs/{job_id}/download` | download a finished report |
 | `GET` | `/reports/targets/{target_id}/pdf` | request a report directly |

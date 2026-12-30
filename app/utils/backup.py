@@ -536,6 +536,9 @@ def _extract_stream(
                 if path == MANIFEST_PATH and validate_backup_manifest((dest / path).read_bytes()) != manifest:
                     raise BackupError("Backup corrupt! Cannot be imported. (Manifest changed during extraction)")
             validator.finish()
+        # Extracted directories follow the umask, but the live TSDB must not be group-writable.
+        if (dest / "data" / "tsdb").is_dir():
+            (dest / "data" / "tsdb").chmod(0o700)
     except BackupError:
         raise
     except (tarfile.TarError, OSError, EOFError, ValueError) as exc:

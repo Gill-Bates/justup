@@ -56,6 +56,11 @@ Container options: [Environment variables](../configuration/environment.md).
 
 ## Updating
 
+!!! danger "No upgrade from 1.0.x"
+    Version 1.1.0 does not start on a 1.0.x data directory and cannot restore its
+    backups. Start 1.1.0 with a new, empty data directory and set up the instance again.
+    Keep the old data directory if you may return to the old version.
+
 For a Compose installation, first download a [backup](../features/backup.md) and
 read the [release notes](https://github.com/Gill-Bates/justup/releases). From the
 repository directory, run:

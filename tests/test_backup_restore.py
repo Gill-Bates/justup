@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import sqlite3
 import tarfile
 import threading
@@ -325,6 +326,15 @@ class TestBackupScopes:
 
 
 class TestArchiveValidation:
+    def test_extracted_tsdb_is_private_under_a_group_writable_umask(self, tmp_path: Path):
+        archive = _archive(tmp_path / "a.tar.bz2", DB_BYTES, extra=[("data/tsdb/target-1.db", b"series")])
+        previous = os.umask(0o002)
+        try:
+            extracted = backup_mod.extract_backup(archive, tmp_path / "out")
+        finally:
+            os.umask(previous)
+        assert (extracted / "tsdb").stat().st_mode & 0o777 == 0o700
+
     def test_valid_archive_extracts(self, tmp_path: Path):
         extracted = backup_mod.extract_backup(_good(tmp_path / "a.tar.bz2"), tmp_path / "out")
         assert (extracted / "sqlite" / "justup.db").read_bytes() == DB_BYTES
@@ -1435,7 +1445,7 @@ class TestCoordinatedMaintenance:
                 names = tar.getnames()
                 member = tar.extractfile("data/tsdb/target-1.db")
                 snapshot_dir = Path(out) / "snapshot"
-                snapshot_dir.mkdir()
+                snapshot_dir.mkdir(mode=0o700)
                 extracted = snapshot_dir / "target-1.db"
                 extracted.write_bytes(member.read())
                 extracted.chmod(0o600)

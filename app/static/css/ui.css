@@ -566,18 +566,9 @@ textarea.smtp-editor-frame {
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-/* Stat tiles that fill the row by their content. */
-.ui-grid--fit {
-	grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
-}
-
 @media (width <=576px) {
 	.ui-grid--quad {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-
-	.ui-grid--fit {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 }
 
@@ -621,29 +612,6 @@ textarea.smtp-editor-frame {
 	font-size: 0.9rem;
 }
 
-/* Target Detail Info Cards - matching typography (layout: .ui-grid--fit) */
-.info-cards-grid .card-body .small {
-	font-size: 0.75rem !important;
-	font-weight: 400 !important;
-}
-
-/* Compact stat strip: tiles hug their content instead of stretching to a fixed card height. */
-.info-cards-grid {
-	grid-template-columns: repeat(auto-fit, minmax(6rem, auto));
-}
-
-.info-cards-grid .card-body {
-	padding: 0.5rem 1rem;
-}
-
-
-
-.info-cards-grid .card-body .fs-4 {
-	font-size: 1.15rem !important;
-}
-
-
-
 /* =============================================
    3. COMPONENTS
    ============================================= */
@@ -679,10 +647,6 @@ textarea.smtp-editor-frame {
 /* Stat tile: value and label sit tight; after .ui-card so its gap wins by source order. */
 .card-status {
 	gap: var(--ui-stat-gap);
-}
-
-.info-cards-grid .card-body p {
-	margin-block-end: var(--ui-stat-gap);
 }
 
 /* Nested ui-card without extra padding or borders */
@@ -2280,8 +2244,7 @@ textarea.smtp-editor-frame {
 	font-variant-numeric: tabular-nums;
 }
 
-/* HTTP & Interval: neutral badge styling (no semantic colors) */
-.badge-http,
+/* Interval: neutral badge styling (no semantic colors) */
 .badge-interval {
 	background-color: var(--ui-muted-bg) !important;
 	color: var(--ui-muted-color) !important;
@@ -3085,10 +3048,6 @@ textarea.smtp-editor-frame {
 	pointer-events: auto;
 }
 
-.fade-in {
-	animation: fadeIn 0.3s ease-in;
-}
-
 @media (width <=576px) {
 	@container ju-table (width <40rem) {
 		.ui-page .targets-table>tbody>tr {
@@ -3237,16 +3196,6 @@ textarea.smtp-editor-frame {
 	}
 }
 
-@keyframes fadeIn {
-	from {
-		opacity: 0;
-	}
-
-	to {
-		opacity: 1;
-	}
-}
-
 .table-clickable tbody tr {
 	cursor: pointer;
 }
@@ -3316,10 +3265,6 @@ body.server-offline #server-offline-overlay {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.fade-in {
-		animation: none;
-	}
-
 	.card-status,
 	#app-shell {
 		transition: none;
@@ -3923,11 +3868,6 @@ main[tabindex]:focus-visible {
 	max-height: 520px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-}
-
-.ju-select-auto {
-	width: auto;
-	min-width: 110px;
 }
 
 .ju-signal-logo {

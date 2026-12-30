@@ -10,8 +10,9 @@ and storage problems need an instance administrator with access to the container
     Check that the container mounts the original data directory and that its
     `crypto/` directory has the [required ownership and permissions](configuration/environment.md#encryption-key).
     Restore the installation's original key and identity files if they are missing.
-    Do not generate a replacement: it cannot decrypt stored secrets or verify
-    backups signed with the original key.
+    Do not generate a replacement: it cannot decrypt stored secrets, including
+    those inside backups. A data directory from 1.0.x has no installation key and
+    cannot be used; see [Updating](getting-started/installation.md#updating).
 
 ??? failure "Database schema is unsupported"
     The database must be empty or match the current schema. justUp! does not
@@ -22,6 +23,11 @@ and storage problems need an instance administrator with access to the container
 ??? failure "Entrypoint aborts"
     Check that the configured user and group can write the data directory and that the
     container uses the supplied image. See [Docker](getting-started/docker.md).
+
+??? failure "Measurement storage is rejected"
+    justUp! refuses a `tsdb/` directory in the data mount that is group-writable,
+    for example after copying data with other permissions. Run `chmod go-w` on
+    that directory and restart.
 
 ## Wrong client IP in rate limits or audit log
 

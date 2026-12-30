@@ -155,7 +155,7 @@ test.describe("Public hostname field in Settings > General @public-hostname-ui",
 	test("PDF card is the third card, holds the switch and the paper size, and saves like the others", async ({ page }) => {
 		await loadPage(page, BASE);
 		const titles = page.locator("#general-settings-form .settings-card .card-header h2");
-		await expect(titles).toHaveText(["Display", "Instance", "PDF", "Access & Sessions"]);
+		await expect(titles).toHaveText(["Use UTC instead of local Time", "Instance", "PDF", "Access & Sessions"]);
 		const card = page.locator(".settings-card", { has: page.locator("#pdf_export_enabled") });
 		await expect(card.locator("h2")).toHaveText("PDF");
 		await expect(card.locator("#pdf_page_size")).toBeVisible();

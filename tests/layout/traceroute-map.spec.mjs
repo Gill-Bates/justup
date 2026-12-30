@@ -50,7 +50,8 @@ const html = (points = POINTS, totalHops = 15) => {
 const test = base.extend({
 	base: [async ({}, use) => {
 		let page = html();
-		const server = await startStaticAppServer({ root: ROOT, renderPage: () => page });
+		const flagsRoot = execFileSync(resolvePythonExecutable(ROOT), ["-c", "from gillbates_country_flags import bundled_flags_dir; print(bundled_flags_dir())"], { encoding: "utf8" }).trim();
+		const server = await startStaticAppServer({ root: ROOT, renderPage: () => page, flagsRoot });
 		try { await use({ url: server.baseUrl, setPoints: (points, totalHops) => { page = html(points, totalHops); } }); }
 		finally { await server.close(); }
 	}, { scope: "worker" }],
@@ -79,8 +80,7 @@ const measure = (page) => page.evaluate(() => {
 			const point = new DOMPoint(local.x, local.y).matrixTransform(transform);
 			const marker = markers.find((rect) => point.x >= rect.x1 && point.x <= rect.x2 && point.y >= rect.y1 && point.y <= rect.y2);
 			if (marker) return [{ segment: path.className.baseVal, point: [point.x, point.y], marker,
-				offset: path.dataset.routeOffset, layoutHits: path.dataset.markerHits, pathData: path.getAttribute("d"),
-				fromBox: path.dataset.routeFromBox, trimmedStart: path.dataset.routeTrimmedStart }];
+				pathData: path.getAttribute("d") }];
 		}
 		return [];
 	});

@@ -169,10 +169,11 @@ budget-exhausted or failed work is reported as incomplete and can resume later;
 it is not recorded as a successful run. Store context managers close native
 handles, and file-user registration covers their full open-to-close lifetime.
 There is no JSONL reader or import path.
+The `tsdb/` directories are created with mode `0700`; a group-writable directory is rejected.
 
 Deleting a target drains active TSDB operations and removes its database and side
 files before the application SQLite commit, inside the same request. A timed-out
-drain leaves data intact for retry. If files remain, the request fails with 500 and
+drain answers 503 and leaves data intact for retry. If files remain, the request fails with 500 and
 the row is rolled back. If the commit fails after file removal, the target stays
 with an empty history and the failure is logged. Fix the error before retrying the
 delete; retention needs no sweep for deleted targets.

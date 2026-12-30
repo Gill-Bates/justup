@@ -26,8 +26,8 @@
 
   // The HTML parser moves bare text out of tables, so block markers travel through the DOM as comments.
   // Comments, raw-text elements and tags are matched first so markers inside them stay untouched.
-  var BLOCK_MARKER_RE = /<!--[\s\S]*?(?:-->|$)|<(style|script|textarea|title)\b(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?<\/\1\s*>|<[a-z!\/](?:"[^"]*"|'[^']*'|[^'">])*>|(\{\{[#\/]if\s+[a-z0-9_]+\s*\}\})/gi;
-  var BLOCK_COMMENT_RE = /<!--ju-block:(\{\{[#\/]if\s+[a-z0-9_]+\s*\}\})-->/gi;
+  var BLOCK_MARKER_RE = /<!--[\s\S]*?(?:-->|$)|<(style|script|textarea|title)\b(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?<\/\1\s*>|<[a-z!/](?:"[^"]*"|'[^']*'|[^'">])*>|(\{\{[#/]if\s+[a-z0-9_]+\s*\}\})/gi;
+  var BLOCK_COMMENT_RE = /<!--ju-block:(\{\{[#/]if\s+[a-z0-9_]+\s*\}\})-->/gi;
   var DOCUMENT_TAG_RE = /<(!doctype|html|head|body)\b/i;
 
   function protectBlockMarkers(html) {

@@ -37,23 +37,23 @@ monitored hosts, no separate Grafana instance, and no external database to maint
 
 ## Getting started
 
-Requires Docker. Generate a secret key using the image, then start justUp!:
+Requires Docker. Start justUp!:
 
 ```bash
-export SECRET_KEY="$(docker run --rm --entrypoint python giiibates/justup:latest -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 docker run -d \
   --name justup \
   --init \
   -p 127.0.0.1:8000:8000 \
-  -e SECRET_KEY="$SECRET_KEY" \
   -v justup-data:/app/data \
   giiibates/justup:latest
 ```
 
 Open <http://127.0.0.1:8000>, then get the initial `admin` password with
-`docker logs justup`. The first sign-in requires a password change. Keep
-`SECRET_KEY` safe and reuse it when recreating the container so stored secrets
-remain readable.
+`docker logs justup`. The first sign-in requires a password change.
+
+justUp! creates its encryption key in the data volume on first start. Keep that
+volume when recreating the container and preserve its `crypto/` directory
+separately from backups, so stored secrets remain readable.
 
 See the [justUp! documentation](https://gill-bates.github.io/justup/) for
 Compose, reverse proxies, configuration, backups, and operations.
