@@ -11,7 +11,7 @@ Prints two GITHUB_OUTPUT lines; reasoning goes to stderr.
   moves_latest stable version and no newer stable release is published; gates 'latest'.
 A prerelease never moves 'latest'. Any parse problem fails closed (exit 1, no output).
 Usage: release-newest.py <published-tags-file> <version> <arch>...
-<arch>... are the built architectures; <version>-<arch> fragment tags are not releases.
+<arch>... are the built architectures. Ambiguous old fragment tags count as possible releases.
 """
 
 from __future__ import annotations
@@ -28,14 +28,12 @@ def suffix_key(suffix: str) -> tuple:
     return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in suffix.split("."))
 
 
-def parse(tag: str, archs: frozenset[str]):
+def parse(tag: str):
     """Return (sort key, is_prerelease), or None for a non-release tag."""
     match = VERSION_RE.match(tag)
     if not match:
         return None
     suffix = match.group(2)
-    if suffix in archs:
-        return None
     # Padded so 1.7 and 1.7.0 are one version.
     release = tuple(int(p) for p in match.group(1).split("."))
     release += (0,) * (3 - len(release))
@@ -45,13 +43,15 @@ def parse(tag: str, archs: frozenset[str]):
 
 
 def decide(published: set[str], current: str, archs: frozenset[str]) -> tuple[bool, bool, list[str], list[str]]:
-    parsed = parse(current, archs)
+    if not archs or any(not re.fullmatch(r"[a-z0-9]+", arch) for arch in archs):
+        raise ValueError("invalid architecture list")
+    parsed = parse(current)
     if parsed is None:
         raise ValueError(f"unparseable version: {current}")
     current_key, current_pre = parsed
     newer, newer_stable = [], []
     for tag in sorted(published):
-        entry = parse(tag, archs)
+        entry = parse(tag)
         if entry is None or entry[0] <= current_key:
             continue
         newer.append(tag)

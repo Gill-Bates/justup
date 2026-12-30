@@ -2328,6 +2328,27 @@ class TestRestoreBodyLimit:
 
 
 class TestScheduledBackup:
+    def test_restore_between_snapshot_and_publication_discards_stale_backup(self, env, monkeypatch):
+        from app.utils import backup_pipeline, maintenance, scheduled_backup
+
+        client, token, data_dir = env
+        headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
+        response = client.patch("/settings/backup/settings", json={"scheduled_enabled": True}, headers=headers)
+        assert response.status_code == 200
+
+        def finish_after_restore(**kwargs):
+            kwargs["destination"].write_bytes(b"old snapshot")
+            assert maintenance.begin_maintenance(timeout=1)
+            try:
+                maintenance.confirm_data_replaced()
+            finally:
+                maintenance.end_maintenance()
+
+        monkeypatch.setattr(backup_pipeline, "create_backup_file", finish_after_restore)
+        result = scheduled_backup.run_scheduled_backup(db_path=data_dir / "sqlite" / "justup.db", data_dir=data_dir)
+        assert result == {"skipped": True, "reason": "maintenance"}
+        assert list((data_dir / "backup").iterdir()) == []
+
     def test_seconds_until_next_backup_targets_0300_utc(self):
         from datetime import UTC, datetime
 

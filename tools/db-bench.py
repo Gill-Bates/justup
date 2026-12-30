@@ -34,6 +34,7 @@ import tempfile
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -46,11 +47,16 @@ NOW = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
 # Critical queries (SQL mirrors the application code; see docs/development/database-maintenance.md).
 QUERIES: dict[str, tuple[str, tuple]] = {
     "target_list_page": (
-        "SELECT * FROM targets ORDER BY CASE WHEN group_name IS NULL THEN 1 ELSE 0 END, group_name, name, id "
+        "SELECT t.*, g.name AS `group` FROM targets t LEFT JOIN groups g ON g.id = t.group_id "
+        "ORDER BY CASE WHEN g.name IS NULL THEN 1 ELSE 0 END, g.name, t.name, t.id "
         "LIMIT 50 OFFSET 100",
         (),
     ),
-    "target_list_all": ("SELECT * FROM targets ORDER BY group_name, name, id", ()),
+    "target_list_all": (
+        "SELECT t.*, g.name AS `group` FROM targets t LEFT JOIN groups g ON g.id = t.group_id "
+        "ORDER BY g.name, t.name, t.id",
+        (),
+    ),
     "alerts_by_target": (
         "SELECT * FROM alerts WHERE target_id = ? ORDER BY started_at DESC LIMIT 50 OFFSET 0",
         (17,),
@@ -58,7 +64,7 @@ QUERIES: dict[str, tuple[str, tuple]] = {
     "alerts_by_status_range": (
         "SELECT * FROM alerts WHERE started_at >= ? AND started_at <= ? AND status = ? "
         "ORDER BY started_at DESC LIMIT 50 OFFSET 0",
-        ((NOW - timedelta(days=30)).isoformat(), NOW.isoformat(), "open"),
+        ((NOW - timedelta(days=30)), NOW, "open"),
     ),
     "alerts_unfiltered_page": ("SELECT * FROM alerts WHERE 1=1 ORDER BY started_at DESC LIMIT 50 OFFSET 0", ()),
     "alerts_count_status": ("SELECT COUNT(*) FROM alerts WHERE status = ?", ("open",)),
@@ -66,41 +72,41 @@ QUERIES: dict[str, tuple[str, tuple]] = {
     "alerts_target_report_range": (
         "SELECT * FROM alerts WHERE target_id = ? AND started_at >= ? AND (ended_at <= ? OR ended_at IS NULL) "
         "ORDER BY started_at ASC",
-        (17, (NOW - timedelta(days=30)).isoformat(), NOW.isoformat()),
+        (17, (NOW - timedelta(days=30)), NOW),
     ),
     "queue_due_candidates": (
         "SELECT id, channel_type, status FROM notification_queue "
         "WHERE (status = 'pending' AND next_retry_at <= ?) OR (status = 'processing' AND updated_at < ?) "
         "ORDER BY next_retry_at, id LIMIT 50",
-        (NOW.isoformat(), (NOW - timedelta(minutes=10)).isoformat()),
+        (NOW, (NOW - timedelta(minutes=10))),
     ),
     "queue_cleanup_select": (
         "SELECT id FROM notification_queue WHERE status IN ('sent','failed') AND updated_at < ? LIMIT 1000",
-        ((NOW - timedelta(days=7)).isoformat(),),
+        ((NOW - timedelta(days=7)),),
     ),
     "queue_stats_group": ("SELECT status, COUNT(*) FROM notification_queue GROUP BY status", ()),
     "token_lookup": (
         "SELECT t.id FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? "
         "AND t.expires_at > ? AND t.max_expires_at > ? AND u.is_active = 1",
-        ("tok-5000", NOW.isoformat(), NOW.isoformat()),
+        ("tok-5000", NOW, NOW),
     ),
-    "token_expiry_delete": ("SELECT id FROM auth_tokens WHERE expires_at <= ? LIMIT 1000", (NOW.isoformat(),)),
+    "token_expiry_delete": ("SELECT id FROM auth_tokens WHERE expires_at <= ? LIMIT 1000", (NOW,)),
     "login_attempt_by_ip": ("SELECT * FROM login_attempts WHERE ip_address = ?", ("10.0.1.5",)),
     "login_cleanup": (
         "SELECT id FROM login_attempts WHERE (locked_until IS NULL OR locked_until < ?) AND last_attempt_at < ?",
-        (NOW.isoformat(), (NOW - timedelta(hours=24)).isoformat()),
+        (NOW, (NOW - timedelta(hours=24))),
     ),
     "quality_prune": (
         "SELECT ts FROM monitor_quality WHERE ts < ? LIMIT 1000",
-        ((NOW - timedelta(days=30)).isoformat(),),
+        ((NOW - timedelta(days=30)),),
     ),
     "quality_recent": (
         "SELECT * FROM monitor_quality WHERE ts >= ? ORDER BY ts DESC LIMIT 500",
-        ((NOW - timedelta(days=1)).isoformat(),),
+        ((NOW - timedelta(days=1)),),
     ),
-    "report_jobs_expired": ("SELECT job_id FROM report_jobs WHERE expires_at < ?", (NOW.isoformat(),)),
+    "report_jobs_expired": ("SELECT job_id FROM report_jobs WHERE expires_at < ?", (NOW,)),
     "report_jobs_active": ("SELECT * FROM report_jobs WHERE status IN ('pending','running')", ()),
-    "locks_expired": ("SELECT target_id FROM target_locks WHERE expires_at < ?", (NOW.isoformat(),)),
+    "locks_expired": ("SELECT target_id FROM target_locks WHERE expires_at < ?", (NOW,)),
     "pop_token_lookup": (
         "SELECT canonical_code FROM pop_locations WHERE alias_code IN (?,?,?) AND retired = 0 "
         "ORDER BY priority ASC, confidence DESC",
@@ -142,6 +148,10 @@ def populate(conn: sqlite3.Connection, scale: float) -> dict[str, int]:
     n_jobs, n_pop = int(5000 * scale), int(30_000 * scale)
     created = _ts(86400 * 90)
     with conn:
+        conn.executemany(
+            "INSERT INTO groups (name, created_at, updated_at) VALUES (?,?,?)",
+            ((f"group-{i}", created, created) for i in range(40)),
+        )
         for i in range(1, 51):
             conn.execute(
                 "INSERT INTO users (username, password_hash, created_at) VALUES (?,?,?)", (f"user{i}", "x", created)
@@ -153,11 +163,11 @@ def populate(conn: sqlite3.Connection, scale: float) -> dict[str, int]:
             )
         for i in range(n_targets):
             conn.execute(
-                "INSERT INTO targets (name, group_name, interval_seconds, retention_days, enable_ping, "
+                "INSERT INTO targets (name, group_id, interval_seconds, retention_days, enable_ping, "
                 "enable_http_check, enable_cert_expiration, host, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     f"target-{i:05d}",
-                    None if i % 10 == 0 else f"group-{i % 40}",
+                    None if i % 10 == 0 else i % 40 + 1,
                     60,
                     30,
                     1,
@@ -200,9 +210,9 @@ def populate(conn: sqlite3.Connection, scale: float) -> dict[str, int]:
                     "a@b",
                     "{}",
                     ("pending" if i % 5000 == 0 else "failed" if i % 50 == 0 else "sent"),
-                    (s := _ts(rnd.uniform(0, 86400 * 60))).isoformat(),
-                    s.isoformat(),
-                    s.isoformat(),
+                    (s := _ts(rnd.uniform(0, 86400 * 60))),
+                    s,
+                    s,
                     rnd.randint(1, n_targets),
                 )
                 for i in range(n_queue)
@@ -274,7 +284,7 @@ def populate(conn: sqlite3.Connection, scale: float) -> dict[str, int]:
         )
         conn.executemany(
             "INSERT INTO pop_import_runs (run_id, source, started_at, status) VALUES (?,?,?,?)",
-            ((f"run{i}", "iata", _ts(i * 3600).isoformat(), "success") for i in range(int(500 * scale))),
+            ((f"run{i}", "iata", _ts(i * 3600), "success") for i in range(int(500 * scale))),
         )
     conn.execute("ANALYZE")
     return {
@@ -342,11 +352,18 @@ def _proc_io() -> int:
 
 
 def run_sync_mode(mode: str, tmpdir: str | None, writes: int, seconds: float) -> dict[str, float]:
+    if mode not in {"FULL", "NORMAL"}:
+        raise ValueError(f"unsupported synchronous mode: {mode}")
     tmp = Path(tempfile.mkdtemp(prefix=f"justup-sync-{mode}-", dir=tmpdir))
     try:
-        sdb.SYNCHRONOUS_MODE = mode
         db = tmp / "bench.db"
-        conn = sdb.connect(db)
+
+        def connect() -> sqlite3.Connection:
+            conn = sdb.connect(db)
+            conn.execute(f"PRAGMA synchronous={mode}")
+            return conn
+
+        conn = connect()
         sdb.init_schema(conn)
         populate(conn, 0.05)
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -354,7 +371,7 @@ def run_sync_mode(mode: str, tmpdir: str | None, writes: int, seconds: float) ->
 
         result: dict[str, float] = {}
         # (1) single-writer throughput: one committed row per transaction, like queue/alert writes
-        c = sdb.connect(db)
+        c = connect()
         lat = []
         t0 = time.perf_counter()
         for i in range(writes):
@@ -363,7 +380,7 @@ def run_sync_mode(mode: str, tmpdir: str | None, writes: int, seconds: float) ->
                 c.execute(
                     "INSERT INTO notification_queue (notification_type, channel_type, recipient_name, recipient_address, "
                     "payload, status, next_retry_at, created_at, updated_at) VALUES ('a','email','r','a@b','{}','pending',?,?,?)",
-                    (NOW.isoformat(), NOW.isoformat(), NOW.isoformat()),
+                    (NOW, NOW, NOW),
                 )
             lat.append(time.perf_counter() - s)
         elapsed = time.perf_counter() - t0
@@ -376,56 +393,66 @@ def run_sync_mode(mode: str, tmpdir: str | None, writes: int, seconds: float) ->
         wlat: list[float] = []
         rlat: list[float] = []
         lock = threading.Lock()
+        busy_count = [0]
         wal = db.with_name(db.name + "-wal")
         wal_peak = [0]
 
         def writer(seed: int) -> None:
-            wc = sdb.connect(db)
+            wc = connect()
             rnd = random.Random(seed)
-            while not stop.is_set():
-                s = time.perf_counter()
-                try:
-                    with sdb.transaction(wc, immediate=True):
-                        wc.execute(
-                            "INSERT OR REPLACE INTO target_status (target_id, overall_status, updated_at) VALUES (?, 'up', ?)",
-                            (rnd.randint(1, 100), NOW),
-                        )
-                        wc.execute(
-                            "INSERT INTO monitor_quality (ts, score, success_ratio, state) VALUES (?,?,?,?)",
-                            (NOW + timedelta(microseconds=rnd.getrandbits(40)), 99.0, 1.0, "ok"),
-                        )
-                except sqlite3.Error:
-                    continue
-                with lock:
-                    wlat.append(time.perf_counter() - s)
-            wc.close()
+            try:
+                while not stop.is_set():
+                    s = time.perf_counter()
+                    try:
+                        with sdb.transaction(wc, immediate=True):
+                            wc.execute(
+                                "INSERT OR REPLACE INTO target_status (target_id, overall_status, updated_at) VALUES (?, 'up', ?)",
+                                (rnd.randint(1, 100), NOW),
+                            )
+                            wc.execute(
+                                "INSERT INTO monitor_quality (ts, score, success_ratio, state) VALUES (?,?,?,?)",
+                                (NOW + timedelta(microseconds=rnd.getrandbits(40)), 99.0, 1.0, "ok"),
+                            )
+                    except sqlite3.OperationalError as exc:
+                        if getattr(exc, "sqlite_errorcode", 0) & 0xFF != sqlite3.SQLITE_BUSY:
+                            raise
+                        with lock:
+                            busy_count[0] += 1
+                        continue
+                    with lock:
+                        wlat.append(time.perf_counter() - s)
+            finally:
+                wc.close()
 
         def reader() -> None:
-            rc = sdb.connect(db)
-            while not stop.is_set():
-                s = time.perf_counter()
-                rc.execute("SELECT * FROM targets ORDER BY group_name, name, id LIMIT 50").fetchall()
-                rc.execute("SELECT COUNT(*) FROM alerts WHERE status='open'").fetchone()
-                with lock:
-                    rlat.append(time.perf_counter() - s)
-            rc.close()
+            rc = connect()
+            try:
+                while not stop.is_set():
+                    s = time.perf_counter()
+                    rc.execute(*QUERIES["target_list_page"]).fetchall()
+                    rc.execute("SELECT COUNT(*) FROM alerts WHERE status='open'").fetchone()
+                    with lock:
+                        rlat.append(time.perf_counter() - s)
+            finally:
+                rc.close()
 
         cpu0, io0 = resource.getrusage(resource.RUSAGE_SELF), _proc_io()
-        threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)] + [
-            threading.Thread(target=reader) for _ in range(3)
-        ]
-        for t in threads:
-            t.start()
-        end = time.perf_counter() + seconds
-        while time.perf_counter() < end:
-            if wal.exists():
-                wal_peak[0] = max(wal_peak[0], wal.stat().st_size)
-            time.sleep(0.05)
-        stop.set()
-        for t in threads:
-            t.join()
+        with ThreadPoolExecutor(max_workers=7) as pool:
+            futures = [pool.submit(writer, i) for i in range(4)] + [pool.submit(reader) for _ in range(3)]
+            for future in futures:
+                future.add_done_callback(lambda completed: stop.set() if completed.exception() else None)
+            try:
+                end = time.perf_counter() + seconds
+                while time.perf_counter() < end and not stop.wait(0.05):
+                    if wal.exists():
+                        wal_peak[0] = max(wal_peak[0], wal.stat().st_size)
+            finally:
+                stop.set()
+            for future in futures:
+                future.result()
         cpu1, io1 = resource.getrusage(resource.RUSAGE_SELF), _proc_io()
         result["load_commits_per_s"] = len(wlat) / seconds
+        result["load_busy_errors"] = busy_count[0]
         result["load_w_p50_ms"], result["load_w_p95_ms"], result["load_w_p99_ms"] = (
             _pct(wlat, p) for p in (0.5, 0.95, 0.99)
         )

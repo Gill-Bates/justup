@@ -17,7 +17,6 @@
 
 import { 
     DOM, 
-    notify,
     createGuard,
 } from './settings.core.js';
 

@@ -62,6 +62,38 @@ def test_total_outage_does_not_carry_old_score_into_recovery():
     assert recovered.score == 55.0
 
 
+def test_quality_settings_lookup_does_not_block_the_event_loop(monkeypatch):
+    started = threading.Event()
+    release = threading.Event()
+
+    def targets():
+        started.set()
+        release.wait(3)
+        return ["https://a.example"] * 3
+
+    async def measure(_client, target, _sem):
+        return target, 10.0
+
+    async def scenario():
+        task = asyncio.create_task(quality_probe.run_quality_probe())
+        try:
+            assert await asyncio.to_thread(started.wait, 1)
+            assert not task.done()
+            release.set()
+            assert (await asyncio.wait_for(task, 3)).state == "ok"
+        finally:
+            release.set()
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    monkeypatch.setattr(quality_probe, "get_quality_targets", targets)
+    monkeypatch.setattr(quality_probe, "get_min_score", lambda: 60)
+    monkeypatch.setattr(quality_probe, "get_rtt_threshold", lambda: 1000)
+    monkeypatch.setattr(quality_probe, "_measure_target_rtt", measure)
+    asyncio.run(scenario())
+
+
 def test_quality_current_keeps_targets_and_adds_country_details(monkeypatch):
     targets = ["https://1.1.1.1:443/path", "2001:4860:4860::8888", "example.org", "8.8.8.8"]
     monkeypatch.setattr(quality_api, "get_quality_targets", lambda: targets)

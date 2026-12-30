@@ -44,6 +44,26 @@ def _reset_maintenance():
 
 
 class TestMaintenanceState:
+    def test_backup_snapshot_rejects_a_replaced_generation_before_reading(self, tmp_path):
+        from app.utils import backup_pipeline
+
+        old = maintenance.current_generation()
+        assert maintenance.begin_maintenance(timeout=1)
+        try:
+            maintenance.confirm_data_replaced()
+        finally:
+            maintenance.end_maintenance()
+        with pytest.raises(maintenance.StaleWorkError):
+            backup_pipeline.create_backup_file(
+                db_path=tmp_path / "missing.db",
+                data_dir=tmp_path,
+                destination=tmp_path / "backup.jupbackup",
+                include_metrics=False,
+                password=str(tmp_path),
+                expected_generation=old,
+            )
+        assert list(tmp_path.iterdir()) == []
+
     def test_work_is_refused_while_active_and_allowed_again_afterwards(self):
         assert maintenance.begin_maintenance(timeout=1)
         with pytest.raises(maintenance.MaintenanceActiveError), maintenance.work_section():

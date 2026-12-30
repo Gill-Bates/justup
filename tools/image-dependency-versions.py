@@ -41,9 +41,14 @@ def collect(pyproject: Path) -> list[str]:
     with pyproject.open("rb") as handle:
         project = tomllib.load(handle)["project"]
     lines = [f"python={platform.python_version()}", f"app_version={project['version']}"]
+    applicable: dict[str, bool] = {}
     for expression in project["dependencies"]:
-        name = distribution_name(expression)
-        lines.append(f"{name}={metadata.version(name)}")
+        requirement = Requirement(expression)
+        name = canonicalize_name(requirement.name)
+        active = requirement.marker is None or requirement.marker.evaluate()
+        applicable[name] = applicable.get(name, False) or active
+    for name, active in applicable.items():
+        lines.append(f"{name}={metadata.version(name) if active else 'not-applicable'}")
     return lines
 
 

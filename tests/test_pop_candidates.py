@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import subprocess
+import sys
 
 import pytest
 
 from app.db import pop_candidates, pop_lookup
 from app.db import sqlite as sqlite_db
 from app.services import geo_resolver, pop_codes, traceroute_geo
-from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import _support
 
 
 @pytest.fixture
@@ -30,6 +32,54 @@ def conn() -> sqlite3.Connection:
 
 def _key(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _tool(name, *args):
+    return subprocess.run(
+        [sys.executable, str(_support.ROOT / "tools" / name), *map(str, args)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_pop_tools_open_encoded_paths_in_read_only_mode(tmp_path):
+    db_path = tmp_path / "database #?%.db"
+    db = sqlite_db.connect(db_path)
+    try:
+        sqlite_db.init_schema(db)
+    finally:
+        sqlite_db.close_connection(db)
+    assert _tool("pop_learned_cleanup.py", db_path).returncode == 0
+    assert _tool("pop_candidate_review.py", db_path, "inspect").returncode == 0
+    assert {p.name for p in tmp_path.iterdir()} <= {db_path.name, f"{db_path.name}-wal", f"{db_path.name}-shm"}
+
+
+@pytest.mark.parametrize("reference", ["candidate", "review", "foreign_key", "mismatch", "none"])
+def test_learned_cleanup_preserves_references_and_rolls_back(tmp_path, reference):
+    db_path, backup = tmp_path / "data.db", tmp_path / "backup.db"
+    with sqlite3.connect(db_path) as db:
+        db.executescript(
+            "CREATE TABLE pop_locations (id INTEGER PRIMARY KEY, source TEXT);"
+            "CREATE TABLE pop_alias_candidates (approved_location_id INTEGER);"
+            "CREATE TABLE pop_candidate_reviews (location_id INTEGER);"
+            "CREATE TABLE child (location_id INTEGER REFERENCES pop_locations(id));"
+            "INSERT INTO pop_locations VALUES (1, 'learned');"
+        )
+        if reference == "candidate":
+            db.execute("INSERT INTO pop_alias_candidates VALUES (1)")
+        elif reference == "review":
+            db.execute("INSERT INTO pop_candidate_reviews VALUES (1)")
+        elif reference == "foreign_key":
+            db.execute("INSERT INTO child VALUES (1)")
+    ids = "1,2" if reference == "mismatch" else "1"
+    result = _tool("pop_learned_cleanup.py", db_path, "--apply", "--ids", ids, "--backup", backup)
+    assert result.returncode == (0 if reference == "none" else 1), result.stderr
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM pop_locations").fetchone()[0] == (0 if reference == "none" else 1)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    with sqlite3.connect(backup) as db:
+        assert db.execute("SELECT COUNT(*) FROM pop_locations").fetchone()[0] == 1
 
 
 def _observe(conn: sqlite3.Connection, ip: str, measurement: str, *, country: str = "DE", lat: float = 50.1) -> bool:

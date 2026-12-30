@@ -272,9 +272,9 @@ async def run_quality_probe() -> QualityResult:
         QualityResult with score, latency, success ratio, and state.
     """
     global _last_score
-    targets = get_quality_targets()
-    rtt_threshold = get_rtt_threshold()
-    min_score = get_min_score()
+    targets, rtt_threshold, min_score = await asyncio.to_thread(
+        lambda: (get_quality_targets(), get_rtt_threshold(), get_min_score())
+    )
 
     rtts: list[float] = []
 

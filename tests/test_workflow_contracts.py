@@ -70,6 +70,7 @@ def test_temporary_tag_cleanup_does_not_depend_on_artifacts():
     cleanup = RELEASE.split("  cleanup-arch-tags:", 1)[1].split("  cleanup-dockerhub-tags:", 1)[0]
     assert "download-artifact" not in cleanup
     assert "needs.meta.outputs.archs" in cleanup and "CANDIDATE_TAG" in cleanup
+    assert "fragment-${VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${arch}" in cleanup
 
 
 def test_no_trivy_result_is_defaulted_to_zero():

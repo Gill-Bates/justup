@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -680,6 +681,32 @@ def test_service_detection_confirmation_is_owner_bound_and_single_use(db_path, t
     sched.confirm_service_detection(tid, 1, preview["token"])
     with pytest.raises(LookupError):
         sched.confirm_service_detection(tid, 1, preview["token"])
+
+
+def test_maintenance_refusal_preserves_service_detection_preview(db_path, tmp_path, monkeypatch):
+    from app.utils import maintenance
+
+    tid, sched, preview, _calls = _redetect(db_path, tmp_path, monkeypatch, _svc(name="http", product="nginx"))
+    assert maintenance.begin_maintenance(timeout=1)
+    try:
+        with pytest.raises(maintenance.MaintenanceActiveError):
+            sched.confirm_service_detection(tid, 1, preview["token"])
+    finally:
+        maintenance.end_maintenance()
+    sched.confirm_service_detection(tid, 1, preview["token"])
+    assert _ports(db_path, tid)[("tcp", 25)]["service_name"] == "http"
+
+
+def test_failed_service_confirmation_rolls_back_and_keeps_preview(db_path, tmp_path, monkeypatch):
+    tid, sched, preview, _calls = _redetect(db_path, tmp_path, monkeypatch, _svc(name="http", product="nginx"))
+    with (
+        mock.patch.object(sqlite_db, "record_service_observation", side_effect=sqlite3.OperationalError("busy")),
+        pytest.raises(sqlite3.OperationalError, match="busy"),
+    ):
+        sched.confirm_service_detection(tid, 1, preview["token"])
+    assert _ports(db_path, tid)[("tcp", 25)]["service_name"] == "smtp"
+    sched.confirm_service_detection(tid, 1, preview["token"])
+    assert _ports(db_path, tid)[("tcp", 25)]["service_name"] == "http"
 
 
 def test_service_detection_rejects_stale_target_before_confirmation(db_path, tmp_path, monkeypatch):

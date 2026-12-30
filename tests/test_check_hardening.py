@@ -318,6 +318,41 @@ def test_public_dns_resolver_runs_on_the_dns_executor(monkeypatch):
 # ── TCP ports of one target: one validated resolution, bounded parallel connects ──
 
 
+def test_public_dns_awaits_cancelled_queries_after_first_answer(monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    release = threading.Event()
+
+    class Resolver:
+        def __init__(self, *, configure):
+            assert configure is False
+            self.nameservers = []
+
+        def resolve(self, _host, rdtype):
+            if self.nameservers == ["1.1.1.1"] and rdtype == "A":
+                return [mock.Mock(address="192.0.2.9")]
+            release.wait(2)
+            return []
+
+    async def scenario():
+        before = asyncio.all_tasks()
+        result = await checks.ping("cancel-test.example", timeout_seconds=4, skip_ssrf_check=True)
+        assert result.ok
+        assert asyncio.all_tasks() == before
+
+    pool = ThreadPoolExecutor(max_workers=4)
+    monkeypatch.setattr(checks, "_DNS_EXECUTOR", pool)
+    monkeypatch.setattr(checks, "_system_addresses", lambda *_args: [])
+    monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: mock.Mock(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr("dns.resolver.Resolver", Resolver)
+    try:
+        asyncio.run(scenario())
+    finally:
+        release.set()
+        pool.shutdown()
+
+
 def _stub_resolution(monkeypatch, answer: str | None, counter: list[str]):
     async def first_answer(host, **_kwargs):
         counter.append(host)

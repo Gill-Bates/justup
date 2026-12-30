@@ -406,7 +406,11 @@ class MonitorScheduler:
     ):
         self._get_conn = get_conn
         self._tsdb_dir = tsdb_dir
-        self._db_path = db_path if db_path is not None else Path(tsdb_dir).parent / "sqlite" / "justup.db"
+        self._db_path = (
+            db_path
+            if db_path is not None
+            else (Path(tsdb_dir).parent / "sqlite" / "justup.db" if tsdb_dir is not None else None)
+        )
         self._refresh_seconds = max(5, int(refresh_seconds))
         self._stop = asyncio.Event()
         self._notification_stop = asyncio.Event()
@@ -569,6 +573,7 @@ class MonitorScheduler:
             with self._epoch_lock:
                 self._run_epoch += 1
                 _RUN_EPOCH.set(self._run_epoch)
+            await self._cancel_udp_tasks()
             await self._drain_old_threads()
             # A cancelled iteration never reached its cleanup, so drop stale in-flight markers.
             self._inflight.clear()
@@ -576,6 +581,7 @@ class MonitorScheduler:
             await self._run_loop()
         finally:
             if self._task is current_task:
+                await self._cancel_udp_tasks()
                 self._task = None
 
     async def run_notification_worker(self) -> None:
@@ -638,6 +644,18 @@ class MonitorScheduler:
         if task is not None and not task.done():
             # wait() never re-raises the task's outcome (the supervisor owns and logs it).
             await asyncio.wait({task})
+        else:
+            await self._cancel_udp_tasks()
+
+    async def _cancel_udp_tasks(self) -> None:
+        tasks = [rt.udp_task for rt in self._rt.values() if rt.udp_task is not None and not rt.udp_task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for rt in self._rt.values():
+            if rt.udp_task is not None and (rt.udp_task.done() or rt.udp_task in tasks):
+                rt.udp_task = None
 
     def request_refresh(self) -> None:
         """Pick up new or changed targets on the next loop tick instead of the next refresh interval."""
@@ -689,7 +707,11 @@ class MonitorScheduler:
             raise RuntimeError("Scheduler requires UTC timestamps with timezone info")
         if self._refresh_requested or loop.time() - self._last_refresh >= self._refresh_seconds:
             self._refresh_requested = False
-            await self._refresh_targets_async(now, generation)
+            try:
+                await self._refresh_targets_async(now, generation)
+            except BaseException:
+                self._refresh_requested = True
+                raise
             self._last_refresh = loop.time()
 
         # Heartbeat to keep run active
@@ -792,7 +814,14 @@ class MonitorScheduler:
                 from ..api.quality import _target_details
                 from .quality_probe import get_quality_targets
 
-                targets = get_quality_targets()
+                def quality_details():
+                    with maintenance.work_section(generation):
+                        targets = get_quality_targets()
+                        return targets, _target_details(targets)
+
+                targets, target_details = await asyncio.to_thread(
+                    self._thread_call(self._epoch_for_thread(), quality_details)
+                )
                 event_bus.publish(
                     "quality.updated",
                     {
@@ -801,7 +830,7 @@ class MonitorScheduler:
                         "updated_at": now.isoformat(),
                         "note": "Quality score is based on recent probe runs",
                         "targets": targets,
-                        "target_details": await asyncio.to_thread(_target_details, targets),
+                        "target_details": target_details,
                     },
                 )
             with maintenance.work_section(generation):
@@ -2578,12 +2607,15 @@ class MonitorScheduler:
         generation = maintenance.current_generation() if generation is None else generation
         data_dir = self._tsdb_dir.parent
 
-        def _run_in_generation() -> None:
-            with maintenance.work_section(generation):
-                run_scheduled_backup(db_path=self._db_path, data_dir=data_dir)
-
         try:
-            await asyncio.to_thread(self._thread_call(self._epoch_for_thread(), _run_in_generation))
+            result = await asyncio.to_thread(
+                self._thread_call(self._epoch_for_thread(), run_scheduled_backup),
+                db_path=self._db_path,
+                data_dir=data_dir,
+                expected_generation=generation,
+            )
+            if result.get("skipped") and result.get("reason") in {"maintenance", "busy"}:
+                self._next_scheduled_backup_at = now + timedelta(minutes=5)
         except maintenance.MaintenanceActiveError:
             _log.debug("Scheduled backup skipped: maintenance or stale generation")
         except Exception as exc:  # noqa: BLE001 - scheduler-loop resilience boundary: log and continue

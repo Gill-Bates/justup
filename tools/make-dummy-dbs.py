@@ -17,7 +17,6 @@ Never point it at a real data directory; it refuses to overwrite an existing dat
 from __future__ import annotations
 
 import argparse
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -93,9 +92,12 @@ from pathlib import Path
 from app.db import sqlite as s
 conn = s.connect(Path(sys.argv[2]))
 s.init_schema(conn)
-conn.execute("DROP INDEX IF EXISTS idx_targets_group_id")
-conn.execute("ALTER TABLE targets DROP COLUMN group_id")
-conn.execute("ALTER TABLE targets ADD COLUMN group_name TEXT")
+columns = {row[1] for row in conn.execute("PRAGMA table_info(targets)")}
+if "group_id" in columns:
+    conn.execute("DROP INDEX IF EXISTS idx_targets_group_id")
+    conn.execute("ALTER TABLE targets DROP COLUMN group_id")
+if "group_name" not in columns:
+    conn.execute("ALTER TABLE targets ADD COLUMN group_name TEXT")
 conn.execute("PRAGMA user_version = 6")
 conn.commit()
 s.close_connection(conn)
@@ -105,7 +107,14 @@ s.close_connection(conn)
 def _make_legacy(out_dir: Path, rev: str) -> Path:
     db = out_dir / "sqlite" / "justup.db"
     with tempfile.TemporaryDirectory(prefix="justup-legacy-") as tmp:
-        archive = subprocess.run(["git", "archive", rev, "app"], cwd=ROOT, check=True, capture_output=True).stdout
+        commit = subprocess.run(
+            ["git", "rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        archive = subprocess.run(["git", "archive", commit, "app"], cwd=ROOT, check=True, capture_output=True).stdout
         subprocess.run(["tar", "-x", "-C", tmp], input=archive, check=True)
         subprocess.run([sys.executable, "-c", _LEGACY_SCRIPT, tmp, str(db)], check=True)
     conn = sqlite3.connect(db)
@@ -127,13 +136,14 @@ def main() -> int:
         parser.error(f"{target} already exists; refusing to overwrite")
     if args.kind == "legacy" and not args.rev:
         parser.error("legacy needs the pre-squash git revision (e.g. 085a8f1)")
-    args.out_dir.mkdir(parents=True, exist_ok=True)
     try:
-        db = _make_baseline(args.out_dir) if args.kind == "baseline" else _make_legacy(args.out_dir, args.rev)
-    except subprocess.CalledProcessError as exc:
-        shutil.rmtree(args.out_dir / "sqlite", ignore_errors=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".justup-dummy-", dir=target.parent) as tmp:
+            db = _make_baseline(Path(tmp)) if args.kind == "baseline" else _make_legacy(Path(tmp), args.rev)
+            target.hardlink_to(db)
+    except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"failed: {exc}\n")
-    print(db)
+    print(target)
     return 0
 
 

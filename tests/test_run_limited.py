@@ -334,6 +334,9 @@ def test_invalid_settings_are_rejected(tmp_path: Path) -> None:
     bad = _run(tmp_path, "true", JUSTUP_TEST_SLOTS="0")
     assert bad.returncode == 125 and "JUSTUP_TEST_SLOTS must be" in bad.stderr
     assert _run(tmp_path, "true", JUSTUP_TEST_WAIT="soon").returncode == 125
+    assert _run(tmp_path, "true", JUSTUP_TEST_WAIT="08").returncode == 125
+    assert _run(tmp_path, "true", JUSTUP_TEST_LOAD_WAIT="010").returncode == 125
+    assert _run(tmp_path, "true", JUSTUP_LAYOUT_WORKERS="08").returncode == 125
     assert _run(tmp_path).returncode == 1
 
 
@@ -366,6 +369,7 @@ def _adjusted(tmp_path: Path, *args: str, **extra: str) -> list[str]:
         (["pytest", "--numprocesses", "16"], ["pytest", "--numprocesses", "4"]),
         (["pytest", "-n", "2"], ["pytest", "-n", "2"]),
         (["pytest", "-n", "0"], ["pytest", "-n", "0"]),
+        (["pytest", "-n", "08"], ["pytest", "-n", "4"]),
         (["pytest", "-n", "auto"], ["pytest", "-n", "4"]),
         (["pytest", "-n", "logical"], ["pytest", "-n", "4"]),
         (["pytest", "-nauto"], ["pytest", "-n4"]),
@@ -476,6 +480,33 @@ def test_busy_machine_is_waited_for_then_run_continues(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     if "machine is busy" in result.stderr:
         assert time.monotonic() - started >= 2
+
+
+def test_signal_during_load_wait_stops_before_command_starts(tmp_path: Path) -> None:
+    wrapper = tmp_path / "run-limited.sh"
+    shutil.copy(WRAPPER, wrapper)
+    (tmp_path / "test-budget.mjs").write_text(
+        'console.log("busy=true\\nslots=1\\nrunCores=1\\npytestWorkers=1\\nnodeConcurrency=1\\nplaywrightWorkers=1");\n'
+    )
+    stderr_path = tmp_path / "stderr"
+    marker = tmp_path / "started"
+    with stderr_path.open("w+") as stderr:
+        proc = subprocess.Popen(
+            ["bash", str(wrapper), "touch", str(marker)],
+            env=_env(tmp_path, JUSTUP_TEST_LOAD_WAIT="30"),
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+        )
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if "machine is busy" in stderr_path.read_text():
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("wrapper did not enter the load wait")
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=10) == 143
+    assert not marker.exists()
 
 
 def test_nested_wrapper_call_skips_locking_but_keeps_caps(tmp_path: Path) -> None:

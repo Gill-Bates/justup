@@ -216,7 +216,7 @@ def _record_failure_notification(db_path: Path, reason: str) -> None:
             sqlite_db.close_connection(conn)
 
 
-def run_scheduled_backup(*, db_path: Path, data_dir: Path) -> dict:
+def run_scheduled_backup(*, db_path: Path, data_dir: Path, expected_generation: int | None = None) -> dict:
     """Execute one scheduled backup if enabled, updating LAST_BACKUP_AT and rolling retention."""
     if not try_acquire_backup_lock():
         _log.warning("Scheduled backup skipped: another backup is already in progress")
@@ -224,22 +224,24 @@ def run_scheduled_backup(*, db_path: Path, data_dir: Path) -> dict:
 
     tmp_dest: Path | None = None
     try:
-        conn = sqlite_db.connect(db_path)
-        try:
-            enabled, scope, retention = read_scheduled_settings(conn)
-        finally:
-            sqlite_db.close_connection(conn)
+        generation = maintenance.current_generation() if expected_generation is None else expected_generation
+        with maintenance.work_section(generation):
+            conn = sqlite_db.connect(db_path)
+            try:
+                enabled, scope, retention = read_scheduled_settings(conn)
+            finally:
+                sqlite_db.close_connection(conn)
 
-        if not enabled:
-            return {"skipped": True, "reason": "disabled"}
+            if not enabled:
+                return {"skipped": True, "reason": "disabled"}
 
-        backup_dir = backup_dir_for(data_dir)
-        disk_free = shutil.disk_usage(backup_dir).free
-        if disk_free < BACKUP_MIN_FREE_BYTES:
-            reason = f"Insufficient disk space: {disk_free // (1024 * 1024)} MiB free, need at least 100 MiB"
-            _log.error("Scheduled backup aborted: %s", reason)
-            _record_failure_notification(db_path, reason)
-            return {"ok": False, "error": reason}
+            backup_dir = backup_dir_for(data_dir)
+            disk_free = shutil.disk_usage(backup_dir).free
+            if disk_free < BACKUP_MIN_FREE_BYTES:
+                reason = f"Insufficient disk space: {disk_free // (1024 * 1024)} MiB free, need at least 100 MiB"
+                _log.error("Scheduled backup aborted: %s", reason)
+                _record_failure_notification(db_path, reason)
+                return {"ok": False, "error": reason}
 
         now = utcnow()
         filename = f"justup_backup_{now.strftime('%Y%m%d_%H%M%S')}_{os.urandom(4).hex()}{BACKUP_SUFFIX}"
@@ -253,31 +255,37 @@ def run_scheduled_backup(*, db_path: Path, data_dir: Path) -> dict:
             destination=tmp_dest,
             include_metrics=(scope == SCOPE_METRICS),
             password=password,
+            expected_generation=generation,
         )
-        tmp_dest.chmod(0o600)
-        _fsync_file_and_dir(tmp_dest)
-        tmp_dest.replace(final_dest)
-        tmp_dest = None
-        _fsync_file_and_dir(final_dest)
+        with maintenance.work_section(generation):
+            tmp_dest.chmod(0o600)
+            _fsync_file_and_dir(tmp_dest)
+            tmp_dest.replace(final_dest)
+            tmp_dest = None
+            _fsync_file_and_dir(final_dest)
 
-        size_bytes = final_dest.stat().st_size
-        conn = sqlite_db.connect(db_path)
-        try:
-            sqlite_db.set_setting(conn, SettingKeys.LAST_BACKUP_AT, now.isoformat())
-            sqlite_db.set_setting(conn, SettingKeys.BACKUP_FAILURE_EPISODE, "")
-        finally:
-            sqlite_db.close_connection(conn)
+            size_bytes = final_dest.stat().st_size
+            conn = sqlite_db.connect(db_path)
+            try:
+                sqlite_db.set_setting(conn, SettingKeys.LAST_BACKUP_AT, now.isoformat())
+                sqlite_db.set_setting(conn, SettingKeys.BACKUP_FAILURE_EPISODE, "")
+            finally:
+                sqlite_db.close_connection(conn)
 
-        deleted = cleanup_expired_backups(backup_dir, retention)
+            deleted = cleanup_expired_backups(backup_dir, retention)
         _log.info("Scheduled backup created: %s (%d bytes, %d expired deleted)", filename, size_bytes, deleted)
         return {"ok": True, "filename": filename, "size_bytes": size_bytes, "deleted_old_backups": deleted}
-    except maintenance.MaintenanceActiveError as exc:
+    except maintenance.MaintenanceActiveError:
         _log.warning("Scheduled backup postponed: restore in progress")
-        return {"skipped": True, "reason": str(exc)}
+        return {"skipped": True, "reason": "maintenance"}
     except (BackupError, OSError) as exc:
         reason = str(exc)
         _log.error("Scheduled backup failed: %s", reason)
-        _record_failure_notification(db_path, reason)
+        try:
+            with maintenance.work_section(generation):
+                _record_failure_notification(db_path, reason)
+        except maintenance.MaintenanceActiveError:
+            _log.warning("Scheduled backup failure notification skipped: restore in progress")
         return {"ok": False, "error": reason}
     finally:
         if tmp_dest is not None:

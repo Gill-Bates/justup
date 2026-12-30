@@ -137,9 +137,9 @@ def test_expired_certificate_reports_negative_remaining_time(tmp_path, monkeypat
     thread.start()
 
     async def _resolve(host, *, skip_ssrf_check):  # noqa: ARG001 - mirrors the patched signature
-        return "127.0.0.1", True
+        return ["127.0.0.1"]
 
-    monkeypatch.setattr(checks, "_resolve_probe_target", _resolve)
+    monkeypatch.setattr(checks, "_resolve_probe_addresses", _resolve)
     try:
         result = asyncio.run(checks.cert_expiration("probe.test", port, timeout_seconds=3))
     finally:
@@ -181,9 +181,9 @@ def test_expired_certificate_retry_shares_the_timeout_budget(tmp_path, monkeypat
     thread.start()
 
     async def _resolve(host, *, skip_ssrf_check):  # noqa: ARG001 - mirrors the patched signature
-        return "127.0.0.1", True
+        return ["127.0.0.1"]
 
-    monkeypatch.setattr(checks, "_resolve_probe_target", _resolve)
+    monkeypatch.setattr(checks, "_resolve_probe_addresses", _resolve)
     started = time.monotonic()
     try:
         result = asyncio.run(checks.cert_expiration("probe.test", port, timeout_seconds=1.0))
@@ -242,9 +242,9 @@ def test_unverified_retry_must_not_turn_expiry_into_ok(tmp_path, monkeypatch):
     thread.start()
 
     async def _resolve(host, *, skip_ssrf_check):  # noqa: ARG001 - mirrors the patched signature
-        return "127.0.0.1", True
+        return ["127.0.0.1"]
 
-    monkeypatch.setattr(checks, "_resolve_probe_target", _resolve)
+    monkeypatch.setattr(checks, "_resolve_probe_addresses", _resolve)
     try:
         result = asyncio.run(checks.cert_expiration("probe.test", port, timeout_seconds=3))
     finally:

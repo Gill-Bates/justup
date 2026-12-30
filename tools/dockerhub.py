@@ -24,6 +24,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HUB = "https://hub.docker.com"
@@ -33,6 +34,7 @@ GET_ATTEMPTS = 5
 VERIFY_ATTEMPTS = 12
 VERIFY_DELAY = 5
 RETRY_DELAY = 2
+MAX_PAGES = 10000
 
 
 class HubError(RuntimeError):
@@ -84,7 +86,13 @@ def login(username: str, password: str) -> str:
 
 
 def _tags_url(namespace: str, repository: str) -> str:
-    return f"{HUB}/v2/namespaces/{namespace}/repositories/{repository}/tags"
+    return f"{HUB}/v2/namespaces/{_segment(namespace)}/repositories/{_segment(repository)}/tags"
+
+
+def _segment(value: str) -> str:
+    if not value or value in {".", ".."}:
+        raise HubError("empty or relative Docker Hub path segment")
+    return urllib.parse.quote(value, safe="")
 
 
 def list_tags(namespace: str, repository: str, token: str, allow_missing_repo: bool = False) -> list[str]:
@@ -92,21 +100,33 @@ def list_tags(namespace: str, repository: str, token: str, allow_missing_repo: b
     yet and is accepted only when asked for; any other failure raises."""
     first = url = f"{_tags_url(namespace, repository)}?page_size=100"
     tags: list[str] = []
+    seen: set[str] = set()
     while url:
+        if url in seen or len(seen) >= MAX_PAGES:
+            raise HubError("Docker Hub tag pagination repeated or exceeded its limit")
+        seen.add(url)
         status, body = _get(url, token)
         if status == 404 and url == first and allow_missing_repo:
             return []
         if status != 200:
             raise HubError(f"Docker Hub tag listing returned HTTP {status} for {url}")
         page = json.loads(body)
-        tags.extend(entry["name"] for entry in page["results"])
-        url = page.get("next") or ""
+        if not isinstance(page, dict) or not isinstance(page.get("results"), list):
+            raise HubError("Docker Hub tag listing is malformed")
+        entries = page["results"]
+        if not all(isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in entries):
+            raise HubError("Docker Hub tag listing has malformed entries")
+        next_url = page.get("next")
+        if next_url is not None and not isinstance(next_url, str):
+            raise HubError("Docker Hub tag listing has a malformed next URL")
+        tags.extend(entry["name"] for entry in entries)
+        url = next_url or ""
     return tags
 
 
 def delete_tag(namespace: str, repository: str, token: str, tag: str) -> bool:
     """Delete one tag. Return False if it was already absent."""
-    status, _ = _request("DELETE", f"{_tags_url(namespace, repository)}/{tag}", token)
+    status, _ = _request("DELETE", f"{_tags_url(namespace, repository)}/{_segment(tag)}", token)
     if status in (202, 204):
         return True
     if status == 404:
@@ -116,7 +136,7 @@ def delete_tag(namespace: str, repository: str, token: str, tag: str) -> bool:
 
 def tag_exists(namespace: str, repository: str, token: str, tag: str) -> bool:
     """True if the tag is served, False on 404; any other status is an error (fail closed)."""
-    status, _ = _get(f"{_tags_url(namespace, repository)}/{tag}", token)
+    status, _ = _get(f"{_tags_url(namespace, repository)}/{_segment(tag)}", token)
     if status == 200:
         return True
     if status == 404:
@@ -126,7 +146,7 @@ def tag_exists(namespace: str, repository: str, token: str, tag: str) -> bool:
 
 def wait_for_tag_absent(namespace: str, repository: str, token: str, tag: str) -> None:
     for _ in range(VERIFY_ATTEMPTS):
-        status, _ = _request("GET", f"{_tags_url(namespace, repository)}/{tag}", token)
+        status, _ = _get(f"{_tags_url(namespace, repository)}/{_segment(tag)}", token)
         if status == 404:
             return
         if status != 200:

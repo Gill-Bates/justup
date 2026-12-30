@@ -18,18 +18,29 @@ Format (compact arrays):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.request
 from pathlib import Path
 
-BASE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/"
+BASE = (
+    "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a56bd078437bca8184e78163e5039ad19/geojson/"
+)
+SOURCE_HASHES = {
+    "ne_110m_admin_0_countries.geojson": "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f",
+    "ne_50m_populated_places_simple.geojson": "8e70756b39fae9bcdc1e332bfc510c024c5edd3a13203ffd20092ee37b61d978",
+}
 OUT = Path(__file__).resolve().parent.parent / "app/static/vendor/geo/labels.json"
 MAX_CITY_ZOOM = 6.1
 
 
 def fetch(name: str) -> dict:
+    expected_hash = SOURCE_HASHES[name]
     with urllib.request.urlopen(BASE + name, timeout=60) as resp:  # noqa: S310 - fixed https URL
-        return json.load(resp)
+        data = resp.read()
+    if hashlib.sha256(data).hexdigest() != expected_hash:
+        raise ValueError(f"Natural Earth source hash mismatch: {name}")
+    return json.loads(data)
 
 
 def main() -> None:
@@ -60,6 +71,7 @@ def main() -> None:
     for c in cities:
         c.pop()  # population only used for ordering
 
+    OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(
         json.dumps({"countries": countries, "cities": cities}, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",

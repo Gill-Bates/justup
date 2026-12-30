@@ -193,6 +193,12 @@ def test_parity_requires_every_direct_dependency(tmp_path, capsys):
     assert parity.main(["x", str(tmp_path / "t")]) == 0
 
 
+def test_parity_rejects_unverified_inapplicable_dependencies():
+    missing = {**FIELDS, "fastapi": "not-applicable"}
+    found = parity.problems({"amd64": missing, "arm64": dict(missing)}, ["fastapi"])
+    assert any("marker-aware parity is unavailable" in problem for problem in found)
+
+
 def report(vulns=(), classes=("os-pkgs",), types=(), name="justup:test-amd64", **extra):
     results = [{"Target": f"t{i}", "Class": c} for i, c in enumerate(classes)]
     for result in results:
@@ -268,6 +274,19 @@ def test_missing_report_and_wrong_target_fail(tmp_path):
     assert trivy.load(write(tmp_path, tagged), "justup:test-amd64")
 
 
+@pytest.mark.parametrize("metadata", [[], "bad", {"RepoTags": "justup:1.2"}, {"RepoDigests": [1]}])
+def test_image_reference_rejects_malformed_metadata(tmp_path, metadata, capsys):
+    path = write(tmp_path, report(name="justup:1.2", Metadata=metadata))
+    assert trivy.main(["x", "status", str(path), "--expect-ref", "justup:1.2"]) == 1
+    assert "scanner failure" in capsys.readouterr().err
+
+
+def test_image_reference_requires_exact_match(tmp_path):
+    path = write(tmp_path, report(name="justup:1.2.3", Metadata={"RepoTags": ["other/justup:1.20"]}))
+    with pytest.raises(trivy.ReportError, match="expected"):
+        trivy.load(path, "justup:1.2")
+
+
 def test_trivy_report_can_prove_non_image_scan_coverage(tmp_path):
     docs = report(classes=("lang-pkgs",), types=("pip",))
     assert trivy.load(write(tmp_path, docs), expect_type="pip")
@@ -325,6 +344,21 @@ def test_source_scan_summary_counts_real_secret_and_misconfiguration_findings(tm
     assert "No HIGH/CRITICAL vulnerabilities found" not in trivy.summary(loaded, "source")
 
 
+def test_mixed_report_includes_all_scanner_findings_and_accepts_null_lists(tmp_path):
+    content = report(["HIGH"], classes=("os-pkgs", "config", "secret"))
+    content["Results"][0]["Secrets"] = None
+    content["Results"][1]["Vulnerabilities"] = None
+    content["Results"][1]["Misconfigurations"] = [{"ID": "DS-0002", "Severity": "HIGH"}]
+    content["Results"][2]["Secrets"] = [{"RuleID": "api-key", "Severity": "CRITICAL", "Match": "secret"}]
+    loaded = trivy.load(write(tmp_path, content))
+    status = trivy.status_line(loaded)
+    summary = trivy.summary(loaded, "mixed")
+    assert "1 HIGH vulnerabilities" in status
+    assert "2 HIGH/CRITICAL secret or misconfiguration findings" in status
+    assert all(identifier in summary for identifier in ("CVE-0", "DS-0002", "api-key"))
+    assert "\tsecret" not in summary
+
+
 @pytest.fixture
 def image_handoff(monkeypatch, tmp_path):
     directory = tmp_path / "handoff"
@@ -342,6 +376,8 @@ def image_handoff(monkeypatch, tmp_path):
     identity_file.write_text(AMD64 + "\n")
     for name, value in {
         "GITHUB_SHA": record["source"],
+        "GITHUB_RUN_ID": "12345",
+        "GITHUB_RUN_ATTEMPT": "2",
         "IMAGE_ARCH": "amd64",
         "IMAGE_HANDOFF": str(directory),
         "IMAGE_ID_FILE": str(identity_file),
@@ -388,7 +424,7 @@ def test_checked_image_export_verify_and_push_preserve_identity(image_handoff, t
     assert (tmp_path / "digests" / "amd64").read_text() == ARM64
     operations = [command[2] for command in calls]
     assert operations == ["inspect", "save", "inspect", "load", "inspect", "inspect", "tag", "inspect", "push"]
-    assert ["docker", "image", "tag", AMD64, "justup/justup:1.2.3-amd64"] in calls
+    assert ["docker", "image", "tag", AMD64, "justup/justup:fragment-1.2.3-12345-2-amd64"] in calls
 
 
 @pytest.mark.parametrize(
@@ -410,6 +446,16 @@ def test_checked_image_rejects_changed_archive_before_loading(image_handoff):
     (directory / "image.tar").write_bytes(b"substituted image")
     assert release_image.main(["verify"]) == 1
     assert calls == []
+
+
+def test_checked_image_exposes_safe_failure_reasons(image_handoff, monkeypatch, capfd):
+    directory, _record, _calls, _state = image_handoff
+    (directory / "image.tar").write_bytes(b"changed")
+    assert release_image.main(["verify"]) == 1
+    assert "Image archive hash differs" in capfd.readouterr().out
+    monkeypatch.delenv("IMAGE_ARCH")
+    assert release_image.main(["verify"]) == 1
+    assert "missing IMAGE_ARCH" in capfd.readouterr().out
 
 
 def test_checked_image_rejects_loaded_or_retagged_identity_before_push(image_handoff, tmp_path):
@@ -458,7 +504,7 @@ def test_checked_image_malformed_push_never_records_a_digest(image_handoff, tmp_
     _directory, _record, calls, state = image_handoff
     state["push_output"] = response
     assert release_image.main(["push"]) == 1
-    assert calls[-1] == ["docker", "image", "push", "justup/justup:1.2.3-amd64"]
+    assert calls[-1] == ["docker", "image", "push", "justup/justup:fragment-1.2.3-12345-2-amd64"]
     assert not (tmp_path / "digests").exists()
     captured = capfd.readouterr()
     assert ARM64 not in captured.out
@@ -468,9 +514,10 @@ def test_checked_image_malformed_push_never_records_a_digest(image_handoff, tmp_
 def test_checked_image_failed_push_does_not_accept_a_digest_in_error_output(image_handoff, tmp_path, capfd):
     _directory, _record, _calls, state = image_handoff
     state["push_failure"] = True
+    state["push_output"] = "secret-registry-token"
     assert release_image.main(["push"]) == 1
     assert not (tmp_path / "digests").exists()
-    assert ARM64 not in capfd.readouterr().out
+    assert "secret-registry-token" not in capfd.readouterr().out
 
 
 @pytest.fixture
@@ -495,6 +542,21 @@ def test_docs_scan_proves_exact_normalized_package_versions(docs_scan_inputs, ca
     frozen, evidence, _result = docs_scan_inputs
     docs_pipeline.scan(frozen, evidence)
     assert "2 exact packages covered; 0 blocking, 0 unfixed HIGH/CRITICAL" in capsys.readouterr().out
+
+
+def test_docs_scan_accepts_null_vulnerabilities(docs_scan_inputs, capsys):
+    frozen, evidence, result = docs_scan_inputs
+    result["Vulnerabilities"] = None
+    evidence.write_text(json.dumps({"Results": [result]}))
+    docs_pipeline.scan(frozen, evidence)
+    assert "0 blocking, 0 unfixed" in capsys.readouterr().out
+
+
+def test_docs_scan_requires_versioned_ignore_file(docs_scan_inputs):
+    frozen, evidence, _result = docs_scan_inputs
+    (frozen.parent / ".trivyignore").unlink()
+    with pytest.raises(FileNotFoundError):
+        docs_pipeline.scan(frozen, evidence)
 
 
 @pytest.mark.parametrize("mismatch", ["missing", "wrong-version", "wrong-package", "wrong-target", "wrong-type"])
@@ -875,14 +937,18 @@ def test_nmap_release_assets_reject_a_repeated_architecture(monkeypatch, tmp_pat
 
 def test_nmap_release_assets_abort_on_a_failed_signature(monkeypatch, tmp_path):
     source, digest, files = release_inputs(tmp_path)
+    homes = []
 
-    def reject(*_args):
+    def reject(_archive, _signature, _keyfile, homedir):
+        assert homedir.is_dir()
+        homes.append(homedir)
         raise ValueError("Nmap signature is invalid or was made by an untrusted key: x")
 
     monkeypatch.setattr(nmap_release, "verify_signature", reject)
     with pytest.raises(ValueError, match="untrusted key"):
         nmap_release.release_assets("7.993", source, tmp_path / "out", digest, IMAGE_REF, files)
     assert not (tmp_path / "out").exists()
+    assert homes and not homes[0].exists()
 
 
 @pytest.mark.parametrize("image_ref", ["justup/justup:latest", "justup@sha256:abc", ""])
@@ -895,6 +961,12 @@ def test_nmap_release_assets_require_an_image_digest_reference(tmp_path, image_r
 def test_nmap_download_refuses_non_https_urls(tmp_path):
     with pytest.raises(ValueError, match="non-HTTPS"):
         nmap_release.download("http://nmap.org/dist/x", tmp_path / "x", limit=10)
+
+
+def test_nmap_download_refuses_https_downgrade_redirect():
+    request = nmap_release.urllib.request.Request("https://nmap.org/dist/file")
+    with pytest.raises(ValueError, match="non-HTTPS"):
+        nmap_release.HttpsRedirect().redirect_request(request, None, 302, "Found", {}, "http://nmap.org/dist/file")
 
 
 def test_nmap_cli_reports_usage_and_errors(capsys):
@@ -1057,3 +1129,58 @@ def test_nmap_worker_check_reads_the_dynamic_section_of_an_elf():
     tags = check.dynamic_tags(Path(sys.executable).resolve().read_bytes())
     assert 1 in tags  # DT_NEEDED
     assert 5 in tags  # DT_STRTAB
+
+
+def test_nmap_worker_elf_interpreter_and_truncation_checks():
+    check = load("verify-nmap-worker")
+    image = bytearray(256)
+    check.struct.pack_into("<Q", image, 32, 64)
+    check.struct.pack_into("<HH", image, 54, 56, 1)
+    check.struct.pack_into("<IIQQQQQQ", image, 64, check.PT_INTERP, 0, 120, 0, 0, 8, 8, 1)
+    image[120:128] = b"/bin/sh\0"
+    assert check.elf_interpreter(bytes(image)) == "/bin/sh"
+    with pytest.raises(check.CheckError):
+        check.elf_interpreter(image[:40])
+    damaged = bytearray(image)
+    for kind, offset, _size in check.program_headers(image):
+        if kind == check.PT_INTERP:
+            damaged[offset] = 0
+            break
+    with pytest.raises(check.CheckError, match="interpreter"):
+        check.elf_interpreter(bytes(damaged))
+
+
+def test_nmap_worker_capabilities_require_all_ids_and_inheritable_caps(monkeypatch):
+    check = load("verify-nmap-worker")
+    worker = {
+        "Uid": "10001 10001 10001 10001",
+        "Gid": "10001 10001 10001 10001",
+        "NoNewPrivs": "1",
+        **dict.fromkeys(("CapEff", "CapPrm", "CapInh", "CapAmb"), f"{check.NET_RAW:x}"),
+    }
+    web = {
+        "Uid": "1000 1000 1000 1000",
+        "Gid": "1000 1000 1000 1000",
+        "NoNewPrivs": "1",
+        **dict.fromkeys(("CapEff", "CapPrm", "CapInh", "CapAmb"), "0"),
+    }
+    monkeypatch.setattr(check, "processes", lambda: {"worker": worker, "web": web})
+    check.check_capabilities()
+    for key, bad in (("Uid", "10001 0 10001 10001"), ("Gid", "10001 10001 0 10001"), ("CapInh", "0")):
+        original = worker[key]
+        worker[key] = bad
+        with pytest.raises(check.CheckError):
+            check.check_capabilities()
+        worker[key] = original
+
+
+def test_nmap_worker_rejects_duplicate_processes(tmp_path, monkeypatch):
+    check = load("verify-nmap-worker")
+    for pid in ("10", "11"):
+        process = tmp_path / pid
+        process.mkdir()
+        (process / "cmdline").write_bytes(b"python\0-m\0app.services.nmap_worker\0")
+    monkeypatch.setattr(check, "Path", lambda path: tmp_path if path == "/proc" else Path(path))
+    monkeypatch.setattr(check, "_status", lambda _pid: {})
+    with pytest.raises(check.CheckError, match="multiple worker"):
+        check.processes()

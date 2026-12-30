@@ -136,7 +136,99 @@ def test_scheduled_backup_receives_the_configured_database(tmp_path, monkeypatch
     run = mock.Mock()
     monkeypatch.setattr(scheduled_backup, "run_scheduled_backup", run)
     asyncio.run(sched._run_scheduled_backup(utcnow()))
-    run.assert_called_once_with(db_path=db_path, data_dir=tmp_path)
+    run.assert_called_once_with(db_path=db_path, data_dir=tmp_path, expected_generation=mock.ANY)
+
+
+def test_scheduled_backup_retries_after_maintenance(tmp_path, monkeypatch):
+    from app.utils import scheduled_backup
+
+    sched = scheduler.MonitorScheduler(get_conn=lambda: None, tsdb_dir=tmp_path / "tsdb")
+    now = utcnow()
+    sched._next_scheduled_backup_at = now - timedelta(seconds=1)
+    monkeypatch.setattr(
+        scheduled_backup, "run_scheduled_backup", lambda **_kwargs: {"skipped": True, "reason": "maintenance"}
+    )
+    asyncio.run(sched._run_scheduled_backup(now))
+    assert sched._next_scheduled_backup_at == now + timedelta(minutes=5)
+
+
+def test_stop_cancels_and_joins_background_udp_task(tmp_path):
+    async def scenario():
+        sched = scheduler.MonitorScheduler(get_conn=lambda: None, tsdb_dir=tmp_path / "tsdb")
+        started = asyncio.Event()
+        ended = asyncio.Event()
+
+        async def scan():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.set()
+
+        rt = scheduler.TargetRuntime(next_due=utcnow())
+        sched._rt[1] = rt
+        rt.udp_task = asyncio.create_task(scan())
+        await started.wait()
+        await sched.stop()
+        assert ended.is_set() and rt.udp_task is None
+
+    asyncio.run(scenario())
+
+
+def test_restart_cancels_previous_background_udp_task(tmp_path):
+    async def scenario():
+        sched = scheduler.MonitorScheduler(get_conn=lambda: None, tsdb_dir=tmp_path / "tsdb")
+        started = asyncio.Event()
+        ended = asyncio.Event()
+
+        async def scan():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.set()
+
+        async def run_loop():
+            assert ended.is_set() and rt.udp_task is None
+
+        rt = scheduler.TargetRuntime(next_due=utcnow())
+        sched._rt[1] = rt
+        rt.udp_task = asyncio.create_task(scan())
+        await started.wait()
+        sched._register_run = mock.Mock()
+        sched._run_loop = run_loop
+        await sched.run()
+
+    asyncio.run(scenario())
+
+
+def test_failed_refresh_remains_requested(tmp_path):
+    async def scenario():
+        sched = scheduler.MonitorScheduler(get_conn=lambda: None, tsdb_dir=tmp_path / "tsdb")
+        sched.request_refresh()
+        sched._refresh_targets_async = mock.AsyncMock(side_effect=RuntimeError("refresh failed"))
+        with pytest.raises(RuntimeError, match="refresh failed"):
+            await sched._run_iteration(asyncio.get_running_loop())
+        assert sched._refresh_requested
+
+    asyncio.run(scenario())
+
+
+def test_certificate_check_runs_once_across_availability_retries(db_path, tmp_path, monkeypatch):
+    tid = _target(db_path, enable_ping=True, enable_cert_expiration=True, max_retries=1)
+    sched = _sched(db_path, tmp_path)
+    sched._refresh_targets(utcnow())
+    ping = mock.AsyncMock(side_effect=[checks.CheckResult(ok=False, detail="timeout"), checks.CheckResult(ok=True)])
+    cert = mock.AsyncMock(return_value=checks.CheckResult(ok=True, value={"remaining_days": 10.0}))
+    monkeypatch.setattr(scheduler, "MAX_BACKOFF_SECONDS", 0)
+    with (
+        mock.patch.object(checks, "ping", ping),
+        mock.patch.object(checks, "cert_expiration", cert),
+        mock.patch.object(scheduler.tsdb_db, "append_points"),
+    ):
+        asyncio.run(sched._run_target(tid, utcnow()))
+    assert ping.await_count == 2
+    assert cert.await_count == 1
 
 
 def test_status_write_failure_defers_alert(db_path, tmp_path):

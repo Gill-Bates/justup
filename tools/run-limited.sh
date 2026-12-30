@@ -92,6 +92,7 @@ function main() {
     wait_for_calm_machine
     finalize_environment "$@"
     build_prefix
+    exit_if_signalled
     run_command
 }
 
@@ -110,7 +111,7 @@ function validate_settings() {
     local name value
     for name in JUSTUP_TEST_WAIT JUSTUP_TEST_LOAD_WAIT; do
         value="${!name:-0}"
-        if [[ ! "$value" =~ ^[0-9]{1,7}$ ]]; then
+        if [[ ! "$value" =~ ^(0|[1-9][0-9]{0,6})$ ]]; then
             printf "Error: %s must be a non-negative integer, got '%s'\n" "$name" "$value" >&2
             exit 125
         fi
@@ -131,7 +132,7 @@ function load_budget() {
         case "$key" in
         busy) BUSY="$value" ;;
         slots | runCores | pytestWorkers | nodeConcurrency | playwrightWorkers)
-            [[ "$value" =~ ^[0-9]+$ ]] || continue
+            [[ "$value" =~ ^[1-9][0-9]{0,5}$ ]] || continue
             case "$key" in
             slots) SLOTS="$value" ;;
             runCores) CPUS="$value" ;;
@@ -164,7 +165,10 @@ function finalize_environment() {
     adjust_command "$@"
     if [[ -z "$layout" ]]; then
         layout="$PW_WORKERS"
-    elif [[ "$layout" =~ ^[0-9]+$ ]] && (( layout > PW_WORKERS )); then
+    elif [[ ! "$layout" =~ ^[1-9][0-9]{0,3}$ ]]; then
+        printf "Error: JUSTUP_LAYOUT_WORKERS must be a positive integer, got '%s'\n" "$layout" >&2
+        exit 125
+    elif (( layout > PW_WORKERS )); then
         printf "Note: JUSTUP_LAYOUT_WORKERS=%s lowered to %s\n" "$layout" "$PW_WORKERS" >&2
         layout="$PW_WORKERS"
     fi
@@ -298,7 +302,7 @@ function cap_workers() {
     local value="$1" cap="$2"
     if [[ "$value" == "0" ]]; then
         printf '0'
-    elif [[ "$value" =~ ^[0-9]+$ ]] && (( value <= cap )); then
+    elif [[ "$value" =~ ^[1-9][0-9]{0,5}$ ]] && (( value <= cap )); then
         printf '%s' "$value"
     else
         if [[ "$value" =~ ^[0-9]+$ ]]; then
@@ -344,7 +348,9 @@ function scan_slots() {
         HELD=$((HELD + 1))
         base="${file%.lock}"
         recorded="$(cat -- "$base.n" 2>/dev/null)"
-        if [[ "$recorded" =~ ^[0-9]+$ ]] && (( recorded >= 1 && recorded < LIMIT )); then
+        if [[ ! "$recorded" =~ ^[1-9][0-9]{0,5}$ ]]; then
+            LIMIT=1
+        elif (( recorded < LIMIT )); then
             LIMIT="$recorded"
         fi
     done
@@ -371,7 +377,6 @@ function acquire_slot() {
                     if flock -n 9; then
                         printf '%s\n' "$SLOTS" >"$LOCK_DIR/slot-$index.n"
                         exec 8>&-
-                        trap - INT TERM
                         exit_if_signalled
                         printf "run-limited: acquired test slot %s of %s\n" "$((index + 1))" "$LIMIT" >&2
                         return 0
@@ -457,6 +462,7 @@ function group_alive() {
 # SIGINT ignored, so a forwarded SIGINT would not reach every command.
 function on_signal() {
     RECEIVED_SIGNAL="$1"
+    [[ -n "$CHILD_PID" ]] || return
     stop_group TERM
     if [[ -z "$WATCHDOG_PID" ]]; then
         ( sleep "$STOP_GRACE_SECONDS"; kill -KILL -- "-$CHILD_PID" 2>/dev/null ) 8>&- 9>&- &
@@ -491,10 +497,14 @@ function run_command() {
     local status
     trap 'on_signal TERM' TERM
     trap 'on_signal INT' INT
+    exit_if_signalled
     # Own session = own process group, so cleanup reaches browsers and stub apps but nothing else.
     # fds 8/9 are closed for the child: a leaked daemon must not keep the slot after the wrapper ends.
     setsid "${CGROUP_PREFIX[@]}" "${PREFIX[@]}" "${CMD[@]}" <&0 8>&- 9>&- &
     CHILD_PID=$!
+    if [[ -n "$RECEIVED_SIGNAL" ]]; then
+        on_signal "$RECEIVED_SIGNAL"
+    fi
     wait "$CHILD_PID"
     status=$?
     while kill -0 "$CHILD_PID" 2>/dev/null; do

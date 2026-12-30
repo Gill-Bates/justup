@@ -51,10 +51,17 @@ def test_unparseable_current_version_fails_closed():
         release_newest.decide(set(), "latest", ARCHS)
 
 
-def test_suffix_outside_the_matrix_is_a_prerelease_not_a_fragment():
-    # Only the built architectures are fragments; anything else counts as a
-    # release, which can only block pruning, never allow it.
+def test_architecture_suffix_is_conservatively_treated_as_a_possible_release():
     assert _decide(["1.9.2-armv7"], "1.9.1") == (False, True)
+    assert _decide(["1.9.2-amd64"], "1.9.1") == (False, True)
+
+
+def test_run_specific_fragments_cannot_be_confused_with_prereleases():
+    tags = ["1.7.0-rc.1", "fragment-1.7.0-rc.1-123-1-amd64", "fragment-1.7.0-rc.1-123-1-arm64"]
+    assert _decide(tags, "1.7.0-rc.1") == (True, False)
+    assert _decide(tags, "1.7.0-rc.2") == (True, False)
+    assert _decide(["1.7.0-rc.2-amd64"], "1.7.0-rc.1") == (False, False)
+    assert _decide([], "1.7.0-amd64") == (True, False)
 
 
 def test_main_requires_architectures(tmp_path, capsys):

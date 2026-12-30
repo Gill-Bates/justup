@@ -119,7 +119,9 @@ def scan(frozen: Path, evidence: Path) -> None:
             raise ValueError("Scanner failure: expected all-packages evidence is missing")
         for package in packages:
             actual.add((normalized(package["Name"]), package["Version"]))
-        vulnerabilities = result.get("Vulnerabilities", [])
+        vulnerabilities = result.get("Vulnerabilities")
+        if vulnerabilities is None:
+            vulnerabilities = result["Vulnerabilities"] = []
         if not isinstance(vulnerabilities, list) or not all(isinstance(item, dict) for item in vulnerabilities):
             raise ValueError("Scanner failure: malformed vulnerability evidence")
     if expected - actual:
@@ -150,7 +152,6 @@ def scan(frozen: Path, evidence: Path) -> None:
 
 
 def main() -> int:
-    sys.stdout.reconfigure(line_buffering=True)
     print_header(Path(__file__), __doc__, AUTHOR, HELP_URL)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)

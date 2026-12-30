@@ -62,8 +62,10 @@ def processes() -> dict[str, dict[str, str]]:
         except OSError:
             continue
         if b"app.services.nmap_worker" in argv:
+            require("worker" not in found, "multiple worker processes")
             found["worker"] = status
         elif argv[:3] == [b"python", b"-m", b"app"]:
+            require("web" not in found, "multiple web processes")
             found["web"] = status
     return found
 
@@ -72,10 +74,13 @@ def check_capabilities() -> None:
     seen = processes()
     require({"worker", "web"} <= seen.keys(), f"processes not found: {sorted(seen)}")
     worker, web = seen["worker"], seen["web"]
-    require(int(worker["Uid"].split()[0]) == WORKER_UID, worker["Uid"])
+    for key in ("Uid", "Gid"):
+        worker_ids = [int(value) for value in worker[key].split()]
+        web_ids = [int(value) for value in web[key].split()]
+        require(worker_ids == [WORKER_UID] * 4, (key, worker[key]))
+        require(len(web_ids) == 4 and len(set(web_ids)) == 1 and web_ids[0] not in (0, WORKER_UID), (key, web[key]))
     web_uid = int(web["Uid"].split()[0])
-    require(web_uid not in (0, WORKER_UID), web["Uid"])
-    for key in ("CapEff", "CapPrm", "CapAmb"):
+    for key in ("CapEff", "CapPrm", "CapInh", "CapAmb"):
         require(int(worker[key], 16) == NET_RAW, (key, worker[key]))
         require(int(web[key], 16) == 0, (key, web[key]))
     require(worker["NoNewPrivs"] == "1" and web["NoNewPrivs"] == "1", "no_new_privs missing")
@@ -85,19 +90,41 @@ def check_capabilities() -> None:
 ELF_MACHINE = {"amd64": 62, "arm64": 183}
 
 
-DT_RPATH, DT_RUNPATH, DT_NULL, PT_DYNAMIC = 15, 29, 0, 2
+DT_RPATH, DT_RUNPATH, DT_NULL, PT_DYNAMIC, PT_INTERP = 15, 29, 0, 2, 3
 
 
-def dynamic_tags(image: bytes) -> set[int]:
-    """DT_* tags of an ELF64 little-endian file (the dynamic section, found via the program headers)."""
+def program_headers(image: bytes) -> list[tuple[int, int, int]]:
+    require(len(image) >= 64, "truncated ELF header")
     phoff, phentsize, phnum = struct.unpack_from("<Q", image, 32)[0], *struct.unpack_from("<HH", image, 54)
-    tags: set[int] = set()
+    require(phentsize >= 56 and phnum > 0 and phoff + phentsize * phnum <= len(image), "invalid ELF program headers")
+    headers = []
     for index in range(phnum):
         kind, _flags, offset, _vaddr, _paddr, filesz, _memsz, _align = struct.unpack_from(
             "<IIQQQQQQ", image, phoff + index * phentsize
         )
+        require(offset + filesz <= len(image), "ELF segment exceeds file")
+        headers.append((kind, offset, filesz))
+    return headers
+
+
+def elf_interpreter(image: bytes) -> str:
+    interpreters = [(offset, size) for kind, offset, size in program_headers(image) if kind == PT_INTERP]
+    require(len(interpreters) == 1, "nmap must have exactly one ELF interpreter")
+    offset, size = interpreters[0]
+    value = image[offset : offset + size]
+    require(len(value) > 1 and value[-1:] == b"\0" and b"\0" not in value[:-1], "invalid ELF interpreter")
+    interpreter = value[:-1].decode("utf-8")
+    require(Path(interpreter).is_absolute(), "ELF interpreter must be an absolute path")
+    return interpreter
+
+
+def dynamic_tags(image: bytes) -> set[int]:
+    """DT_* tags of an ELF64 little-endian file (the dynamic section, found via the program headers)."""
+    tags: set[int] = set()
+    for kind, offset, filesz in program_headers(image):
         if kind != PT_DYNAMIC:
             continue
+        require(filesz % 16 == 0, "invalid ELF dynamic section")
         for position in range(offset, offset + filesz, 16):
             tag = struct.unpack_from("<q", image, position)[0]
             if tag == DT_NULL:
@@ -110,8 +137,13 @@ def check_binary(arch: str) -> None:
     """Shipped nmap: ELF64 for this architecture, loader present, every library resolvable, probes found."""
     image = Path("/usr/bin/nmap").read_bytes()
     header = image[:20]
-    require(header[:4] == b"\x7fELF" and header[4] == 2 and header[5] == 1, "nmap is not a little-endian ELF64")
+    require(
+        len(header) == 20 and header[:4] == b"\x7fELF" and header[4] == 2 and header[5] == 1,
+        "nmap is not a little-endian ELF64",
+    )
     require(struct.unpack_from("<H", header, 18)[0] == ELF_MACHINE[arch], f"nmap is not built for {arch}")
+    interpreter = elf_interpreter(image)
+    require(Path(interpreter).is_file(), f"nmap ELF interpreter not found: {interpreter}")
     require(not {DT_RPATH, DT_RUNPATH} & dynamic_tags(image), "nmap carries an RPATH/RUNPATH")
     libs = subprocess.run(["ldd", "/usr/bin/nmap"], capture_output=True, text=True, check=False, timeout=30)
     require(libs.returncode == 0 and "not found" not in libs.stdout, libs.stdout + libs.stderr)

@@ -55,6 +55,20 @@ def test_list_error_on_later_page_aborts(monkeypatch):
         dockerhub.list_tags("ns", "repo", "t")
 
 
+def test_list_rejects_cycles_without_returning_partial_tags(monkeypatch):
+    second = f"{TAGS}?page=2"
+    _script(monkeypatch, [(200, _page(["a"], second)), (200, _page(["b"], second))])
+    with pytest.raises(dockerhub.HubError, match="pagination"):
+        dockerhub.list_tags("ns", "repo", "t")
+
+
+def test_list_rejects_unbounded_pagination(monkeypatch):
+    monkeypatch.setattr(dockerhub, "MAX_PAGES", 2)
+    _script(monkeypatch, [(200, _page(["a"], f"{TAGS}?page=2")), (200, _page(["b"], f"{TAGS}?page=3"))])
+    with pytest.raises(dockerhub.HubError, match="pagination"):
+        dockerhub.list_tags("ns", "repo", "t")
+
+
 def test_list_404_first_page_only_when_allowed(monkeypatch):
     _script(monkeypatch, [(404, b"")])
     assert dockerhub.list_tags("ns", "repo", "t", allow_missing_repo=True) == []
@@ -98,8 +112,22 @@ def test_delete_other_status_raises(monkeypatch):
         dockerhub.delete_tag("ns", "repo", "t", "1.0.0")
 
 
+def test_path_segments_are_encoded_and_relative_segments_rejected(monkeypatch):
+    calls = _script(monkeypatch, [(204, b"")])
+    assert dockerhub.delete_tag("ns/x", "repo?x", "t", "tag/other")
+    assert calls == [("DELETE", "https://hub.docker.com/v2/namespaces/ns%2Fx/repositories/repo%3Fx/tags/tag%2Fother")]
+    with pytest.raises(dockerhub.HubError):
+        dockerhub.tag_exists("ns", "repo", "t", "..")
+
+
 def test_wait_polls_until_404(monkeypatch):
     calls = _script(monkeypatch, [(200, b""), (200, b""), (404, b"")])
+    dockerhub.wait_for_tag_absent("ns", "repo", "t", "1.0.0")
+    assert len(calls) == 3
+
+
+def test_wait_retries_transient_errors(monkeypatch):
+    calls = _script(monkeypatch, [(429, b""), (503, b""), (404, b"")])
     dockerhub.wait_for_tag_absent("ns", "repo", "t", "1.0.0")
     assert len(calls) == 3
 
@@ -111,7 +139,7 @@ def test_wait_fails_when_tag_stays_visible(monkeypatch):
 
 
 def test_wait_fails_on_unexpected_status(monkeypatch):
-    _script(monkeypatch, [(500, b"")])
+    _script(monkeypatch, [(403, b"")])
     with pytest.raises(dockerhub.HubError):
         dockerhub.wait_for_tag_absent("ns", "repo", "t", "1.0.0")
 

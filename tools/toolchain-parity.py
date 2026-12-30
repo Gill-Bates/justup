@@ -79,6 +79,11 @@ def problems(recorded: dict[str, dict[str, str]], required: list[str]) -> list[s
         found.extend(
             f"{arch}: required field '{name}' is missing or empty" for name in required if not versions.get(name)
         )
+        found.extend(
+            f"{arch}: required field '{name}' is not applicable; marker-aware parity is unavailable"
+            for name in required
+            if versions.get(name) == "not-applicable"
+        )
     names = sorted({name for versions in recorded.values() for name in versions})
     for name in names:
         if name in ARCH_SPECIFIC_FIELDS:

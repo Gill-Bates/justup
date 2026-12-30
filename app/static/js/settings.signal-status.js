@@ -27,7 +27,6 @@ const apiFetch = window.apiFetch;
 
 // Dependency injection for circular dependency resolution
 let _signalUnlinkFn = null;
-let _signalSelectModeFn = null;
 let pendingForcedRefresh = false;
 
 /**
@@ -38,13 +37,8 @@ export function setUnlinkHandler(fn) {
     _signalUnlinkFn = fn;
 }
 
-/**
- * Set the mode selection handler (called from initSignal in signal-actions.js)
- * @param {Function} fn
- */
-export function setSelectModeHandler(fn) {
-    _signalSelectModeFn = fn;
-}
+/** Retained for callers of the former mode-selection hook. */
+export function setSelectModeHandler() {}
 
 /**
  * Initialize Signal status module
@@ -106,7 +100,6 @@ export async function loadSignalStatus({ forceRefresh = false } = {}) {
             }
             
             const status = await resp.json();
-            let badges = '';
 
             // Defensive fallbacks for backend field name variations
             const accounts = status.registered_accounts || status.accounts || [];
@@ -147,11 +140,11 @@ export async function loadSignalStatus({ forceRefresh = false } = {}) {
             var badgeHtml;
             
             if (errorMsg) {
-                badgeHtml = JuStatusDot.html('danger', 'Offline', { title: errorMsg });
+                badgeHtml = window.JuStatusDot.html('danger', 'Offline', { title: errorMsg });
             } else if (registered) {
-                badgeHtml = JuStatusDot.html('success', 'Linked');
+                badgeHtml = window.JuStatusDot.html('success', 'Linked');
             } else if (reachable) {
-                badgeHtml = JuStatusDot.html('warning', 'Not linked', { title: 'signal-cli ready but no account linked' });
+                badgeHtml = window.JuStatusDot.html('warning', 'Not linked', { title: 'signal-cli ready but no account linked' });
                 
                 // Reset UI to show setup options - only if not busy and no flow active
                 if (!isSignalBusy()) {
@@ -166,7 +159,7 @@ export async function loadSignalStatus({ forceRefresh = false } = {}) {
                     }
                 }
             } else {
-                badgeHtml = JuStatusDot.html('neutral', 'Unavailable');
+                badgeHtml = window.JuStatusDot.html('neutral', 'Unavailable');
             }
 
             container.innerHTML = badgeHtml;

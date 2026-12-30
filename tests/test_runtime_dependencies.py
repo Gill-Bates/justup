@@ -376,6 +376,28 @@ def test_installed_versions_are_read_for_expression_and_url_requirements(tmp_pat
     assert "packaging>=24" not in "".join(lines), "requirement expressions must not be used as keys"
 
 
+def test_installed_versions_evaluate_markers_in_the_image(tmp_path, monkeypatch):
+    tool = _load_tool("image-dependency-versions.py")
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        '[project]\nname = "x"\nversion = "1"\n'
+        "dependencies = [\"missing; python_version < '2'\", "
+        "\"packaging; python_version < '2'\", \"packaging; python_version >= '3'\"]\n",
+        encoding="utf-8",
+    )
+    calls = []
+
+    def installed_version(name):
+        calls.append(name)
+        return "26.4"
+
+    monkeypatch.setattr(tool.metadata, "version", installed_version)
+    values = dict(line.split("=", 1) for line in tool.collect(pyproject))
+    assert values["missing"] == "not-applicable"
+    assert values["packaging"] == "26.4"
+    assert calls == ["packaging"]
+
+
 def test_release_workflow_uses_the_name_parsing_script():
     text = RELEASE_WORKFLOW.read_text(encoding="utf-8")
     assert "tools/image-dependency-versions.py" in text

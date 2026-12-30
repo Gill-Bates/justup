@@ -81,17 +81,27 @@ def load(
             ):
                 raise ReportError(f"{path}: missing or invalid {kind} package inventory")
     for result in results:
-        for field in ("Misconfigurations", "Secrets"):
+        for field in ("Misconfigurations", "Secrets", "Vulnerabilities"):
             source = result.get(field, [])
+            if source is None:
+                result[field] = []
+                continue
             if not isinstance(source, list) or not all(isinstance(finding, dict) for finding in source):
                 raise ReportError(f"{path}: malformed {field} in target {result.get('Target')!r}")
-        vulnerabilities = result.get("Vulnerabilities", [])
-        if not isinstance(vulnerabilities, list) or not all(isinstance(v, dict) for v in vulnerabilities):
-            raise ReportError(f"{path}: malformed Vulnerabilities in target {result.get('Target')!r}")
     if expect_ref:
-        metadata = report.get("Metadata") or {}
-        names = [report.get("ArtifactName"), *(metadata.get("RepoTags") or []), *(metadata.get("RepoDigests") or [])]
-        if not any(isinstance(n, str) and expect_ref in n for n in names):
+        metadata = report.get("Metadata")
+        if metadata is None:
+            metadata = {}
+        if not isinstance(metadata, dict):
+            raise ReportError(f"{path}: malformed Metadata")
+        names = [report.get("ArtifactName")]
+        for field in ("RepoTags", "RepoDigests"):
+            refs = metadata.get(field)
+            if refs is not None:
+                if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
+                    raise ReportError(f"{path}: malformed Metadata.{field}")
+                names.extend(refs)
+        if expect_ref not in names:
             raise ReportError(f"{path}: report describes {report.get('ArtifactName')!r}, expected {expect_ref!r}")
     return report
 
@@ -100,35 +110,47 @@ def findings(report: dict) -> list[dict]:
     return [v for r in report["Results"] for v in r.get("Vulnerabilities", []) if v.get("Severity") in GATED]
 
 
+def source_findings(report: dict) -> list[dict]:
+    return [
+        finding
+        for result in report["Results"]
+        for field in ("Misconfigurations", "Secrets")
+        for finding in result.get(field, [])
+        if finding.get("Severity") in GATED
+    ]
+
+
 def status_line(report: dict) -> str:
-    if any(result.get("Class") == "config" for result in report["Results"]):
-        source = [
-            finding
-            for result in report["Results"]
-            for field in ("Misconfigurations", "Secrets")
-            for finding in result.get(field, [])
-            if finding.get("Severity") in GATED
-        ]
-        return f"Source security: {len(source)} HIGH/CRITICAL secret or misconfiguration findings"
     rows = findings(report)
+    source = source_findings(report)
+    has_source = any(result.get("Class") == "config" for result in report["Results"]) or bool(source)
     critical = sum(v["Severity"] == "CRITICAL" for v in rows)
     high = len(rows) - critical
-    if not rows:
-        return "✅ No HIGH/CRITICAL vulnerabilities found"
-    return f"⚠️ {critical} CRITICAL, {high} HIGH vulnerabilities"
+    vulnerability_status = (
+        f"⚠️ {critical} CRITICAL, {high} HIGH vulnerabilities" if rows else "✅ No HIGH/CRITICAL vulnerabilities found"
+    )
+    if not has_source:
+        return vulnerability_status
+    source_status = f"Source security: {len(source)} HIGH/CRITICAL secret or misconfiguration findings"
+    return f"{source_status}; {vulnerability_status}" if rows else source_status
 
 
 def summary(report: dict, label: str) -> str:
     lines = [f"### Trivy Scan Results ({label})"]
     rows = findings(report)
-    if not rows:
-        return "\n".join([*lines, status_line(report)])
-    lines += ["```"]
-    lines += [
-        f"{v['Severity']}\t{v.get('VulnerabilityID')}\t{v.get('PkgName')}\t{v.get('InstalledVersion')}"
-        for v in rows[:MAX_ROWS]
-    ]
-    lines += ["```"]
+    source = source_findings(report)
+    lines.append(status_line(report))
+    if rows:
+        lines += ["```"]
+        lines += [
+            f"{v['Severity']}\t{v.get('VulnerabilityID')}\t{v.get('PkgName')}\t{v.get('InstalledVersion')}"
+            for v in rows[:MAX_ROWS]
+        ]
+        lines += ["```"]
+    if source:
+        lines += ["```"]
+        lines += [f"{v['Severity']}\t{v.get('ID') or v.get('RuleID') or 'unknown'}" for v in source[:MAX_ROWS]]
+        lines += ["```"]
     return "\n".join(lines)
 
 

@@ -281,7 +281,7 @@ export function initPublicEgress(root = document) {
                 if (cachedNote) cachedNote.hidden = !(data && data.cached === true);
                 if (proxyNote) proxyNote.hidden = !(data && data.proxy_env);
             }
-        } catch (_error) {
+        } catch {
             // The "Lookup failed" badge already says it; no extra detail line.
             failed = true;
         } finally {
@@ -318,7 +318,7 @@ export function initPublicEgress(root = document) {
                 icon.textContent = 'check';
                 setTimeout(() => { icon.textContent = 'content_copy'; }, COPY_FEEDBACK_MS);
             }
-        } catch (_error) {
+        } catch {
             live.textContent = 'Copying the ' + label + ' address failed.';
         }
     });

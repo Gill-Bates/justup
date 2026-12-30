@@ -165,20 +165,47 @@ def dir_stats(root: Path) -> dict:
     return {"files": files, "logical_bytes": logical, "disk_bytes": blocks}
 
 
-def _child(q, fn, args):
-    t0, c0 = time.perf_counter(), time.process_time()
-    out = fn(*args)
-    q.put((out, time.perf_counter() - t0, time.process_time() - c0, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
+def _child(receiver, sender, fn, args):
+    receiver.close()
+    try:
+        t0, c0 = time.perf_counter(), time.process_time()
+        out = fn(*args)
+        sender.send(
+            (
+                out,
+                time.perf_counter() - t0,
+                time.process_time() - c0,
+                resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            )
+        )
+    finally:
+        sender.close()
 
 
 def run_phase(fn, *args) -> dict:
     """Run ``fn`` in a forked child so wall time, CPU time and peak RSS belong to that phase only."""
     ctx = mp.get_context("fork")
-    q = ctx.Queue()
-    p = ctx.Process(target=_child, args=(q, fn, args))
+    receiver, sender = ctx.Pipe(duplex=False)
+    p = ctx.Process(target=_child, args=(receiver, sender, fn, args))
     p.start()
-    out, wall, cpu, rss = q.get()
-    p.join()
+    sender.close()
+    try:
+        while not receiver.poll(0.1):
+            if p.exitcode is not None:
+                raise RuntimeError(f"Benchmark child exited without a result (exit code {p.exitcode})")
+        try:
+            out, wall, cpu, rss = receiver.recv()
+        except EOFError as exc:
+            p.join()
+            raise RuntimeError(f"Benchmark child exited without a result (exit code {p.exitcode})") from exc
+        p.join()
+        if p.exitcode != 0:
+            raise RuntimeError(f"Benchmark child exited with code {p.exitcode}")
+    finally:
+        receiver.close()
+        if p.is_alive():
+            p.terminate()
+            p.join()
     return {"result": out, "wall_s": round(wall, 3), "cpu_s": round(cpu, 3), "peak_rss_mb": round(rss / 1024, 1)}
 
 
@@ -217,8 +244,8 @@ def _codec_row(name: str, comp, decomp, blob: bytes) -> dict:
         "codec": name,
         "ratio": round(len(blob) / len(packed), 2),
         "saving_pct": round(100 * (1 - len(packed) / len(blob)), 1),
-        "compress_MBps": round(len(blob) / ct / 1e6, 1),
-        "decompress_MBps": round(len(blob) / dt / 1e6, 1),
+        "compress_MBps": round(len(blob) / ct / 1e6, 1) if ct else "n/a",
+        "decompress_MBps": round(len(blob) / dt / 1e6, 1) if dt else "n/a",
     }
 
 

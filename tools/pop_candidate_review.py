@@ -53,7 +53,7 @@ def main() -> int:
     if not args.db.is_file():
         parser.error("database file does not exist")
     mode = "ro" if args.action == "inspect" else "rw"
-    conn = sqlite3.connect(f"file:{args.db.resolve()}?mode={mode}", uri=True, timeout=5)
+    conn = sqlite3.connect(f"{args.db.resolve().as_uri()}?mode={mode}", uri=True, timeout=5)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")

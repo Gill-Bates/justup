@@ -24,7 +24,9 @@ import hashlib
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -81,12 +83,23 @@ def latest_release(page: str) -> str:
     return versions[0]
 
 
-def open_https(url: str, timeout: int):
-    """Open a fixed https://nmap.org or svn.nmap.org URL; any other scheme is refused."""
-    if not url.startswith("https://"):
+def require_https(url: str) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError(f"refusing non-HTTPS URL: {url}")
+
+
+class HttpsRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_https(url: str, timeout: int):
+    """Open an HTTPS URL and reject redirects to other schemes."""
+    require_https(url)
     request = urllib.request.Request(url, headers={"User-Agent": "justUp-Nmap-build/1"})  # noqa: S310 # https only
-    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 # https only, checked above
+    return urllib.request.build_opener(HttpsRedirect()).open(request, timeout=timeout)
 
 
 def download(url: str, path: Path, *, limit: int) -> str:
@@ -215,7 +228,8 @@ def release_assets(
         raise ValueError(
             f"source archive hash {actual} differs from the hash the images were built with {expected_sha256}"
         )
-    verify_signature(archive, signature, keyfile, output.parent / f".{output.name}-gnupg")
+    with tempfile.TemporaryDirectory(prefix="justup-nmap-gpg-") as temp_dir:
+        verify_signature(archive, signature, keyfile, Path(temp_dir))
     source_url = f"{DIST}/{name}"
     architectures: list[str] = []
     for path in provenance_files:

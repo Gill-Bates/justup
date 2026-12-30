@@ -1107,7 +1107,7 @@ jobs:
 
   # always(): a failed or cancelled build or manifest leaves temporary tags on Docker
   # Hub that nothing else would remove. The tags are derived from the version, the
-  # matrix architectures and this run (fragments <version>-<arch>, the run-specific
+  # matrix architectures and this run (run-specific fragment tags, the run-specific
   # candidate), never from artifacts that a failed upload could have lost. A tag that
   # does not exist is fine; any other deletion error fails the job and stays visible.
   cleanup-arch-tags:
@@ -1151,7 +1151,7 @@ jobs:
           read -ra archs <<< "$ARCHS"
           tags=("$CANDIDATE_TAG")
           for arch in "${archs[@]}"; do
-            tags+=("${VERSION}-${arch}")
+            tags+=("fragment-${VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${arch}")
           done
           echo "Deleting temporary tags (if present): ${tags[*]}"
           python3 tools/dockerhub.py delete "${tags[@]}"

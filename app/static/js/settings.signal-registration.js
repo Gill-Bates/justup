@@ -37,7 +37,6 @@ import {
     maskPhone,
     autoSetProfileName,
     ensureSignalEnabled,
-    getCurrentQrBlobUrl,
     setCurrentQrBlobUrl,
     revokeCurrentQrBlobUrl
 } from './settings.signal-core.js';
@@ -165,9 +164,8 @@ export async function signalGenerateQrCode() {
 
 /**
  * Load QR code for linking to existing Signal account
- * @param {string} number - Phone number for the QR code
  */
-export async function signalLoadQrCode(number) {
+export async function signalLoadQrCode() {
     if (isSignalBusy()) return;
     
     return qrCodeGuard.guard(async () => {

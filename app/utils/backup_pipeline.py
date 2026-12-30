@@ -55,7 +55,13 @@ _CLEANUP_STATEMENTS = (
 
 
 def create_backup_file(
-    *, db_path: Path, data_dir: Path, destination: Path, include_metrics: bool, password: str
+    *,
+    db_path: Path,
+    data_dir: Path,
+    destination: Path,
+    include_metrics: bool,
+    password: str,
+    expected_generation: int | None = None,
 ) -> None:
     """Write an encrypted, signed backup to ``destination``; on any failure nothing is left there.
 
@@ -65,7 +71,7 @@ def create_backup_file(
         work = Path(work_name)
         files = {APP_DB_MEMBER: work / "justup.db"}
         # A work section keeps a restore from swapping the files while they are being read
-        with maintenance.work_section():
+        with maintenance.work_section(expected_generation):
             database = files[APP_DB_MEMBER]
             if not db_path.is_file():
                 raise BackupError("Backup failed: application database data/sqlite/justup.db is missing")
