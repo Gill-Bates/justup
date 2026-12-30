@@ -346,7 +346,6 @@ def test_whatweb_logs_do_not_leak_url_secrets(caplog):
 
 def test_run_capped_kills_a_process_that_floods_stdout_or_stderr():
     import sys
-    import time
 
     for stream in ("stdout", "stderr"):
         code = f"import sys,time\nwhile True: sys.{stream}.write('x'*65536); sys.{stream}.flush()"

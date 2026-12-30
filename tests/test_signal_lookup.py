@@ -6,10 +6,6 @@
 #
 
 # ruff: noqa: SLF001
-#
-# tests/test_signal_lookup.py
-# Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
-#
 
 """Recipient number lookup: retry on a false negative, failures are not "not registered", and logging."""
 

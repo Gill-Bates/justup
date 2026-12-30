@@ -12,20 +12,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from tests._modal_html import divs_with_class
+from tests._modal_html import divs_with_class, modal_chunks, modal_templates
 
 _REPO = Path(__file__).resolve().parent.parent
 _APP = _REPO / "app"
-
-
-def _modal_templates() -> list[Path]:
-    return [p for p in (_APP / "templates").rglob("*.html") if divs_with_class(p.read_text(encoding="utf-8"), "modal")]
-
-
-def _modal_blocks(text: str) -> list[str]:
-    """Split a template into one chunk per modal root element."""
-    starts = [offset for offset, _, _ in divs_with_class(text, "modal")]
-    return [text[s:e] for s, e in zip(starts, [*starts[1:], len(text)], strict=True)]
 
 
 def test_modal_discovery_matches_class_tokens_in_any_order() -> None:
@@ -39,7 +29,7 @@ def test_modal_discovery_matches_class_tokens_in_any_order() -> None:
 
 
 def test_modals_exist() -> None:
-    assert _modal_templates()
+    assert modal_templates()
 
 
 def test_backdrop_dismissal_is_disabled_centrally() -> None:
@@ -50,7 +40,7 @@ def test_backdrop_dismissal_is_disabled_centrally() -> None:
 
 def test_no_modal_overrides_static_backdrop_or_escape() -> None:
     # A per-modal attribute would silently re-enable backdrop dismissal or disable Escape.
-    for path in _modal_templates():
+    for path in modal_templates():
         for _, tag, _ in divs_with_class(path.read_text(encoding="utf-8"), "modal"):
             assert 'data-bs-backdrop="true"' not in tag and "data-bs-backdrop='true'" not in tag, f"{path.name}: {tag}"
             assert 'data-bs-keyboard="false"' not in tag, f"{path.name}: {tag}"
@@ -83,17 +73,13 @@ def test_native_dialogs_are_not_used_without_a_cancel_policy() -> None:
             )
 
 
-def test_every_modal_has_aria_name_and_visible_close_controls() -> None:
-    for path in _modal_templates():
-        for block in _modal_blocks(path.read_text(encoding="utf-8")):
-            ident = divs_with_class(block, "modal")[0][1]
-            assert "aria-labelledby=" in ident, f"{path.name}: {ident}"
+def test_every_modal_has_visible_close_controls() -> None:
+    for path in modal_templates():
+        for ident, block in modal_chunks(path.read_text(encoding="utf-8")):
             header_close = re.search(
                 r'<button\b[^>]*\bbtn-close\b[^>]*data-bs-dismiss="modal"[^>]*>', block, re.DOTALL
             ) or re.search(r'<button\b[^>]*data-bs-dismiss="modal"[^>]*\bbtn-close\b[^>]*>', block, re.DOTALL)
-            assert header_close and "aria-label=" in header_close.group(0), (
-                f"{path.name}: no labelled X button in {ident}"
-            )
+            assert header_close, f"{path.name}: no X button in {ident}"
             footer = re.search(r'<div class="modal-footer[^"]*">(.*?)</div>\s*</div>', block, re.DOTALL)
             assert footer and re.search(r'data-bs-dismiss="modal"[^>]*>\s*(Cancel|Close)\b', footer.group(1)), (
                 f"{path.name}: no visible Cancel/Close text button in {ident}"

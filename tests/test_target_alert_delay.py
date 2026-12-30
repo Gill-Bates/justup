@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
@@ -79,10 +78,6 @@ def _rows(path: Path, sql: str, params: tuple = ()) -> list[tuple]:
         return [tuple(r) for r in conn.execute(sql, params).fetchall()]
     finally:
         conn.close()
-
-
-def _sha(directory: Path) -> dict[str, str]:
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(directory.iterdir()) if p.is_file()}
 
 
 def _init(path: Path) -> None:

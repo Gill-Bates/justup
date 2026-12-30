@@ -52,7 +52,7 @@
 	if (ackAll) {
 		ackAll.addEventListener('click', async function () {
 			if (ackAll.disabled) return;
-			const ok = await window.confirmAction({ title: 'Acknowledge all alerts', message: 'All open alerts are acknowledged, not only the filtered ones. They stay open until they are resolved.', confirmLabel: 'Acknowledge all' });
+			const ok = await window.confirmAction({ title: 'Acknowledge all alerts', message: 'All open alerts are acknowledged, not only the filtered ones. Ongoing ones stay open until recovery; recovered ones are resolved.', confirmLabel: 'Acknowledge all' });
 			if (ok) post('/alerts/acknowledge-all', 'Failed to acknowledge alerts', 'Acknowledge all failed:', ackAll);
 		});
 	}

@@ -22,45 +22,11 @@ from app.services.notifications import delivery_policy as policy
 from app.services.notifications import spooler as spooler_mod
 from app.services.notifications.spooler import NotificationSpooler
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests import test_spooler_resilience as _base
+from tests.test_spooler_resilience import Clock, _spooler
 
 VALIDITY = policy.MESSAGE_VALIDITY_SECONDS
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
-        self.sleeps: list[float] = []
-
-    def __call__(self) -> datetime:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.sleeps.append(seconds)
-        self.now += timedelta(seconds=seconds)
-
-    def advance(self, seconds: float) -> None:
-        self.now += timedelta(seconds=seconds)
-
-
-@pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
-    c = Clock()
-    monkeypatch.setattr(spooler_mod, "_utcnow", c)
-    monkeypatch.setattr(spooler_mod.time, "sleep", c.sleep)
-    return c
-
-
-@pytest.fixture
-def db_path(tmp_path: Path) -> Path:
-    path = tmp_path / "spool.db"
-    boot = sqlite_db.connect(path)
-    sqlite_db.init_schema(boot)
-    sqlite_db.close_connection(boot)
-    return path
-
-
-def _spooler(db_path: Path) -> NotificationSpooler:
-    return NotificationSpooler(lambda: sqlite_db.connect(db_path))
+clock, db_path = _base.clock, _base.db_path
 
 
 def _row(db_path: Path, queue_id: int) -> tuple[str, str | None]:

@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Release helpers: verify-manifest.py, toolchain-parity.py and trivy-report.py."""
+"""Release and pipeline helpers in tools/, and the Dockerfile and docker-build.yml contracts they rely on."""
 
 from __future__ import annotations
 
@@ -22,23 +22,27 @@ from pathlib import Path
 import pytest
 from packaging.markers import default_environment
 
-if importlib.util.find_spec("gillbates_ci_toolkit") is None:
-    _stub = types.ModuleType("gillbates_ci_toolkit")
+ROOT = Path(__file__).resolve().parent.parent
 
-    class _GateError(Exception):
+
+@pytest.fixture(autouse=True)
+def _toolkit_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the optional ``ci`` extra, toolchain-parity runs against a minimal stand-in."""
+    if importlib.util.find_spec("gillbates_ci_toolkit") is not None:
+        return
+
+    class GateError(Exception):
         pass
 
-    def _compare_toolchains(observations, *, architectures, fields):
+    def compare_toolchains(observations, *, architectures, fields):
         for field in fields:
-            values = {observations[arch][field] for arch in architectures}
-            if len(values) > 1:
-                raise _GateError(f"mismatch on {field}")
+            if len({observations[arch][field] for arch in architectures}) > 1:
+                raise GateError(f"mismatch on {field}")
 
-    _stub.GateError = _GateError
-    _stub.compare_toolchains = _compare_toolchains
-    sys.modules["gillbates_ci_toolkit"] = _stub
-
-ROOT = Path(__file__).resolve().parent.parent
+    stub = types.ModuleType("gillbates_ci_toolkit")
+    stub.GateError = GateError
+    stub.compare_toolchains = compare_toolchains
+    monkeypatch.setitem(sys.modules, "gillbates_ci_toolkit", stub)
 
 
 def load(name: str):

@@ -50,7 +50,7 @@ def clean_env(monkeypatch, tmp_path):
 def test_missing_variables_give_the_documented_defaults():
     cfg = load_config()
     assert (cfg.host, cfg.port, cfg.log_level) == ("0.0.0.0", 8000, "INFO")  # noqa: S104 - documented default
-    defaults = Config(*(cfg.base_dir, cfg.db_path, cfg.tsdb_dir, cfg.data_dir))
+    defaults = Config(cfg.base_dir, cfg.db_path, cfg.tsdb_dir, cfg.data_dir)
     assert (defaults.host, defaults.port, defaults.log_level) == (cfg.host, cfg.port, cfg.log_level)
 
 
@@ -60,13 +60,6 @@ def test_explicit_values_are_used(clean_env):
     clean_env.setenv("LOG_LEVEL", "warning")
     cfg = load_config()
     assert (cfg.host, cfg.port, cfg.log_level) == ("127.0.0.1", 9090, "WARNING")
-
-
-def test_invalid_log_level_falls_back_to_the_default(clean_env, caplog):
-    clean_env.setenv("LOG_LEVEL", "LOUD")
-    with caplog.at_level(logging.WARNING, logger="app.utils.config"):
-        assert load_config().log_level == "INFO"
-    assert "LOG_LEVEL" in caplog.text
 
 
 @pytest.mark.parametrize("raw", ["1", "80", "65535"])

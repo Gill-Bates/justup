@@ -5,8 +5,8 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-# Regression tests for the external DB/middleware/models review (DB-REVIEW.md).
-#
+"""Regression tests for the external DB/middleware/models review."""
+
 # ruff: noqa: SLF001
 from __future__ import annotations
 

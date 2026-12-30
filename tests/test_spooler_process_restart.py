@@ -146,17 +146,34 @@ def _all_sent(db: Path) -> bool:
     return len(rows) == 3 and all(r[0] == "sent" for r in rows)
 
 
+def _all_attempted(db: Path) -> bool:
+    if not db.exists():
+        return False
+    try:
+        with closing(sqlite3.connect(db, timeout=5)) as conn:
+            rows = conn.execute("SELECT retry_count FROM notification_queue").fetchall()
+    except sqlite3.OperationalError:  # the child has not created the schema yet
+        return False
+    return len(rows) == 3 and all(r[0] >= 1 for r in rows)
+
+
 def test_killed_process_is_replaced_and_every_mail_arrives_exactly_once(tmp_path: Path):
     script = tmp_path / "child.py"
     script.write_text(CHILD)
     db = tmp_path / "queue.db"
     port = _free_port()
 
-    first = _spawn(script, db, port, enqueue=True, seconds=30)  # server down: connection refused
-    time.sleep(2.5)
-    assert first.poll() is None, "first process ended early"
-    first.send_signal(signal.SIGKILL)
-    first.wait(timeout=5)
+    first = _spawn(script, db, port, enqueue=True, seconds=90)  # server down: connection refused
+    try:
+        deadline = time.monotonic() + 60
+        while not _all_attempted(db):
+            assert first.poll() is None, "first process ended early"
+            assert time.monotonic() < deadline, "first process did not attempt all three mails"
+            time.sleep(0.1)
+        assert first.poll() is None, "first process ended early"
+    finally:
+        first.send_signal(signal.SIGKILL)
+        first.communicate(timeout=5)
 
     server = DummySmtp(port)
     try:
@@ -183,6 +200,7 @@ def test_killed_process_is_replaced_and_every_mail_arrives_exactly_once(tmp_path
     gaps = [b - a for a, b in zip(server.starts, server.starts[1:], strict=False)]
     assert min(gaps) >= 0.3 - 0.1  # configured min_interval_seconds=0.3 minus connect-latency jitter
 
-    rows = sqlite3.connect(db).execute("SELECT status, retry_count FROM notification_queue").fetchall()
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute("SELECT status, retry_count FROM notification_queue").fetchall()
     assert [r[0] for r in rows] == ["sent"] * 3
     assert all(r[1] >= 1 for r in rows)  # they failed while the server was down, then recovered

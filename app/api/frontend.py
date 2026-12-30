@@ -1188,7 +1188,7 @@ def _alerts_panel_context(
         page_size=page_size,
     )
 
-    unacknowledged_count = sqlite_db.count_unacknowledged_open_alerts(conn)
+    unacknowledged_count = sqlite_db.count_alerts_awaiting_acknowledgement(conn)
 
     alerts = [row_to_alert_dict(row) for row in alerts_rows]
 

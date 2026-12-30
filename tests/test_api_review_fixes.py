@@ -213,8 +213,6 @@ def test_pdf_request_answers_503_when_the_queue_is_full(conn, monkeypatch, tmp_p
 
 @pytest.mark.parametrize(("handed_over", "expected"), [(False, "failed"), (True, "pending")])
 def test_pdf_request_cancellation_marks_only_unsubmitted_job(conn, monkeypatch, tmp_path, handed_over, expected):
-    from types import SimpleNamespace
-
     reports = importlib.import_module("app.api.reports")
     tid = _target(conn, "cancel")
     user = _mk_user(conn, "u", admin=False)
@@ -363,7 +361,6 @@ def test_downtime_history_fragment_rejects_inverted_range(conn, monkeypatch, sin
 
 
 def test_notification_queue_endpoints_call_spooler_off_event_loop(conn, monkeypatch):
-    from app.api import settings
     from app.services.notifications import spooler as spooler_module
 
     class FakeSpooler:
@@ -592,7 +589,14 @@ def test_welcome_task_wait_is_cancelled_on_shutdown(monkeypatch):
 
     # Long bound: only a shutdown signal can terminate the wait in time.
     monkeypatch.setattr(targets, "_NOTIFICATION_MAINTENANCE_WAIT_SECONDS", 3600.0)
-    targets._notification_shutdown.clear()
+    waiting = threading.Event()
+
+    class ObservedEvent(threading.Event):
+        def wait(self, timeout=None):
+            waiting.set()
+            return super().wait(timeout)
+
+    monkeypatch.setattr(targets, "_notification_shutdown", ObservedEvent())
     assert maintenance.begin_maintenance(timeout=1)
     try:
         target_id, task_id = 1, "shutdown"
@@ -602,7 +606,7 @@ def test_welcome_task_wait_is_cancelled_on_shutdown(monkeypatch):
             target=lambda: targets._notify_recipients_background_sync(Path("unused.db"), target_id, task_id, "T", {1})
         )
         worker.start()
-        time.sleep(0.2)  # let it enter the wait
+        assert waiting.wait(5), "welcome task never entered the wait"
         targets.signal_notification_shutdown()
         worker.join(5)
         assert not worker.is_alive(), f"welcome task did not stop on shutdown (status={status})"
@@ -1938,6 +1942,19 @@ def test_recheck_signal_parallel_calls_share_one_lookup(conn, monkeypatch):
         r = client.post(f"/recipients/{rid}/recheck-signal")
         results.append((r.status_code, r.json()))
 
+    waiting = threading.Semaphore(0)
+
+    class ObservedEvent(threading.Event):
+        def wait(self, timeout=None):
+            waiting.release()
+            return super().wait(timeout)
+
+    class ObservedFlight(recipients._SignalFlight):
+        def __init__(self) -> None:
+            super().__init__()
+            self.done = ObservedEvent()
+
+    monkeypatch.setattr(recipients, "_SignalFlight", ObservedFlight)
     threads = [threading.Thread(target=run) for _ in range(3)]
     threads[0].start()
     for _ in range(200):
@@ -1946,10 +1963,11 @@ def test_recheck_signal_parallel_calls_share_one_lookup(conn, monkeypatch):
         time.sleep(0.01)
     for t in threads[1:]:
         t.start()
-    time.sleep(0.2)
+    followers_waiting = [waiting.acquire(timeout=5) for _ in threads[1:]]
     release.set()
     for t in threads:
         t.join(10)
+    assert followers_waiting == [True, True]
     assert results == [(200, {"registered": False})] * 3
     assert calls == [_RECHECK_PHONE]
     assert recipients._SIGNAL_FLIGHTS == {}
@@ -2100,7 +2118,6 @@ def test_cache_uptime_does_not_overwrite_scheduler_value(conn):
 
 def test_about_page_probes_signal_cli_once_and_caches_failure(conn, monkeypatch):
     import subprocess
-    from types import SimpleNamespace
 
     calls = []
 
@@ -2123,7 +2140,6 @@ def test_about_page_probes_signal_cli_once_and_caches_failure(conn, monkeypatch)
 
 def test_about_page_reprobes_signal_cli_after_ttl(monkeypatch):
     import subprocess
-    from types import SimpleNamespace
 
     calls = []
     monkeypatch.setattr(
@@ -2236,71 +2252,6 @@ def _fail_on_second_set_setting(monkeypatch):
     monkeypatch.setattr(sqlite_db, "set_setting", flaky)
 
 
-@pytest.mark.parametrize(
-    ("path", "valid", "invalid", "keys"),
-    [
-        ("/settings/signal/template", "down", "up", _TEMPLATE_KEYS["signal"]),
-        ("/settings/smtp/template", "subject", "html", _TEMPLATE_KEYS["smtp"]),
-    ],
-)
-def test_template_update_with_one_invalid_field_saves_nothing(conn, path, valid, invalid, keys):
-    from app.utils.constants import SettingKeys
-
-    keys = tuple(getattr(SettingKeys, k.upper(), k) for k in keys)
-    client = _client(conn, settings.router, user=_mk_user(conn, "adm", admin=True))
-    resp = client.post(path, json={valid: "valid text", invalid: "   "})
-    assert resp.status_code == 400
-    assert [sqlite_db.get_setting(conn, k, None) for k in keys] == [None, None]
-
-
-@pytest.mark.parametrize(
-    ("path", "body", "keys"),
-    [
-        (
-            "/settings/signal/template",
-            {"down": "d", "up": "u"},
-            _TEMPLATE_KEYS["signal"],
-        ),
-        (
-            "/settings/smtp/template",
-            {"subject": "s", "html": "<p>h</p>"},
-            _TEMPLATE_KEYS["smtp"],
-        ),
-    ],
-)
-def test_template_update_write_failure_rolls_back_first_field(conn, monkeypatch, path, body, keys):
-    from app.utils.constants import SettingKeys
-
-    keys = tuple(getattr(SettingKeys, k.upper(), k) for k in keys)
-    _fail_on_second_set_setting(monkeypatch)
-    client = TestClient(
-        _client(conn, settings.router, user=_mk_user(conn, "adm", admin=True)).app, raise_server_exceptions=False
-    )
-    assert client.post(path, json=body).status_code == 500
-    assert [sqlite_db.get_setting(conn, k, None) for k in keys] == [None, None]
-
-
-@pytest.mark.parametrize(
-    ("path", "keys"),
-    [
-        ("/settings/signal/template/reset", _TEMPLATE_KEYS["signal"]),
-        ("/settings/smtp/template/reset", _TEMPLATE_KEYS["smtp"]),
-    ],
-)
-def test_template_reset_write_failure_rolls_back_first_field(conn, monkeypatch, path, keys):
-    from app.utils.constants import SettingKeys
-
-    keys = tuple(getattr(SettingKeys, k.upper(), k) for k in keys)
-    for k in keys:
-        sqlite_db.set_setting(conn, k, "custom")
-    _fail_on_second_set_setting(monkeypatch)
-    client = TestClient(
-        _client(conn, settings.router, user=_mk_user(conn, "adm", admin=True)).app, raise_server_exceptions=False
-    )
-    assert client.post(path).status_code == 500
-    assert [sqlite_db.get_setting(conn, k, None) for k in keys] == ["custom", "custom"]
-
-
 # --- Notification templates: validate everything, then save in one transaction ---------------
 
 _TEMPLATE_CASES = {
@@ -2331,10 +2282,10 @@ def test_template_update_is_all_or_nothing_when_a_write_fails(conn, kind, monkey
     assert client.post(url, json=saved).status_code == 200
     before = _template_state(conn, kind)
     real = sqlite_db.set_setting
+    failing = TestClient(client.app, raise_server_exceptions=False)
     _fail_on_second_set_setting(monkeypatch)
     update = {k: f"changed-{k}" for k in saved}
-    with pytest.raises(sqlite3.OperationalError):
-        client.post(url, json=update)
+    assert failing.post(url, json=update).status_code == 500
     monkeypatch.setattr(sqlite_db, "set_setting", real)
     assert _template_state(conn, kind) == before
 
@@ -2346,18 +2297,15 @@ def test_template_reset_is_all_or_nothing_when_a_write_fails(conn, kind, monkeyp
     assert client.post(url, json=saved).status_code == 200
     before = _template_state(conn, kind)
     real = sqlite_db.set_setting
+    failing = TestClient(client.app, raise_server_exceptions=False)
     _fail_on_second_set_setting(monkeypatch)
-    with pytest.raises(sqlite3.OperationalError):
-        client.post(url + "/reset")
+    assert failing.post(url + "/reset").status_code == 500
     monkeypatch.setattr(sqlite_db, "set_setting", real)
     assert _template_state(conn, kind) == before
 
 
 @pytest.mark.asyncio
 async def test_settings_spooler_init_runs_off_the_event_loop(monkeypatch):
-    import threading
-    from types import SimpleNamespace
-
     from app.api import settings as settings_api
     from app.services.notifications import spooler as spooler_module
 

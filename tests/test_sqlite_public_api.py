@@ -140,7 +140,7 @@ FUNCTIONS: dict[str, str] = {
     "list_active_alerts": "conn",
     "acknowledge_alert": "conn, alert_id, acknowledged_by",
     "acknowledge_all_open_alerts": "conn, acknowledged_by",
-    "count_unacknowledged_open_alerts": "conn",
+    "count_alerts_awaiting_acknowledgement": "conn",
     "list_alerts": "conn, *, target_id=, from_date=, to_date=, status=, page=, page_size=",
     "get_alert": "conn, alert_id",
     "get_alerts_for_target_in_range": "conn, target_id, from_date, to_date",

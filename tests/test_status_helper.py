@@ -107,20 +107,18 @@ def test_uptime_level_uses_sla_goal_without_warn_band_and_falls_back_to_fixed_li
 
 
 def test_status_payload_gives_list_and_kpi_the_same_level_as_the_uptime_fragment():
-    import sqlite3
+    from contextlib import closing
 
-    from app.utils.status_helper import build_target_status
-
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.execute(
-        "CREATE TABLE t (is_enabled, enable_ping, enable_http_check, enable_tcp_connect, "
-        "enable_cert_expiration, sla_enabled, sla_availability_pct)"
-    )
-    conn.execute("CREATE TABLE s (overall_status, uptime_percent, uptime_percent_30d)")
-    conn.execute("INSERT INTO t VALUES (1, 0, 0, 0, 0, 1, 99.9)")
-    conn.execute("INSERT INTO s VALUES ('up', 99.5, 99.95)")
-    row = conn.execute("SELECT * FROM t").fetchone()
-    status = build_target_status(row, conn.execute("SELECT * FROM s").fetchone())
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            "CREATE TABLE t (is_enabled, enable_ping, enable_http_check, enable_tcp_connect, "
+            "enable_cert_expiration, sla_enabled, sla_availability_pct)"
+        )
+        conn.execute("CREATE TABLE s (overall_status, uptime_percent, uptime_percent_30d)")
+        conn.execute("INSERT INTO t VALUES (1, 0, 0, 0, 0, 1, 99.9)")
+        conn.execute("INSERT INTO s VALUES ('up', 99.5, 99.95)")
+        row = conn.execute("SELECT * FROM t").fetchone()
+        status = build_target_status(row, conn.execute("SELECT * FROM s").fetchone())
     assert (status["uptime_level"], status["uptime_level_30d"]) == ("bad", "ok")
     assert build_target_status(row, None)["uptime_level"] == "none"

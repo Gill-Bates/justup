@@ -274,8 +274,6 @@ class TestBackupAuthorization:
 class TestBackupScopes:
     @pytest.mark.parametrize("scope", ["settings", "settings_metrics_7d"])
     def test_encrypted_export_preserves_scope_and_unknown_settings(self, env, scope):
-        from app.db import tsdb
-
         _client, _token, data_dir = env
         conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
         try:
@@ -787,8 +785,6 @@ class TestRestoreEndpoint:
             conn.close()
 
     def test_roundtrip_keeps_native_series_identical(self, env):
-        from app.db import tsdb
-
         _client, _token, data_dir = env
         tsdb_dir = data_dir / "tsdb"
         now = tsdb.utcnow().replace(second=0, microsecond=0)
@@ -1646,8 +1642,6 @@ class TestCoordinatedMaintenance:
     """Backup and restore coordinate with TSDB/SQLite writers through the maintenance state."""
 
     def test_backup_archives_complete_tsdb_series_while_writers_append(self, env):
-        from app.db import tsdb
-
         _client, _token, data_dir = env
         tsdb_dir = data_dir / "tsdb"
         conn = sqlite_db.connect(data_dir / "sqlite" / "justup.db")
@@ -1690,8 +1684,8 @@ class TestCoordinatedMaintenance:
 
     def test_backup_is_refused_with_retry_after_during_maintenance(self, env):
         assert maintenance.begin_maintenance(timeout=1)
-        resp = client_resp = _backup(env)
-        assert client_resp.status_code == 503
+        resp = _backup(env)
+        assert resp.status_code == 503
         assert resp.headers["retry-after"] == "30"
         maintenance.end_maintenance()
         assert _backup(env).status_code == 200
@@ -1820,7 +1814,6 @@ class TestCoordinatedMaintenance:
         assert not maintenance.is_active()
 
     def test_failed_restore_with_rollback_resets_everything(self, env, tmp_path: Path, monkeypatch):
-        from app.db import tsdb
         from app.utils.time import utcnow
 
         def fail(*_a, **_k):
@@ -1849,7 +1842,6 @@ class TestCoordinatedMaintenance:
         assert len(points) == 1 and points[0].value == 17
 
     def test_unexpected_error_during_swap_resets_everything(self, env, tmp_path: Path, monkeypatch):
-        from app.db import tsdb
         from app.utils.time import utcnow
 
         def explode(*_a, **_k):
@@ -2300,8 +2292,6 @@ class TestRestoreBodyLimit:
         assert resp.json() == {"detail": "Request body too large"}
 
     def test_asgi_abort_sends_exactly_one_413_and_stops_reading(self):
-        import asyncio
-
         from app.middleware.body_limit import RestoreBodyLimitMiddleware
 
         reads = 0
@@ -2360,7 +2350,7 @@ def _dump_failures(db_path: Path) -> list[str]:
 
 class TestScheduledBackup:
     def test_restore_between_snapshot_and_publication_discards_stale_backup(self, env, monkeypatch):
-        from app.utils import backup_pipeline, maintenance, scheduled_backup
+        from app.utils import scheduled_backup
 
         client, token, data_dir = env
         headers = {"Authorization": f"Bearer {token}", "X-CSRF-Token": client.cookies["csrf_token"]}
@@ -2390,7 +2380,6 @@ class TestScheduledBackup:
         assert seconds_until_next_backup(now=datetime(2026, 6, 1, 2, 59, 30, tzinfo=UTC), min_gap=60.0) == 86430.0
 
     def test_scheduled_backup_lifecycle_retention_and_restore(self, env):
-        import os
         import stat
         import time
 
@@ -2508,7 +2497,7 @@ class TestScheduledBackup:
 
     @pytest.mark.parametrize("error", [sqlite3.OperationalError("secret-row-value"), KeyError("secret-row-value")])
     def test_every_failed_run_notifies_admins_without_the_error_text(self, env, monkeypatch, error):
-        from app.utils import backup_pipeline, scheduled_backup
+        from app.utils import scheduled_backup
 
         data_dir = env[2]
         db_path = data_dir / "sqlite" / "justup.db"

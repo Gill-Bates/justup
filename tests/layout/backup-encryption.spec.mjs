@@ -134,7 +134,7 @@ test("scheduled backup card saves, lists, restores and deletes with focus return
     const restore = page.getByRole("button", { name: /^Restore backup justup_backup_20260102/ });
     await restore.focus();
     await restore.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Restore Scheduled Backup" });
+    const dialog = page.getByRole("dialog", { name: "Confirm Scheduled Restore" });
     const password = dialog.getByLabel("Current administrator password");
     await expect(password).toBeFocused();
     await password.fill("wrong password");

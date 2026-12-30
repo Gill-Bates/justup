@@ -299,6 +299,89 @@ def test_acknowledged_outage_through_scheduler_restart_recovery_and_next_outage(
     assert (second["status"], second["is_acknowledged"], second["acknowledged_by"]) == ("open", 0, None)
 
 
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize("ack_first", [False, True])
+def test_without_auto_close_recovery_and_acknowledgement_resolve_in_either_order(db_path, tmp_path, ack_first, bulk):
+    tid = _target(db_path, enable_http_check=True, auto_close_alert=False)
+    first = _sched(db_path, tmp_path)
+    first._refresh_targets(utcnow())
+    first._rt[tid].down_since_by_service["http"] = utcnow() - timedelta(minutes=10)
+    asyncio.run(_alert(first, tid, TargetStatus.DOWN))
+    alert_id = first._rt[tid].current_alert_id
+
+    def query(action):
+        conn = sqlite_db.connect(db_path)
+        try:
+            return action(conn)
+        finally:
+            sqlite_db.close_connection(conn)
+
+    def acknowledge(conn):
+        if bulk:
+            return sqlite_db.acknowledge_all_open_alerts(conn, "alice")
+        return sqlite_db.acknowledge_alert(conn, alert_id, "alice")
+
+    def state():
+        row = query(lambda c: sqlite_db.get_alert(c, alert_id))
+        inbox = query(lambda c: c.execute("SELECT COUNT(*) FROM notifications").fetchone()[0])
+        return row, (_outbox(db_path), inbox)
+
+    if ack_first:
+        assert query(acknowledge)
+        assert state()[0]["status"] == "open"
+    sent = state()[1]
+
+    restarted = _sched(db_path, tmp_path)
+    restarted._refresh_targets(utcnow())
+    assert restarted._rt[tid].current_alert_id == alert_id
+    before = utcnow()
+    asyncio.run(_alert(restarted, tid, TargetStatus.UP))
+    after = utcnow()
+    row, _ = state()
+    recovered_at = row["ended_at"]
+    assert before <= recovered_at <= after
+    assert (row["status"], row["active_incident"]) == ("resolved" if ack_first else "open", 0)
+
+    again = _sched(db_path, tmp_path)
+    again._refresh_targets(utcnow())
+    assert again._rt[tid].current_alert_id is None
+    if not ack_first:
+        assert query(acknowledge)
+    row, sent_after = state()
+    assert (row["status"], row["acknowledged_by"], row["ended_at"]) == ("resolved", "alice", recovered_at)
+    assert sent_after == sent
+
+
+def test_alerts_left_open_after_recovery_are_closed_by_acknowledging(db_path):
+    """Rows written before ended_at was recorded: recovery time is taken from updated_at."""
+    tid = _target(db_path)
+    recovered = utcnow() - timedelta(hours=1)
+    conn = sqlite_db.connect(db_path)
+    try:
+        for alert_id in ("unacked", "acked"):
+            sqlite_db.create_alert(
+                conn,
+                alert_id=alert_id,
+                target_id=tid,
+                target_name="t",
+                failed_service="http",
+                started_at=recovered - timedelta(minutes=5),
+                recipients_notified=[],
+            )
+        conn.execute("UPDATE alerts SET active_incident = 0, updated_at = ?", (recovered,))
+        conn.execute("UPDATE alerts SET is_acknowledged = 1, acknowledged_by = 'bob' WHERE id = 'acked'")
+        conn.commit()
+        assert sqlite_db.count_alerts_awaiting_acknowledgement(conn) == 2
+        assert sqlite_db.acknowledge_all_open_alerts(conn, "alice") == 2
+        for alert_id, who in (("unacked", "alice"), ("acked", "bob")):
+            row = sqlite_db.get_alert(conn, alert_id)
+            assert (row["status"], row["acknowledged_by"], row["ended_at"]) == ("resolved", who, recovered)
+            assert row["duration_seconds"] == 300
+        assert sqlite_db.count_alerts_awaiting_acknowledgement(conn) == 0
+    finally:
+        sqlite_db.close_connection(conn)
+
+
 # ── A2: restore after restart only touches relevant, enabled services ────────
 
 

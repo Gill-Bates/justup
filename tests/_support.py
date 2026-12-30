@@ -5,16 +5,30 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Shared helpers for the unittest-style test modules."""
+"""Shared helpers for the test modules."""
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+
+def process_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:  # a zombie still answers signal 0
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return not Path("/proc/self/stat").exists()  # without procfs, signal 0 is the only evidence
+    except OSError:
+        return False
 
 
 def _luminance(hex_color: str) -> float:

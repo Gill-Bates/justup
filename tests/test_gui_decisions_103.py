@@ -37,9 +37,9 @@ def test_web_fragment_consumes_the_shared_marker_palette() -> None:
 
 def test_pdf_consumes_the_shared_print_marker_palette() -> None:
     print_ = rules.PALETTE["markers"]["print"]
-    assert pdf_route_map._START.hexval()  # noqa: SLF001 == "0x" + print_["start"][1:].lower()
-    assert pdf_route_map._INK.hexval()  # noqa: SLF001 == "0x" + print_["hop"][1:].lower()
-    assert pdf_route_map._DEST.hexval()  # noqa: SLF001 == "0x" + print_["end"][1:].lower()
+    assert pdf_route_map._START.hexval() == "0x" + print_["start"][1:].lower()  # noqa: SLF001
+    assert pdf_route_map._INK.hexval() == "0x" + print_["hop"][1:].lower()  # noqa: SLF001
+    assert pdf_route_map._DEST.hexval() == "0x" + print_["end"][1:].lower()  # noqa: SLF001
     source = (ROOT / "app/services/pdf_route_map.py").read_text(encoding="utf-8")
     for value in print_.values():
         assert value not in source, "pdf_route_map must not repeat a marker colour literal"

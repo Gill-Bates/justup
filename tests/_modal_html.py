@@ -5,7 +5,12 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
+"""HTML helpers that locate Bootstrap modals in the Jinja templates."""
+
 from html.parser import HTMLParser
+from pathlib import Path
+
+_TEMPLATES = Path(__file__).resolve().parent.parent / "app" / "templates"
 
 
 def divs_with_class(source: str, token: str) -> list[tuple[int, str, frozenset[str]]]:
@@ -32,3 +37,14 @@ def divs_with_class(source: str, token: str) -> list[tuple[int, str, frozenset[s
     parser.feed(source)
     parser.close()
     return parser.tags
+
+
+def modal_templates() -> list[Path]:
+    return [p for p in _TEMPLATES.rglob("*.html") if divs_with_class(p.read_text(encoding="utf-8"), "modal")]
+
+
+def modal_chunks(text: str) -> list[tuple[str, str]]:
+    """Split a template into one (opening tag, chunk) pair per modal root element."""
+    modals = divs_with_class(text, "modal")
+    starts = [offset for offset, _, _ in modals]
+    return [(tag, text[s:e]) for (s, tag, _), e in zip(modals, [*starts[1:], len(text)], strict=True)]

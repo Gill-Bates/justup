@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""Static accessibility contracts for Bootstrap modals in the Jinja templates."""
+"""Static accessibility and design-system contracts of the templates, stylesheets and UI scripts."""
 
 from __future__ import annotations
 
@@ -13,17 +13,13 @@ import re
 from pathlib import Path
 
 from app.api.frontend import templates
-from tests._modal_html import divs_with_class
+from tests._modal_html import divs_with_class, modal_chunks, modal_templates
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "app" / "templates"
 
 
-def _modal_templates() -> list[Path]:
-    return [p for p in TEMPLATES.rglob("*.html") if divs_with_class(p.read_text(encoding="utf-8"), "modal")]
-
-
 def test_every_modal_is_viewport_centered_and_scrollable() -> None:
-    paths = _modal_templates()
+    paths = modal_templates()
     assert paths
     for path in paths:
         text = path.read_text(encoding="utf-8")
@@ -33,7 +29,7 @@ def test_every_modal_is_viewport_centered_and_scrollable() -> None:
 
 
 def test_every_modal_has_an_existing_accessible_title() -> None:
-    for path in _modal_templates():
+    for path in modal_templates():
         text = path.read_text(encoding="utf-8")
         for _, tag, _ in divs_with_class(text, "modal"):
             match = re.search(r'aria-labelledby="([^"]+)"', tag)
@@ -42,7 +38,7 @@ def test_every_modal_has_an_existing_accessible_title() -> None:
 
 
 def test_modal_close_buttons_have_an_accessible_name() -> None:
-    for path in _modal_templates():
+    for path in modal_templates():
         text = path.read_text(encoding="utf-8")
         for button in re.findall(r"<button\b[^>]*\bbtn-close\b[^>]*>", text, re.DOTALL):
             assert "aria-label=" in button, f"{path.name}: {button}"
@@ -91,13 +87,6 @@ def test_target_detail_uses_accessible_dashboard_and_network_tabs() -> None:
     assert 'id="traceroute-container"' in diagnostics
     assert 'data-url="/ui/fragments/traceroute/{{ target.id }}"' in diagnostics
     assert "shown.bs.tab" in scripts and "_setupNetworkDiagnostics" in scripts
-
-
-def test_template_element_ids_are_unique_per_file() -> None:
-    text = (TEMPLATES / "settings" / "modals.html").read_text(encoding="utf-8")
-    ids = re.findall(r'\bid="([^"{]+)"', text)
-    duplicates = {i for i in ids if ids.count(i) > 1}
-    assert not duplicates, duplicates
 
 
 def test_all_page_templates_compile() -> None:
@@ -162,14 +151,8 @@ _VARIANTS = ("ju-modal--form", "ju-modal--confirm", "ju-modal--critical")
 _CSS = TEMPLATES.parent / "static" / "css" / "ui.css"
 
 
-def _modal_chunks(text: str) -> list[tuple[str, str]]:
-    modals = divs_with_class(text, "modal")
-    starts = [offset for offset, _, _ in modals]
-    return [(tag, text[s:e]) for (s, tag, _), e in zip(modals, [*starts[1:], len(text)], strict=True)]
-
-
 def _all_modal_chunks() -> list[tuple[Path, str, str]]:
-    return [(p, tag, block) for p in _modal_templates() for tag, block in _modal_chunks(p.read_text(encoding="utf-8"))]
+    return [(p, tag, block) for p in modal_templates() for tag, block in modal_chunks(p.read_text(encoding="utf-8"))]
 
 
 def test_every_modal_declares_exactly_one_variant() -> None:
@@ -212,7 +195,7 @@ def test_modals_use_the_shared_shell_without_local_styling() -> None:
 
 
 def test_modal_ids_referenced_by_aria_and_labels_exist() -> None:
-    for path in _modal_templates():
+    for path in modal_templates():
         text = path.read_text(encoding="utf-8")
         ids = set(re.findall(r'\bid="([^"{]+)"', text))
         for attr in ("aria-labelledby", "aria-describedby", "for", "form"):
@@ -372,12 +355,12 @@ def test_iframes_are_sandboxed_and_never_allow_scripts() -> None:
     assert found
 
 
-CSS_DIR = Path(__file__).resolve().parent.parent / "app" / "static" / "css"
+_CSS_DIR = TEMPLATES.parent / "static" / "css"
 FOCUS_TOKENS = ("--ju-focus-ring", "--ju-focus-field-border", "--ju-control-edge", "--ju-switch-thumb-off")
 
 
 def test_focus_tokens_exist_for_light_and_dark() -> None:
-    layout = (CSS_DIR / "gentelella-layout.css").read_text(encoding="utf-8")
+    layout = (_CSS_DIR / "gentelella-layout.css").read_text(encoding="utf-8")
     dark_at = layout.index('[data-bs-theme="dark"]')
     for token in FOCUS_TOKENS:
         assert f"{token}:" in layout[:dark_at], f"{token} missing in the light theme"
@@ -408,7 +391,7 @@ def _focus_rule_violations(value: str) -> list[str]:
 
 def test_focus_rules_use_the_shared_tokens_not_the_primary_colour() -> None:
     offenders = []
-    for path in CSS_DIR.glob("*.css"):
+    for path in _CSS_DIR.glob("*.css"):
         if path.name.endswith(".min.css") or path.name in {"leaflet.css", "gridstack.min.css", "material-icons.css"}:
             continue
         text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
@@ -424,7 +407,7 @@ def test_focus_rules_use_the_shared_tokens_not_the_primary_colour() -> None:
 
 
 def test_plex_font_faces_use_font_display_fallback() -> None:
-    layout = (CSS_DIR / "gentelella-layout.css").read_text(encoding="utf-8")
+    layout = (_CSS_DIR / "gentelella-layout.css").read_text(encoding="utf-8")
     faces = re.findall(r"@font-face\s*\{([^{}]*)\}", layout)
     plex = [face for face in faces if "IBM Plex Sans" in face]
     assert plex, "no IBM Plex Sans @font-face declaration found"
@@ -494,7 +477,6 @@ def test_card_headers_have_no_collapse_toggle() -> None:
 
 
 # --- One tab component (DESIGN.md, "Tabs") ---
-_CSS_DIR = TEMPLATES.parent / "static" / "css"
 _TAB_SELECTOR = re.compile(r"nav-link\b|nav-pills|nav-tabs|ju-tabs|tablist|\[role=[\"']?tab")
 _TAB_OWNERS = {"ui.css", "gentelella-layout.css"}
 _VENDOR_CSS = {"bootstrap.min.css", "leaflet.css"}
@@ -580,7 +562,7 @@ def test_check_card_and_signal_switches_own_their_optional_group() -> None:
 
 def test_field_errors_carry_no_live_region_role() -> None:
     # DC-FORM-11: a field error is tied to its control (aria-invalid, aria-describedby) and is no live region.
-    producer = (CSS_DIR.parent / "js" / "utils" / "field-errors.js").read_text(encoding="utf-8")
+    producer = (_CSS_DIR.parent / "js" / "utils" / "field-errors.js").read_text(encoding="utf-8")
     assert not re.search(r"setAttribute\(\s*['\"](?:role|aria-live)['\"]", producer), (
         "JuFieldErrors must not add a live region"
     )
@@ -606,7 +588,7 @@ _OUTLINE_NONE_ALLOWED = (
 
 def test_outline_none_is_limited_to_the_documented_focus_cases() -> None:
     offenders = []
-    for path in CSS_DIR.glob("*.css"):
+    for path in _CSS_DIR.glob("*.css"):
         if path.name.endswith(".min.css") or path.name in {"leaflet.css", "gridstack.min.css", "material-icons.css"}:
             continue
         text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
@@ -616,18 +598,6 @@ def test_outline_none_is_limited_to_the_documented_focus_cases() -> None:
             ):
                 offenders.append(f"{path.name}: {' '.join(selector.split())}")
     assert not offenders, "outline removal needs an exception row (DC-EXC-1):\n" + "\n".join(offenders)
-
-
-def test_template_style_blocks_set_no_own_focus_indication() -> None:
-    # DC-FOCUS-1/-7: inline <style> may not add focus box-shadow rings or its own focus colour.
-    rule = re.compile(r"([^{}]*:(?:focus|focus-visible|focus-within)[^{}]*)\{([^}]*)\}")
-    for path in TEMPLATES.rglob("*.html"):
-        for style in re.findall(r"<style[^>]*>(.*?)</style>", path.read_text(encoding="utf-8"), re.DOTALL):
-            for selector, body in rule.findall(style):
-                assert "box-shadow" not in body, f"{path.name}: {selector.strip()}"
-                assert not re.search(r"outline\s*:\s*[^;]*\S", body.replace("outline: none", "")), (
-                    f"{path.name}: {selector.strip()}"
-                )
 
 
 def test_tcp_ports_container_uses_the_shared_focus_group() -> None:
@@ -753,12 +723,9 @@ def test_form_text_beside_a_control_is_tied_with_aria_describedby() -> None:
     assert not problems, "\n".join(problems)
 
 
-APP_STATIC_JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
-
-
 def test_recipients_script_has_no_inline_font_size() -> None:
     """N07, DC-EXT-6: icon sizes come from `.ju-icon-*` classes, not from style attributes."""
-    source = (APP_STATIC_JS / "settings.recipients.js").read_text(encoding="utf-8")
+    source = (_JS / "settings.recipients.js").read_text(encoding="utf-8")
     assert "font-size" not in source
 
 
@@ -776,7 +743,7 @@ def test_targets_table_status_renders_inline_without_load_burst() -> None:
 def test_spooler_static_labels_mirror_the_script_labels() -> None:
     """N47, DC-SPOOL-1: summary and filter labels equal the status labels of `_statusBadge`."""
     html = (TEMPLATES / "settings" / "spooler.html").read_text(encoding="utf-8")
-    script = (APP_STATIC_JS / "settings.spooler.js").read_text(encoding="utf-8")
+    script = (_JS / "settings.spooler.js").read_text(encoding="utf-8")
     for label in ("Waiting for handoff", "Handing over"):
         assert f"'{label}'" in script
         assert f">{label}</div>" in html or f">{label}</option>" in html
@@ -815,7 +782,7 @@ _SHADOW_COLOUR_FUNCTION = re.compile(r"(?:var|rgb|rgba|hsl|hsla|color-mix)\((?:[
 def _own_css_and_inline_styles() -> list[tuple[str, str]]:
     sources = [
         (path.name, path.read_text(encoding="utf-8"))
-        for path in sorted(CSS_DIR.glob("*.css"))
+        for path in sorted(_CSS_DIR.glob("*.css"))
         if ".min." not in path.name
     ]
     sources += [

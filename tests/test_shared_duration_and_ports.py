@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 #
-# Source file tests/test_shared_duration_and_ports.py
+# tests/test_shared_duration_and_ports.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 # SPDX-License-Identifier: MPL-2.0
 #
+
+"""Shared elapsed-time and check-identity helpers."""
 
 from datetime import UTC, datetime
 

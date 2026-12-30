@@ -27,25 +27,25 @@ from tests.test_traceroute_pipeline import HOST, ROUTES, TARGET_IP, _geo, _patch
 from tests.traceroute_helpers import patch_trace
 
 
-def _record_trace(monkeypatch: pytest.MonkeyPatch, hops: list[dict], resolved: str | None) -> list[tuple[Any, Any]]:
-    """Patch both pipelines to the same trace result and record (host argument, force_ipv6) per call."""
+def _record_trace(monkeypatch: pytest.MonkeyPatch, hops: list[dict], resolved: str | None) -> list[str]:
+    """Patch both pipelines to the same trace result and record the traced address per call."""
     _patch_sources(monkeypatch, hops)
     for module in (traceroute_geo, pdf_report):  # the shared stub geolocates IPv4 only
         monkeypatch.setattr(
             module, "geolocate_with_hostname_hint", lambda ip, h=None: None if ":" in ip else _geo(ip, h), raising=False
         )
-    calls: list[Any] = []
+    calls: list[str] = []
     patch_trace(monkeypatch, hops, resolved=resolved, calls=calls)
     return calls
 
 
 @pytest.mark.parametrize(
-    ("resolved", "host", "force_ipv6"),
+    ("resolved", "host"),
     [
-        (TARGET_IP, HOST, False),
-        ("2001:db8::9", HOST, True),
-        (None, "2001:db8::1", True),
-        (None, HOST, None),
+        (TARGET_IP, HOST),
+        ("2001:db8::9", HOST),
+        (None, "2001:db8::1"),
+        (None, HOST),
     ],
     ids=["resolved-v4", "resolved-v6", "unresolved-v6-literal", "unresolved-name"],
 )
@@ -53,22 +53,12 @@ def test_both_pipelines_trace_the_resolved_address_or_nothing(
     monkeypatch: pytest.MonkeyPatch,
     resolved: str | None,
     host: str,
-    force_ipv6: bool | None,  # noqa: ARG001
 ) -> None:
     calls = _record_trace(monkeypatch, ROUTES["reached"], resolved)
     pdf_report._run_traceroute_with_interpolation(host)
     _web_context_for(monkeypatch, host)
     # Exactly the resolved address is traced by both; an unresolvable host is never traced by name.
     assert calls == ([resolved, resolved] if resolved else [])
-
-
-def test_the_resolved_ip_is_traced_on_the_web_and_in_the_pdf(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = _record_trace(monkeypatch, ROUTES["reached"], TARGET_IP)
-    pdf_report._run_traceroute_with_interpolation(HOST)
-    _web_context_for(monkeypatch, HOST)
-    assert calls == [TARGET_IP, TARGET_IP]
 
 
 def test_synthetic_destination_keeps_the_last_responding_hop_latency_only_as_an_estimate(

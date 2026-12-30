@@ -132,8 +132,6 @@ def test_status_distributions_and_chart_buckets_survive_native_flushing(tmp_path
 
 
 def test_cycle_reader_never_observes_a_half_published_native_batch(tmp_path):
-    import threading
-
     assert _batch(tmp_path, at=NOW - timedelta(minutes=1), points=[("http_up", 1), ("ping_up", 1)])
     real_open = tsdb.open_store
     paused, release = threading.Event(), threading.Event()

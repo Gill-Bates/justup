@@ -760,13 +760,21 @@ def test_restore_is_rejected_before_the_password_check_or_upload_is_read(tmp_pat
         sqlite_db.close_connection(conn)
 
 
-def test_test_mail_is_rejected_before_templates_or_spooler_are_touched(tmp_path):
+def test_test_mail_is_rejected_before_templates_or_spooler_are_touched(tmp_path, monkeypatch):
+    calls: list[str] = []
+
+    def disabled(_conn):
+        calls.append("readiness")  # the handler's first step, ahead of template and spooler
+        return settings.SmtpReadiness.DISABLED
+
+    monkeypatch.setattr(settings, "smtp_readiness", disabled)
     app, conn = _admin_app(tmp_path, settings.router)
     try:
         client = TestClient(app)
-        codes = [client.post("/settings/smtp/test-mail", json={"to": "a@example.com"}).status_code for _ in range(6)]
-        assert codes[-1] == 429
-        assert 429 not in codes[:5]
+        body = {"recipient": "a@example.com"}
+        codes = [client.post("/settings/smtp/test-mail", json=body).status_code for _ in range(6)]
+        assert codes == [400] * 5 + [429]
+        assert len(calls) == 5
     finally:
         sqlite_db.close_connection(conn)
 

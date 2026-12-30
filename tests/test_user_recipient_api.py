@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -576,15 +577,14 @@ def _interleave_after_first_call(monkeypatch: pytest.MonkeyPatch, name: str, act
 def test_parallel_channel_removals_are_rejected_as_422_not_500(client, conn, monkeypatch: pytest.MonkeyPatch):
     body = client.post("/users", json=_new_user("pair", phone=PHONE, email="pair@example.org", is_enabled=True)).json()
     rid = body["recipient"]["id"]
-    other = _second_connection(conn)
+    with closing(_second_connection(conn)) as other:
 
-    def request_b_removes_the_email() -> None:
-        other.execute("UPDATE recipients SET email = NULL WHERE id = ?", (rid,))
-        other.commit()
+        def request_b_removes_the_email() -> None:
+            other.execute("UPDATE recipients SET email = NULL WHERE id = ?", (rid,))
+            other.commit()
 
-    fired = _interleave_after_first_call(monkeypatch, "get_recipient", request_b_removes_the_email)
-    response = client.patch(f"/recipients/{rid}", json={"phone": None})  # request A removes the phone
-    other.close()
+        fired = _interleave_after_first_call(monkeypatch, "get_recipient", request_b_removes_the_email)
+        response = client.patch(f"/recipients/{rid}", json={"phone": None})  # request A removes the phone
     assert fired
     assert response.status_code == 422, response.text
     row = sqlite_db.get_recipient(conn, rid)
@@ -593,15 +593,14 @@ def test_parallel_channel_removals_are_rejected_as_422_not_500(client, conn, mon
 
 def test_parallel_removal_on_a_standalone_recipient_keeps_the_channel_rule(client, conn, monkeypatch):
     rid = sqlite_db.create_recipient(conn, name="ops", phone=PHONE, email="ops@example.org")
-    other = _second_connection(conn)
+    with closing(_second_connection(conn)) as other:
 
-    def request_b_removes_the_email() -> None:
-        other.execute("UPDATE recipients SET email = NULL WHERE id = ?", (rid,))
-        other.commit()
+        def request_b_removes_the_email() -> None:
+            other.execute("UPDATE recipients SET email = NULL WHERE id = ?", (rid,))
+            other.commit()
 
-    _interleave_after_first_call(monkeypatch, "get_recipient", request_b_removes_the_email)
-    response = client.patch(f"/recipients/{rid}", json={"phone": None})
-    other.close()
+        _interleave_after_first_call(monkeypatch, "get_recipient", request_b_removes_the_email)
+        response = client.patch(f"/recipients/{rid}", json={"phone": None})
     assert response.status_code == 400, response.text  # the same answer as for the sequential order
     assert sqlite_db.get_recipient(conn, rid)["phone"] == PHONE
 
@@ -622,15 +621,14 @@ def test_check_constraint_conflict_of_a_write_is_422_not_500(client, conn, monke
 
 def test_delete_of_a_user_promoted_in_between_is_refused_and_deletes_nothing(client, conn, monkeypatch):
     uid = _mk(conn, "promoted")["id"]
-    other = _second_connection(conn)
+    with closing(_second_connection(conn)) as other:
 
-    def promoted_to_admin() -> None:
-        other.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (uid,))
-        other.commit()
+        def promoted_to_admin() -> None:
+            other.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (uid,))
+            other.commit()
 
-    fired = _interleave_after_first_call(monkeypatch, "get_user", promoted_to_admin)
-    response = client.delete(f"/users/{uid}")
-    other.close()
+        fired = _interleave_after_first_call(monkeypatch, "get_user", promoted_to_admin)
+        response = client.delete(f"/users/{uid}")
     assert fired
     assert response.status_code == 403, response.text
     assert sqlite_db.get_user(conn, uid)["is_admin"] == 1

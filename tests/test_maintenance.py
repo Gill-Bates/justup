@@ -504,8 +504,6 @@ class TestBackgroundWorkersHoldBack:
 
     def test_pdf_job_is_held_back_until_maintenance_ends_or_worker_stops(self, tmp_path: Path, monkeypatch):
         async def scenario() -> tuple[bool, bool]:
-            import contextlib
-
             from app.services import pdf_worker as pdf_worker_module
 
             worker = PDFWorker(storage_dir=tmp_path, cpu_workers=1, io_workers=1)

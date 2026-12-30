@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Source file tests/test_models_and_settings.py
+# tests/test_models_and_settings.py
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 # SPDX-License-Identifier: MPL-2.0
 #

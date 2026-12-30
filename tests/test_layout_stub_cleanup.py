@@ -20,20 +20,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._support import process_alive
+
 STUB = Path(__file__).resolve().parent / "layout" / "app_stub.py"
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs Linux PR_SET_PDEATHSIG")
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().split(")")[-1].split()[0] != "Z"
-    except OSError:
-        return False
 
 
 def test_stub_exits_when_its_parent_is_killed(tmp_path: Path) -> None:
@@ -75,10 +66,10 @@ def test_stub_exits_when_its_parent_is_killed(tmp_path: Path) -> None:
         parent.send_signal(signal.SIGKILL)
         parent.wait(timeout=10)
         deadline = time.monotonic() + 20
-        while time.monotonic() < deadline and _alive(stub_pid):
+        while time.monotonic() < deadline and process_alive(stub_pid):
             time.sleep(0.2)
-        assert not _alive(stub_pid), "stub must stop when its parent dies"
+        assert not process_alive(stub_pid), "stub must stop when its parent dies"
     finally:
-        if stub_pid and _alive(stub_pid):
+        if stub_pid and process_alive(stub_pid):
             os.kill(stub_pid, signal.SIGKILL)
         parent.poll()

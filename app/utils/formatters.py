@@ -67,6 +67,7 @@ def row_to_alert_dict(row: sqlite3.Row) -> dict[str, Any]:
         "target_name": str(row["target_name"]),
         "failed_service": str(row["failed_service"]),
         "status": row["status"],
+        "active_incident": bool(row["active_incident"]),
         "started_at": started_at,
         "started_at_iso": started_at.isoformat() if started_at else None,
         "started_at_formatted": started_at.strftime("%Y-%m-%d %H:%M") if started_at else "",

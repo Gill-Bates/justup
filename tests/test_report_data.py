@@ -339,8 +339,6 @@ def test_both_report_paths_configure_the_downtime_query_alike(fake_tsdb, tmp_pat
     ],
 )
 def test_report_filename_is_ascii_bounded_and_deterministic(name, expected):
-    from datetime import UTC, datetime
-
     from app.utils.report_metrics import report_filename
 
     assert report_filename(name, datetime(2026, 1, 5, 12, tzinfo=UTC)) == expected

@@ -185,6 +185,15 @@ it does not necessarily run a new device check. Account details are masked.
 The bell in the top bar and `Manage > Notifications` show a per-user inbox. Reading
 a notification never acknowledges an alert.
 
+Acknowledging a [monitoring alert](alerts.md) records who did it and when:
+
+| Target setting | Alert state | Result |
+| --- | --- | --- |
+| Automatic closing on or off | Ongoing, acknowledged | Stays open; no second DOWN notification, also after a restart. |
+| Automatic closing on | Recovers | Resolved; recovery notification sent. |
+| Automatic closing off | Recovers unacknowledged | Stays open for review; no recovery notification. |
+| Automatic closing off | Recovers acknowledged, or is acknowledged after recovery | Resolved with the recovery time; no recovery notification. |
+
 - **Delete** a notification by swiping left or with the delete control on the row.
   It is hidden for you only.
 

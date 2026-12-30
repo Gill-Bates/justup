@@ -126,15 +126,16 @@ class TestCrypto:
         assert path.read_bytes() == published
 
 
-class TestSettingsCache:
-    @pytest.fixture
-    def conn(self, tmp_path: Path):
-        connection = sqlite_db.connect(tmp_path / "a.db")
-        sqlite_db.init_schema(connection)
-        settings_cache.invalidate_settings_cache()
-        yield connection
-        sqlite_db.close_connection(connection)
+@pytest.fixture
+def conn(tmp_path: Path):
+    connection = sqlite_db.connect(tmp_path / "a.db")
+    sqlite_db.init_schema(connection)
+    settings_cache.invalidate_settings_cache()
+    yield connection
+    sqlite_db.close_connection(connection)
 
+
+class TestSettingsCache:
     def test_invalidation_during_read_does_not_republish_stale_value(self, conn, monkeypatch):
         sqlite_db.set_setting(conn, "k", "old")
         real_get = sqlite_db.get_setting
@@ -192,14 +193,6 @@ class TestSettingsCache:
 
 class TestSettingsCacheConvenienceHelpers:
     """The helpers read the stored database keys (written here with literal names) and keep their caching rules."""
-
-    @pytest.fixture
-    def conn(self, tmp_path: Path):
-        connection = sqlite_db.connect(tmp_path / "a.db")
-        sqlite_db.init_schema(connection)
-        settings_cache.invalidate_settings_cache()
-        yield connection
-        sqlite_db.close_connection(connection)
 
     def test_stored_key_names_are_unchanged(self):
         assert (

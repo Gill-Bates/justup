@@ -791,7 +791,6 @@ def test_old_rows_without_context_render_without_none(client):
 
 def test_unread_text_is_visually_hidden_in_the_page_list(client):
     c, tokens = client
-    html = _admin_page(c, tokens, "reports")  # admin has no reports; use a visible event instead
     conn = sqlite_db.connect(c.app.state.db_path)
     inbox.notify_user_created(
         conn, user_id=91, username="zed", actor=dict(sqlite_db.get_user_by_username(conn, "boss"))
@@ -896,8 +895,6 @@ def test_email_smtp_failure_is_retried_and_signal_path_is_untouched(db, spooler)
     ids=["below", "equal", "above", "sla-disabled"],
 )
 def test_alert_mail_uses_per_target_sla_threshold(db, actual, sla_enabled):
-    from app.services.notifications.dispatcher import AlertPayload, NotificationDispatcher
-
     conn, _ = db
     tid = _target(conn)
     conn.execute(
@@ -1143,8 +1140,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_dismiss_contract_is_consistent_across_route_template_js_and_css():
-    import re
-
     from app.api import notifications as notifications_api
 
     js = (_ROOT / "app/static/js/notifications.js").read_text(encoding="utf-8")

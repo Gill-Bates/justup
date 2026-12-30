@@ -313,8 +313,6 @@ def test_dashboard_table_shows_endpoint_status_with_text_not_only_colour() -> No
 
 
 def _detail_view(tmp_path, config: dict, *, series: bool = False) -> dict:
-    from datetime import UTC, datetime
-
     from app.api import frontend
     from app.db import sqlite as sqlite_db
     from app.db.tsdb import append_point

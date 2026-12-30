@@ -5,10 +5,6 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-# justUp! - Lightweight Uptime Monitor
-# Copyright (c) 2026 Gill-Bates
-#
-
 """HTTP check failures must carry a readable detail, even when the library error has no message."""
 
 from __future__ import annotations

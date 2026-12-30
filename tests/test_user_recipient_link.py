@@ -19,6 +19,7 @@ from cryptography.fernet import Fernet
 from app.db import sqlite as sqlite_db
 from app.utils import bootstrap_credentials, crypto
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
+from tests.test_group_target_atomicity import _race
 
 PHONE = "+4915112345678"
 PHONE_2 = "+4915100000002"
@@ -322,29 +323,6 @@ def test_duplicate_phone_or_username_writes_nothing(conn):
         )
     assert sqlite_db.get_user_recipient(conn, other)["phone"] == PHONE_2
     assert_one_to_one(conn)
-
-
-def _race(db_path: Path, funcs: list) -> list:
-    barrier = threading.Barrier(len(funcs))
-    results: list = [None] * len(funcs)
-
-    def run(i: int, func) -> None:
-        own = sqlite_db.connect(db_path)
-        try:
-            barrier.wait(timeout=10)
-            try:
-                results[i] = ("ok", func(own))
-            except Exception as exc:  # noqa: BLE001 - outcome is asserted by the caller
-                results[i] = ("err", exc)
-        finally:
-            sqlite_db.close_connection(own)
-
-    threads = [threading.Thread(target=run, args=(i, f)) for i, f in enumerate(funcs)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=30)
-    return results
 
 
 def test_parallel_creates_with_the_same_phone_yield_exactly_one_user(db_path: Path):

@@ -7,6 +7,8 @@
 
 # ruff: noqa: SLF001
 
+"""The PDF report and the UI share one status palette."""
+
 from __future__ import annotations
 
 import pytest

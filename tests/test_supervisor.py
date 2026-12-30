@@ -567,7 +567,6 @@ def test_app_lifespan_supervises_services_and_leaves_no_threads(tmp_path: Path, 
 
 
 def test_pop_refresh_error_pauses_instead_of_spinning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import time
     from types import SimpleNamespace
 
     from cryptography.fernet import Fernet

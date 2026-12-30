@@ -375,8 +375,6 @@ time.sleep(60)
 
 def test_selected_port_limit_is_the_scanner_max_ports():
     """The worker request limit is the scanner's MAX_PORTS, not a second literal."""
-    from app.services import nmap_scanner, nmap_worker
-
     assert nmap_worker.MAX_PORTS == nmap_scanner.MAX_PORTS
     limit = nmap_scanner.MAX_PORTS
     nmap_worker.WorkerRequest(host="example.org", tcp_ports=list(range(1, limit + 1)))
@@ -408,7 +406,6 @@ class _FakeWriter:
 @pytest.mark.parametrize("peer", ["probe", "disconnect"])
 def test_handler_closes_the_connection_when_no_answer_is_sent(monkeypatch, peer):
     """An availability probe or a client leaving mid-scan still closes the writer, without a reply."""
-    from app.services import nmap_worker
 
     async def never_finishes(*args, **kwargs):
         await asyncio.sleep(60)

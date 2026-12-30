@@ -30,8 +30,9 @@ from app.utils import crypto, maintenance
 from app.utils.constants import SettingKeys
 from app.utils.crypto import encrypt_secret
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
-from tests.test_smtp_transport import _FakeSMTP, _FakeSMTPSSL
+from tests import test_smtp_transport as _transport
 
+fakes = _transport.smtp_fakes
 _PASSWORD = "Zq7-dummy-secret-Xk9"  # noqa: S105 - dummy credential for a recording fake
 
 
@@ -41,15 +42,6 @@ def _encryption_key(monkeypatch: pytest.MonkeyPatch):
     crypto.reset_fernet_cache()
     yield
     crypto.reset_fernet_cache()
-
-
-@pytest.fixture
-def fakes(monkeypatch: pytest.MonkeyPatch):
-    _FakeSMTP.instances = []
-    _FakeSMTPSSL.ssl_instances = []
-    monkeypatch.setattr(smtp_transport.smtplib, "SMTP", _FakeSMTP)
-    monkeypatch.setattr(smtp_transport.smtplib, "SMTP_SSL", _FakeSMTPSSL)
-    return _FakeSMTP, _FakeSMTPSSL
 
 
 @pytest.fixture
@@ -87,7 +79,7 @@ def test_default_without_stored_key_requires_starttls(scheduler, db_path, fakes)
 
 def test_default_refuses_a_server_without_starttls_and_sends_nothing(scheduler, db_path, fakes, monkeypatch):
     _configure(db_path)
-    monkeypatch.setattr(_FakeSMTP, "has_extn", lambda _self, _name: False)
+    monkeypatch.setattr(_transport._FakeSMTP, "has_extn", lambda _self, _name: False)
     with pytest.raises(smtp_transport.SMTPEncryptionError):
         _send(scheduler)
     assert all(not inst.sent for inst in fakes[0].instances)
@@ -192,7 +184,7 @@ async def test_spooler_initialisation_runs_inside_a_maintenance_work_section(sch
 @pytest.mark.asyncio
 async def test_queue_row_is_not_sent_when_starttls_is_missing(scheduler, db_path, fakes, monkeypatch):
     _configure(db_path)
-    monkeypatch.setattr(_FakeSMTP, "has_extn", lambda _self, _name: False)
+    monkeypatch.setattr(_transport._FakeSMTP, "has_extn", lambda _self, _name: False)
     spooler = NotificationSpooler(lambda: sqlite_db.connect(db_path))
     monkeypatch.setattr(scheduler_module, "get_spooler", lambda _factory: spooler)
     _enqueue(spooler, NotificationType.TEST)

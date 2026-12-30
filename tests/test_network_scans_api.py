@@ -591,7 +591,9 @@ class TestLimitsAndExpiry:
         nmap_jobs._jobs[job_id].job.expires_at = utcnow() - timedelta(seconds=1)
         job = client.get(f"/api/network-scans/{job_id}", headers=ADMIN).json()
         assert job["status"] == "expired" and job["result"] is None
-        time.sleep(0.2)
+        deadline = time.monotonic() + 5
+        while not stub.cancelled and time.monotonic() < deadline:
+            time.sleep(0.01)
         assert stub.cancelled == 1
         assert _start(client).status_code == 202
 

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import stat
 import sys
 import textwrap
@@ -26,6 +25,7 @@ import pytest
 
 from app.services import nmap_scanner as scanner
 from app.services.nmap_scanner import NmapScannerError, parse_nmap_xml
+from tests._support import process_alive
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -372,20 +372,9 @@ class TestProcessFailures:
         assert exc.value.error.code == "output_limit"
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    try:  # a zombie still answers signal 0
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except OSError:
-        return False
-
-
 def _assert_gone(pid: int) -> None:
     for _ in range(50):
-        if not _alive(pid):
+        if not process_alive(pid):
             return
         import time
 

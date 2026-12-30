@@ -6,7 +6,7 @@
 #
 
 # ruff: noqa: ARG001, DTZ001
-"""Small contracts: geo dedup, POP tokens, e-mail timestamps, IATA CSV, POP status, stale PDF jobs."""
+"""Small contracts: geo dedup, POP tokens, e-mail timestamps, POP status, stale PDF jobs."""
 
 from __future__ import annotations
 

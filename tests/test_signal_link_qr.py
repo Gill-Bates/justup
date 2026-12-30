@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import os
 import stat
 import sys
 import time
@@ -19,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from app.services.notifications import signal_cli_backend as mod
+from tests._support import process_alive
 
 
 def _fake_cli(tmp_path: Path, body: str) -> Path:
@@ -26,17 +26,6 @@ def _fake_cli(tmp_path: Path, body: str) -> Path:
     script.write_text(f"#!{sys.executable}\nimport os, sys, time\n{body}\n")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return script
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
-    except OSError:
-        return False
 
 
 def _backend(tmp_path: Path, script: Path, monkeypatch: pytest.MonkeyPatch) -> mod.SignalCliBackend:
@@ -66,9 +55,9 @@ def test_partial_uri_without_newline_times_out_releases_lock_and_kills_child(tmp
     assert backend._link_process is None
     pid = int(pidfile.read_text())
     deadline = time.monotonic() + 3
-    while _alive(pid) and time.monotonic() < deadline:
+    while process_alive(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not _alive(pid), "child process must not outlive the timeout"
+    assert not process_alive(pid), "child process must not outlive the timeout"
 
 
 def test_uri_split_across_writes_is_assembled_within_the_deadline(tmp_path, monkeypatch):

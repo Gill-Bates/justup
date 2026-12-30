@@ -56,7 +56,7 @@ from . import (
 from .alerts import (
     acknowledge_alert,
     acknowledge_all_open_alerts,
-    count_unacknowledged_open_alerts,
+    count_alerts_awaiting_acknowledgement,
     create_alert,
     deactivate_alert,
     delete_alerts_by_target,

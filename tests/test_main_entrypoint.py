@@ -37,8 +37,6 @@ def test_main_swallows_keyboard_interrupt_from_server_run(monkeypatch):
 
 
 def test_main_exits_with_a_clear_message_for_an_out_of_range_port(monkeypatch, tmp_path, capsys):
-    import pytest
-
     monkeypatch.setitem(sys.modules, "uvicorn", types.SimpleNamespace())
     monkeypatch.setitem(sys.modules, "app.main", types.SimpleNamespace(create_app=object))
     monkeypatch.setenv("JUSTUP_DATA_DIR", str(tmp_path))

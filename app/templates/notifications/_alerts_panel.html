@@ -77,7 +77,12 @@
                <tr {% if alert.is_acknowledged and alert.status == 'resolved' %}class="alert-row-acked" {% endif %}>
 
                   <td data-label="Status" class="text-center">
-                     {% if alert.status == 'open' %}
+                     {% if alert.status == 'open' and not alert.active_incident %}
+                     <div>
+                        {{ status_dot('warning', 'Recovered') }}
+                        <small class="d-block text-body-secondary">Awaiting review</small>
+                     </div>
+                     {% elif alert.status == 'open' %}
                      {{ status_dot('danger', 'Open') }}
                      {% else %}
                      {{ status_dot('success', 'Resolved') }}
@@ -121,7 +126,7 @@
                   <td data-label="Duration">
                      {% if alert.duration_formatted %}
                      <small class="text-body-secondary">{{ alert.duration_formatted }}</small>
-                     {% elif alert.status == 'open' %}
+                     {% elif alert.status == 'open' and alert.active_incident %}
                      <span>Ongoing</span>
                      {% else %}
                      <span class="text-body-secondary">–</span>

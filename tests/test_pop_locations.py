@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""POP location listing sort contract and welcome mail link rendering."""
+"""POP location listing sort contract."""
 
 from __future__ import annotations
 

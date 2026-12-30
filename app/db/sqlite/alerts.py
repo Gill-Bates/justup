@@ -199,12 +199,31 @@ def resolve_alert(
             )
 
 
+def _close_recovered(conn: sqlite3.Connection, alert_id: str, started_at: datetime, ended_at: datetime) -> None:
+    """Resolve a recovered alert without a notification: auto-close is off for its target."""
+    conn.execute(
+        "UPDATE alerts SET status = 'resolved', active_incident = 0, ended_at = ?, duration_seconds = ?, "
+        "updated_at = ? WHERE id = ?",
+        (ended_at, _duration_seconds(started_at, ended_at), utcnow(), alert_id),
+    )
+
+
 def deactivate_alert(conn: sqlite3.Connection, alert_id: str) -> None:
-    """Keep an alert open for manual review while ending its active incident."""
-    with transaction(conn):
+    """Record the recovery of an alert without auto-close; an acknowledged one is resolved, else it stays open."""
+    with transaction(conn, immediate=True):
+        row = conn.execute(
+            "SELECT started_at, is_acknowledged FROM alerts WHERE id = ? AND status = 'open' AND active_incident = 1",
+            (alert_id,),
+        ).fetchone()
+        if not row:
+            return
+        now = utcnow()
+        if row["is_acknowledged"]:
+            _close_recovered(conn, alert_id, row["started_at"], now)
+            return
         conn.execute(
-            "UPDATE alerts SET active_incident = 0, updated_at = ? WHERE id = ? AND status = 'open'",
-            (utcnow(), alert_id),
+            "UPDATE alerts SET active_incident = 0, ended_at = ?, duration_seconds = ?, updated_at = ? WHERE id = ?",
+            (now, _duration_seconds(row["started_at"], now), now, alert_id),
         )
 
 
@@ -215,9 +234,32 @@ def list_active_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def count_unacknowledged_open_alerts(conn: sqlite3.Connection) -> int:
-    """Number of open alerts that nobody has acknowledged yet."""
-    return conn.execute("SELECT COUNT(*) FROM alerts WHERE status = 'open' AND is_acknowledged = 0").fetchone()[0]
+# Recovered alerts still open although acknowledged are closed by the next acknowledge-all.
+_AWAITING_ACK_SQL = "status = 'open' AND (is_acknowledged = 0 OR active_incident = 0)"
+
+
+def count_alerts_awaiting_acknowledgement(conn: sqlite3.Connection) -> int:
+    """Number of open alerts that acknowledging would change."""
+    sql = "SELECT COUNT(*) FROM alerts WHERE " + _AWAITING_ACK_SQL  # noqa: S608 - constants only
+    return conn.execute(sql).fetchone()[0]
+
+
+def _acknowledge(conn: sqlite3.Connection, row: sqlite3.Row, acknowledged_by: str) -> None:
+    now = utcnow()
+    conn.execute(
+        """
+        UPDATE alerts SET
+            is_acknowledged = 1,
+            acknowledged_by = COALESCE(acknowledged_by, ?),
+            acknowledged_at = COALESCE(acknowledged_at, ?),
+            updated_at = ?
+        WHERE id = ?
+        """,
+        (acknowledged_by, now, now, row["id"]),
+    )
+    if row["status"] == "open" and not row["active_incident"]:
+        # Rows recovered before ended_at was recorded carry the recovery time in updated_at.
+        _close_recovered(conn, row["id"], row["started_at"], row["ended_at"] or row["updated_at"])
 
 
 def acknowledge_alert(
@@ -225,42 +267,24 @@ def acknowledge_alert(
     alert_id: str,
     acknowledged_by: str,
 ) -> bool:
-    """Acknowledge an alert while preserving its lifecycle status until recovery. Returns True if updated."""
-    now = utcnow()
+    """Acknowledge an alert; a recovered one is resolved too. Returns True if updated."""
     with transaction(conn, immediate=True):
-        cur = conn.execute(
-            """
-            UPDATE alerts SET
-                is_acknowledged = 1,
-                acknowledged_by = ?,
-                acknowledged_at = ?,
-                updated_at = ?
-            WHERE id = ? AND is_acknowledged = 0
-            """,
-            (acknowledged_by, now, now, alert_id),
-        )
-        return cur.rowcount > 0
+        row = conn.execute("SELECT * FROM alerts WHERE id = ? AND is_acknowledged = 0", (alert_id,)).fetchone()
+        if not row:
+            return False
+        _acknowledge(conn, row, acknowledged_by)
+        return True
 
 
 def acknowledge_all_open_alerts(
     conn: sqlite3.Connection,
     acknowledged_by: str,
 ) -> int:
-    """Acknowledge all open alerts while keeping them open until recovery. Returns updated row count."""
-    now = utcnow()
+    """Acknowledge all open alerts and resolve the recovered ones. Returns updated row count."""
     with transaction(conn, immediate=True):
-        rows = conn.execute("SELECT id FROM alerts WHERE status = 'open' AND is_acknowledged = 0").fetchall()
-        conn.executemany(
-            """
-            UPDATE alerts SET
-                is_acknowledged = 1,
-                acknowledged_by = ?,
-                acknowledged_at = ?,
-                updated_at = ?
-            WHERE id = ?
-            """,
-            [(acknowledged_by, now, now, r["id"]) for r in rows],
-        )
+        rows = conn.execute("SELECT * FROM alerts WHERE " + _AWAITING_ACK_SQL).fetchall()  # noqa: S608 - constants only
+        for row in rows:
+            _acknowledge(conn, row, acknowledged_by)
         return len(rows)
 
 

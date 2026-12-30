@@ -146,7 +146,9 @@ def egress(monkeypatch: pytest.MonkeyPatch, asn_dir):
         return {"asn": "AS9999", "provider": "Online Org"}
 
     monkeypatch.setattr(pe, "lookup_public_ip", online)
-    return state
+    pe.reset_state()
+    yield state
+    pe.reset_state()
 
 
 def test_describe_uses_the_local_asn_without_enhanced_accuracy_and_without_network(egress, asn_dir) -> None:
@@ -212,7 +214,6 @@ def test_geo_and_asn_are_resolved_again_when_the_asn_file_changes(egress, asn_di
         return real(address)
 
     monkeypatch.setattr(pe, "describe_address", describe)
-    pe.reset_state()
     monkeypatch.setattr(pe, "get_runtime_setting", lambda _k, default=None: default)
     monkeypatch.setattr(pe, "store_runtime_setting", lambda _k, _v: True)
     first = pe.get_public_egress(refresh=True)["ipv4"]["geo"]
@@ -227,7 +228,6 @@ def test_geo_and_asn_are_resolved_again_when_the_asn_file_changes(egress, asn_di
     _replace(asn_dir, b"broken")
     kept = pe.get_public_egress(refresh=True)["ipv4"]
     assert kept["address"] == V4 and kept["geo"]["asn"] == "AS3320"
-    pe.reset_state()
 
 
 # ─── real route ──────────────────────────────────────────────────────────────

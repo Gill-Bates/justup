@@ -469,9 +469,6 @@ def test_store_removes_temp_file_when_replace_fails(tmp_path, monkeypatch, caplo
 def test_cli_reset_prints_no_password_when_the_transaction_fails(tmp_path, monkeypatch, capsys):
     from importlib.machinery import SourceFileLoader
     from importlib.util import module_from_spec, spec_from_loader
-    from pathlib import Path
-
-    from app.db import sqlite as sqlite_db
 
     db_path = tmp_path / "justup.db"
     conn = sqlite_db.connect(db_path)

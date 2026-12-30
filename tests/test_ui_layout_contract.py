@@ -250,7 +250,7 @@ def test_colour_literals_stay_in_token_definitions() -> None:
         text = re.sub(r"/\*.*?\*/", "", (_REPO / "app/static/css" / name).read_text(encoding="utf-8"), flags=re.DOTALL)
         for line in text.splitlines():
             stripped = line.strip()
-            if not stripped or stripped.startswith("--") or "white-space" in stripped:
+            if not stripped or stripped.startswith("--"):
                 continue
             if _LITERAL_COLOUR.search(stripped) and (name, stripped) not in _LITERAL_COLOUR_ALLOWED:
                 offenders.append(f"{name}: {stripped}")
