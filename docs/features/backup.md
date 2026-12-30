@@ -58,8 +58,14 @@ Scheduled backups are encrypted with a key derived from the installation key and
 After each successful scheduled backup (and when lowering the retention period), expired files
 are removed while always keeping the newest good backup.
 
-- If less than 100 MiB of free disk space is available, the scheduled backup does not start and
-  administrators receive one inbox notification per failure episode.
+- A scheduled backup needs free space for its work copies: three times the size of the database (plus,
+  with metrics, of all target metrics files), and at least 100 MiB. Otherwise it does not start.
+- Every failed run, for whatever reason, adds an inbox notification for administrators, once until a
+  scheduled backup succeeds again.
+- Monitoring continues while a scheduled backup runs. Files that an interrupted backup left in
+  `data/backup/` are removed at the next start and before each scheduled run.
+- **Last backup** in the scheduled card is the newest stored scheduled backup; manual downloads do not
+  change it. The **Stored Backups** list shows date, content and size.
 - You can restore or delete stored backups directly from the **Stored Backups** list (restoring
   requires your current administrator password; host backups are not offered for download).
 

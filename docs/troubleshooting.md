@@ -134,9 +134,10 @@ failed, restart the application to retry it, and keep the reported directory. Se
 
 A failed check means that a database is damaged, and no file is produced. If the message names a
 target's metrics, use **Backup Settings only** until they are repaired or
-[reset](configuration/storage.md#freeing-storage). For scheduled backups, ensure at least 100 MiB of
-free disk space is available in `data/backup/`; administrators receive a single inbox notification
-until a scheduled backup succeeds again.
+[reset](configuration/storage.md#freeing-storage). For scheduled backups, keep free space in
+`data/backup/` of three times the size of the database (plus, with metrics, of the metrics files), at
+least 100 MiB. Administrators receive a single inbox notification for failed runs until a scheduled
+backup succeeds again; the container log has the details.
 
 ## Gathering logs
 

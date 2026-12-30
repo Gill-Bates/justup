@@ -1375,6 +1375,10 @@ textarea.smtp-editor-frame {
 		width: auto;
 	}
 
+	#alerts-table td[data-label="Acknowledged by"] > div {
+		text-align: right;
+	}
+
 	.rtable .btn-icon .material-icons,
 	.rtable .btn-icon i {
 		font-size: 22px;

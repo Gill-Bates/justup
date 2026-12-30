@@ -56,16 +56,22 @@ Grafana instance, and no external database to maintain.
 
 | Why it matters | What you get |
 | --- | --- |
-| 🛡️ Fewer false alarms | The Quality Index checks justUp!'s own connectivity. When it falls below the configured minimum, due checks pause and affected targets show `unknown` rather than triggering misleading DOWN alerts. Checks resume when connectivity recovers. |
+| 🛡️ Fewer false alarms | Monitor Quality checks justUp!'s own connectivity. When it is poor, due checks pause and affected targets show `unknown` rather than triggering misleading DOWN alerts. Checks resume when connectivity recovers. |
 | 🧭 Diagnose beyond up or down | Run traceroute on demand, inspect hop details, and explore the route on a map without leaving the target view. |
 | 📄 Reports ready to share | Generate print-ready PDFs per target with availability, SLA attainment, performance, TLS results, and network route details. |
 | 📡 One container, no monitoring stack | Guided setup, checks, dashboard, and alerting together. SQLite and the built-in time-series database keep state and measurements local. |
 | 📈 History beyond the latest check | Explore measurement charts and long-term rollups without running a separate metrics database. |
 | 🔔 Alerts that keep trying | Receive email and Signal alerts, with queued delivery and retries when delivery fails. |
+| 💾 Encrypted backups | Download signed, password-encrypted backups of the settings, optionally with the last 7 days of metrics, or schedule daily backups on the host. |
 
 ## Getting started
 
-Requires Docker. Start justUp!:
+Requires Docker.
+
+> **No upgrade from 1.0.x:** justUp! 1.1.0 does not start on a 1.0.x data directory and cannot restore its
+> backups. Start it with a new, empty volume and set up the instance again.
+
+Start justUp!:
 
 ```bash
 docker run -d \
@@ -90,3 +96,9 @@ For Compose, reverse proxies, configuration, backups, and operations, see the
 Licensed under the [Mozilla Public License 2.0](LICENSE). The Docker image also contains proprietary
 `gillbates-*` libraries as compiled modules: personal, non-commercial use as part of the image is allowed,
 any commercial use needs prior written permission from the copyright holder.
+
+<p align="center">
+  <a href="https://www.buymeacoffee.com/tnsteinerx">
+    <img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20beer&amp;emoji=%F0%9F%8D%BA&amp;slug=tnsteinerx&amp;button_colour=FFDD00&amp;font_colour=000000&amp;font_family=Cookie&amp;outline_colour=000000&amp;coffee_colour=ffffff" alt="Buy me a beer">
+  </a>
+</p>

@@ -234,14 +234,9 @@ def list_active_alerts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-# Recovered alerts still open although acknowledged are closed by the next acknowledge-all.
-_AWAITING_ACK_SQL = "status = 'open' AND (is_acknowledged = 0 OR active_incident = 0)"
-
-
 def count_alerts_awaiting_acknowledgement(conn: sqlite3.Connection) -> int:
-    """Number of open alerts that acknowledging would change."""
-    sql = "SELECT COUNT(*) FROM alerts WHERE " + _AWAITING_ACK_SQL  # noqa: S608 - constants only
-    return conn.execute(sql).fetchone()[0]
+    """Number of open alerts that nobody has acknowledged yet."""
+    return conn.execute("SELECT COUNT(*) FROM alerts WHERE status = 'open' AND is_acknowledged = 0").fetchone()[0]
 
 
 def _acknowledge(conn: sqlite3.Connection, row: sqlite3.Row, acknowledged_by: str) -> None:
@@ -250,16 +245,15 @@ def _acknowledge(conn: sqlite3.Connection, row: sqlite3.Row, acknowledged_by: st
         """
         UPDATE alerts SET
             is_acknowledged = 1,
-            acknowledged_by = COALESCE(acknowledged_by, ?),
-            acknowledged_at = COALESCE(acknowledged_at, ?),
+            acknowledged_by = ?,
+            acknowledged_at = ?,
             updated_at = ?
         WHERE id = ?
         """,
         (acknowledged_by, now, now, row["id"]),
     )
     if row["status"] == "open" and not row["active_incident"]:
-        # Rows recovered before ended_at was recorded carry the recovery time in updated_at.
-        _close_recovered(conn, row["id"], row["started_at"], row["ended_at"] or row["updated_at"])
+        _close_recovered(conn, row["id"], row["started_at"], row["ended_at"])
 
 
 def acknowledge_alert(
@@ -282,7 +276,7 @@ def acknowledge_all_open_alerts(
 ) -> int:
     """Acknowledge all open alerts and resolve the recovered ones. Returns updated row count."""
     with transaction(conn, immediate=True):
-        rows = conn.execute("SELECT * FROM alerts WHERE " + _AWAITING_ACK_SQL).fetchall()  # noqa: S608 - constants only
+        rows = conn.execute("SELECT * FROM alerts WHERE status = 'open' AND is_acknowledged = 0").fetchall()
         for row in rows:
             _acknowledge(conn, row, acknowledged_by)
         return len(rows)

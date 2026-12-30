@@ -352,36 +352,6 @@ def test_without_auto_close_recovery_and_acknowledgement_resolve_in_either_order
     assert sent_after == sent
 
 
-def test_alerts_left_open_after_recovery_are_closed_by_acknowledging(db_path):
-    """Rows written before ended_at was recorded: recovery time is taken from updated_at."""
-    tid = _target(db_path)
-    recovered = utcnow() - timedelta(hours=1)
-    conn = sqlite_db.connect(db_path)
-    try:
-        for alert_id in ("unacked", "acked"):
-            sqlite_db.create_alert(
-                conn,
-                alert_id=alert_id,
-                target_id=tid,
-                target_name="t",
-                failed_service="http",
-                started_at=recovered - timedelta(minutes=5),
-                recipients_notified=[],
-            )
-        conn.execute("UPDATE alerts SET active_incident = 0, updated_at = ?", (recovered,))
-        conn.execute("UPDATE alerts SET is_acknowledged = 1, acknowledged_by = 'bob' WHERE id = 'acked'")
-        conn.commit()
-        assert sqlite_db.count_alerts_awaiting_acknowledgement(conn) == 2
-        assert sqlite_db.acknowledge_all_open_alerts(conn, "alice") == 2
-        for alert_id, who in (("unacked", "alice"), ("acked", "bob")):
-            row = sqlite_db.get_alert(conn, alert_id)
-            assert (row["status"], row["acknowledged_by"], row["ended_at"]) == ("resolved", who, recovered)
-            assert row["duration_seconds"] == 300
-        assert sqlite_db.count_alerts_awaiting_acknowledgement(conn) == 0
-    finally:
-        sqlite_db.close_connection(conn)
-
-
 # ── A2: restore after restart only touches relevant, enabled services ────────
 
 
