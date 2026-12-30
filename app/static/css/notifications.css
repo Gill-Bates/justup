@@ -354,6 +354,7 @@
 /* Notification severity is the shared status dot plus its word; no badge. */
 .ju-notif-status {
 	font-weight: 500;
+	white-space: nowrap;
 }
 
 /* Secondary slot: the description and the resource status line are separate grid rows of one
