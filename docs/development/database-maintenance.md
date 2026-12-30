@@ -128,7 +128,7 @@ The stored `targets.ping_timeout_minutes` column is not used by monitoring.
 | Any other version below 3 | Refuse without writes (`missing_migration_path`) |
 | Version above 3 | Refuse without writes (`future_schema`) |
 | Schema objects but `user_version` 0 | Refuse without writes (`unversioned_database`) |
-| Version 2 with layout drift or foreign key violations | Refuse without writes (`schema_drift`) |
+| Version 3 with layout drift or foreign key violations | Refuse without writes (`schema_drift`) |
 | Corrupt SQLite file | Refuse without writes (`corrupt_database`) |
 
 Validation reads version, layout, integrity and foreign keys in one read-only

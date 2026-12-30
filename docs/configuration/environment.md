@@ -5,9 +5,8 @@ Signal and display options in [Settings](settings.md).
 
 For Docker Compose, `.env` supplies values for substitution into the Compose
 file; it does not automatically pass every variable into the container. The
-supplied stack reads `JUSTUP_IMAGE`, `PUID`, `PGID` and `UPMON_TRUSTED_PROXIES`, but sets
-`LOG_LEVEL` directly under `services.justup.environment`.
-To change another option, add or edit it there. Recreate the container with
+supplied stack reads `JUSTUP_IMAGE`, `PUID`, `PGID`, `LOG_LEVEL` and `UPMON_TRUSTED_PROXIES`.
+To change another option, add or edit it under `services.justup.environment`. Recreate the container with
 `docker compose --env-file .env -f docker/docker-compose.yml up -d` to apply
 environment changes; a plain restart keeps the old container environment.
 

@@ -13,7 +13,7 @@ Start justUp! with Docker Compose, sign in, and prepare your first monitor.
 ```bash
 git clone https://github.com/Gill-Bates/justup.git
 cd justup
-cp .env.example .env
+touch .env  # optional settings such as PUID, PGID or JUSTUP_IMAGE
 ```
 
 ## 2. Start
@@ -30,7 +30,7 @@ ports:
 docker compose --env-file .env -f docker/docker-compose.yml up -d
 ```
 
-The supplied data mount uses the repository's `docker/` directory. Keep it across
+The supplied data mount uses the repository's `docker/data/` directory. Keep it across
 updates and restarts; see [Docker Compose](docker.md#docker-compose) before choosing
 a different location. Do not run two instances against the same data directory.
 

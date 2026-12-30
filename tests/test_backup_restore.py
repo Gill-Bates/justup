@@ -1451,9 +1451,12 @@ class TestMetricsRestore:
         assert _series(data_dir, target_id) == [1.0]
         assert len(list((data_dir / "tsdb-retired").glob("*.db"))) == 1
 
-    def test_notification_worker_sends_nothing_again_after_restore(self, env):
+    def test_notification_worker_sends_nothing_again_after_restore(self, env, monkeypatch):
         from app.monitor.scheduler import MonitorScheduler
+        from app.services.notifications import spooler as spooler_module
 
+        # The spooler is a process-wide singleton bound to whichever database created it first.
+        monkeypatch.setattr(spooler_module, "_spooler", None)
         data_dir = env[2]
         db_path = data_dir / "sqlite" / "justup.db"
         stamp = "2026-01-01T00:00:00+00:00"
@@ -1475,9 +1478,10 @@ class TestMetricsRestore:
         _restart(env)
 
         sched = MonitorScheduler(get_conn=lambda: sqlite_db.connect(db_path), tsdb_dir=data_dir / "tsdb")
-        sched._run_epoch = 1
-        sched._get_dispatcher = mock.Mock()
-        sched._send_spooler_email = mock.Mock(return_value=True)
+        dispatcher, send_email = mock.Mock(), mock.Mock(return_value=True)
+        monkeypatch.setattr(sched, "_run_epoch", 1)
+        monkeypatch.setattr(sched, "_get_dispatcher", dispatcher)
+        monkeypatch.setattr(sched, "_send_spooler_email", send_email)
         sched.on_notification_failed = mock.Mock()
 
         async def one_iteration() -> None:
@@ -1486,8 +1490,8 @@ class TestMetricsRestore:
 
         asyncio.run(one_iteration())
         sched.on_notification_failed.assert_not_called()
-        sched._get_dispatcher.assert_not_called()
-        sched._send_spooler_email.assert_not_called()
+        dispatcher.assert_not_called()
+        send_email.assert_not_called()
 
 
 class TestRestoreQuiescing:

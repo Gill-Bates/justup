@@ -91,7 +91,7 @@ python run.py
 ```
 
 Local startup creates the [installation key](../configuration/environment.md#encryption-key)
-and the Greenfield database in `data/`. For isolated startup and cleanup checks,
+and a new database in `data/`. For isolated startup and cleanup checks,
 use a task-specific temporary data directory; see
 [Contributing](contributing.md#resource-cleanup-contracts).
 
