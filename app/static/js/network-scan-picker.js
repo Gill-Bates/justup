@@ -219,7 +219,7 @@
     }
     el_.manualAdd.addEventListener('click', addManual);
     el_.manualInput.addEventListener('keydown', event => {
-      if (event.key !== 'Enter') return;
+      if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
       addManual();
     });

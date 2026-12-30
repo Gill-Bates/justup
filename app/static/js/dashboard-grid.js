@@ -184,14 +184,13 @@
 	}
 
 	// Content height independent of the tile: the card is measured out of flow at its current width,
-	// so neither the tile's stretch (flex-grow, h-100) nor a running CSS transition (.card-status
-	// animates `all`) can feed the tile height back into the measure and make the tile grow forever.
+	// so the tile's stretch (flex-grow, h-100) cannot feed the tile height back into the measure
+	// and make the tile grow forever.
 	function naturalHeight(inner) {
-		const saved = ['position', 'width', 'height', 'flex', 'transition'].map((name) => [
+		const saved = ['position', 'width', 'height', 'flex'].map((name) => [
 			name, inner.style.getPropertyValue(name), inner.style.getPropertyPriority(name),
 		]);
 		const width = inner.getBoundingClientRect().width;
-		inner.style.setProperty('transition', 'none', 'important');
 		inner.style.setProperty('position', 'absolute', 'important');
 		inner.style.setProperty('width', `${width}px`, 'important');
 		inner.style.setProperty('height', 'auto', 'important'); // Bootstrap's h-100 is !important

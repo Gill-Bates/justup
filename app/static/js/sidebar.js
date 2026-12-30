@@ -83,7 +83,7 @@
 	if (closeBtn) closeBtn.addEventListener('click', function () { closeDrawer(true); });
 
 	document.addEventListener('keydown', function (evt) {
-		if (evt.key === 'Escape' && mobile.matches && root.classList.contains('ju-nav-open')) {
+		if (evt.key === 'Escape' && !evt.isComposing && mobile.matches && root.classList.contains('ju-nav-open')) {
 			closeDrawer(true);
 		}
 	});

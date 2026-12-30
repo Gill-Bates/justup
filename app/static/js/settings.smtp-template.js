@@ -192,6 +192,7 @@
     document.getElementById('wysiwyg-link-apply')?.addEventListener('click', applyLink);
     document.getElementById('wysiwyg-link-cancel')?.addEventListener('click', () => closeLinkRow(true));
     input.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         applyLink();

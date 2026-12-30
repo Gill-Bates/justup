@@ -110,7 +110,7 @@
 
 	input.addEventListener('input', render);
 	input.addEventListener('keydown', function (event) {
-		if (event.key === 'Escape' && input.value !== '') {
+		if (event.key === 'Escape' && !event.isComposing && input.value !== '') {
 			event.preventDefault();
 			clearSearch();
 		}

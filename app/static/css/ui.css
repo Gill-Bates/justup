@@ -3035,9 +3035,6 @@ textarea.smtp-editor-frame {
 	color: var(--status-unknown);
 }
 
-.card-status {
-	transition: all 0.3s ease;
-}
 
 
 .htmx-indicator {
@@ -3269,7 +3266,6 @@ body.server-offline #server-offline-overlay {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.card-status,
 	#app-shell {
 		transition: none;
 	}

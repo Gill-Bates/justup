@@ -67,6 +67,11 @@ are removed while always keeping the newest good backup.
   scheduled backup succeeds again.
 - Monitoring continues while a scheduled backup runs. Files that an interrupted backup left in
   `data/backup/` are removed at the next start and before each scheduled run.
+- Manual backups and restores also work on disk, in the private directory `data/.work/`, not in the
+  system temporary directory, which is often a RAM-backed `/tmp` (tmpfs) with little space. The
+  directory is removed after each operation (also when the download is interrupted) and, after a
+  killed process, at the next start. It needs the same free space as a scheduled backup, otherwise the
+  request is refused with HTTP 507. The storage statistics do not count it.
 - **Last backup** in the scheduled card is the newest stored scheduled backup; manual downloads do not
   change it. The **Stored Backups** list shows date, content and size.
 - You can restore or delete stored backups directly from the **Stored Backups** list (restoring

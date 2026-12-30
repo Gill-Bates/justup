@@ -14,6 +14,7 @@ import base64
 import io
 import json
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -41,6 +42,9 @@ from app.utils.backup import BackupError
 from app.utils.rate_limit import reset_all
 from app.utils.version import get_version
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
+
+# The env fixture replaces os.kill process-wide; a real SIGKILL for child processes needs the original.
+_REAL_KILL = os.kill
 
 PASSWORD = "correct horse battery"  # noqa: S105 - throwaway test value
 BACKUP_PASSWORD = "backup passphrase " + "for tests"
@@ -2671,14 +2675,16 @@ class TestScheduledBackup:
             assert any(line == "BLOCKED\n" for line in child.stdout), "the request never reached the block"
             assert plaintext()  # the state the next start has to remove
         finally:
-            child.kill()
+            _REAL_KILL(child.pid, signal.SIGKILL)
             child.wait(10)
             child.stdout.close()
 
         with TestClient(create_app()):
             pass
         assert plaintext() == []
-        assert {table: _dump(live)[table] for table in before} == before
+        after = _dump(live)
+        assert {table: after[table] for table in ("users", "targets")} == {t: before[t] for t in ("users", "targets")}
+        assert set(before["settings"]) <= set(after["settings"])  # the start only adds defaults
 
     def test_too_little_free_space_refuses_manual_backup_and_restore(self, env, monkeypatch):
         from app.utils import scheduled_backup

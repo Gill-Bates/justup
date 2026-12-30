@@ -93,6 +93,8 @@ jobs:
     name: CI gate
     needs: [preflight, meta]
     uses: $/.github/workflows/ci.yml
+    with:
+      run-full: true
     secrets:
       RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
     permissions:
@@ -832,7 +834,7 @@ jobs:
           : "${DOCKERHUB_USERNAME:?Missing DOCKERHUB_USERNAME secret}"
           : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN secret}"
       - name: Log in to Docker Hub (push)
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -920,12 +922,6 @@ jobs:
           packaging_pin="$(python3 tools/pyproject-deps.py | grep '^packaging==')"
           python -m pip install --no-deps --only-binary=:all: "$packaging_pin"
 
-      - name: Log in to Docker Hub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Download image digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -997,6 +993,12 @@ jobs:
             grep -qxF "nmap_source_sha256=${NMAP_SOURCE_SHA256}" "$file" || { echo "ERROR: ${file} lacks the resolved Nmap source hash" >&2; exit 1; }
           done
 
+      - name: Log in to Docker Hub
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       # Candidate first: the index is built from the pushed digests under a run-specific
       # temporary tag, so a failed verification never touches a public version tag.
       - name: Create candidate index
@@ -1114,6 +1116,9 @@ jobs:
           set -euo pipefail
           [[ "$INDEX_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "ERROR: no index digest" >&2; exit 1; }
           echo "index_digest=${INDEX_DIGEST}" >> "$GITHUB_OUTPUT"
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout docker.io
 
   # always(): a failed or cancelled build or manifest leaves temporary tags on Docker
   # Hub that nothing else would remove. The tags are derived from the version, the

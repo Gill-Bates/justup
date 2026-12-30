@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 #
 # CI runs lightweight checks on branches/PRs and builds native wheels, full pytest and browser
-# matrices only for docker-build.yml (workflow_call) or workflow_dispatch (run-full).
+# matrices only for tag pushes or when run-full is set (workflow_dispatch, or docker-build.yml
+# through its workflow_call input; the called workflow sees the caller's event name).
 # Actions caching stays disabled because this workflow runs inside release tags; docs-build.yml
 # owns site deployment.
 #
@@ -26,6 +27,11 @@ on:
         default: false
   # The release workflow calls this as its gate, independent of push and PR filters.
   workflow_call:
+    inputs:
+      run-full:
+        description: Build native wheels and run full pytest and browser suites
+        type: boolean
+        default: false
     secrets:
       RELEASE_TOKEN:
         required: false
@@ -49,7 +55,7 @@ jobs:
   dev-checks:
     name: Ruff + dependency-free tests
     needs: [workflows, manifest, container, frontend, source-scan]
-    if: ${{ !(github.event_name == 'workflow_call' || (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.run-full)) }}
+    if: ${{ !((github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || inputs.run-full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -75,12 +81,12 @@ jobs:
       - name: Ruff format
         run: ruff format --check .
       - name: Dependency-free workflow and release-tool tests
-        run: pytest -q --noconftest tests/test_workflow_contracts.py tests/test_release_tools.py
+        run: pytest -q --noconftest tests/test_workflow_contracts.py tests/test_release_tools.py tests/test_dockerhub.py tests/test_release_newest.py tests/test_release_publish.py tests/test_nvd_gate.py tests/test_runtime_image_purity.py tests/test_libsignal_native_check.py
       - name: Report development coverage gap
         if: always()
         run: |
           set -euo pipefail
-          printf '%s\n' '::warning::Development run validates static checks, linting and dependency-free tests only. Native gillbates wheels, full pytest and browser matrices run via docker-build.yml (workflow_call) or workflow_dispatch (run-full=true).'
+          printf '%s\n' '::warning::Development run validates static checks, linting and dependency-free tests only. Native gillbates wheels, full pytest and browser matrices run via docker-build.yml (run-full input) or workflow_dispatch (run-full=true).'
           printf '%s\n' 'Development coverage gap: native gillbates-* wheels, the full pytest suite and Chromium/WebKit browser matrices did NOT run on this branch push. Run them via a release tag (docker-build.yml workflow_call) or manual workflow_dispatch with run-full=true.' >> "$GITHUB_STEP_SUMMARY"
 
   # The gillbates-* wheels are built here once per run and architecture, in the base image family
@@ -90,7 +96,7 @@ jobs:
   wheels:
     name: Wheels (${{ matrix.arch }})
     needs: [workflows, manifest, container, frontend, source-scan]
-    if: ${{ github.event_name == 'workflow_call' || (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.run-full) }}
+    if: ${{ (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || inputs.run-full }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -571,7 +577,7 @@ jobs:
   browser:
     name: Chromium + WebKit UI regressions
     needs: browser-shards
-    if: ${{ always() && (github.event_name == 'workflow_call' || (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.run-full)) }}
+    if: ${{ always() && ((github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || inputs.run-full) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
 

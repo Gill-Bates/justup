@@ -482,7 +482,7 @@
 
 	bell.addEventListener('click', function () { setOpen(pop.hidden); });
 	doc.addEventListener('keydown', function (e) {
-		if (e.key === 'Escape' && !pop.hidden) { setOpen(false); bell.focus(); }
+		if (e.key === 'Escape' && !e.isComposing && !pop.hidden) { setOpen(false); bell.focus(); }
 	});
 	doc.addEventListener('click', function (e) {
 		if (!pop.hidden && !pop.contains(e.target) && !bell.contains(e.target)) setOpen(false);

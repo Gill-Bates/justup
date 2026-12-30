@@ -98,6 +98,7 @@
 
 		// Handle input
 		input.addEventListener('keydown', (e) => {
+			if (e.isComposing) return;
 			if (e.key === 'Enter' || e.key === ' ' || e.key === ',') {
 				e.preventDefault();
 				const value = input.value.trim().replace(/,/g, '');

@@ -239,14 +239,15 @@ test("the browser gate keeps the required check name and fails unless every shar
 
 test("development runs skip native wheel builds and report the coverage gap", () => {
   const wheels = ciWorkflow.jobs.wheels;
-  assert.match(wheels.if, /github\.event_name == 'workflow_call'/);
+  assert.doesNotMatch(wheels.if, /github\.event_name == 'workflow_call'/, "the called workflow sees the caller's event name");
+  assert.equal(ciWorkflow.on.workflow_call.inputs["run-full"].type, "boolean");
+  assert.equal(workflow.jobs.ci.with["run-full"], true);
   assert.match(wheels.if, /github\.ref_type == 'tag'/);
   assert.match(wheels.if, /inputs\.run-full/);
   const dev = ciWorkflow.jobs["dev-checks"];
   assert.ok(dev, "lightweight dev-checks job is present");
   assert.ok(dev.steps.some((step) => step.name === "Report development coverage gap"));
 });
-
 test("CI pins one explicit Node.js major in every setup-node step", () => {
   const versions = Object.values(ciWorkflow.jobs).flatMap((job) => job.steps ?? [])
     .filter((step) => step.uses?.startsWith("actions/setup-node@")).map((step) => String(step.with["node-version"]));

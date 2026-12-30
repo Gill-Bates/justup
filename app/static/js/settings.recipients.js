@@ -180,7 +180,7 @@ document.addEventListener('input', (event) => {
 	if (event.target.id === 'recipients-search') applyRecipientSearch();
 });
 document.addEventListener('keydown', (event) => {
-	if (event.target.id === 'recipients-search' && event.key === 'Escape' && event.target.value !== '') {
+	if (event.target.id === 'recipients-search' && event.key === 'Escape' && !event.isComposing && event.target.value !== '') {
 		event.preventDefault();
 		clearRecipientSearch(true);
 	}
