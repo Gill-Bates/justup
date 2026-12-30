@@ -333,6 +333,12 @@ def test_missing_csrf_token_is_still_rejected():
     assert r.status_code == 403
 
 
+@pytest.mark.parametrize(("cookie", "header"), [(b"tok", b"\xe4"), (b"\xe4", b"tok")])
+def test_non_ascii_csrf_token_is_rejected(cookie, header):
+    headers = {"Origin": "http://testserver", "Cookie": b"csrf_token=" + cookie, "X-CSRF-Token": header}
+    assert _csrf_client().post("/ui/x", headers=headers).status_code == 403
+
+
 def test_http_origin_rejected_on_https_request():
     assert _post(_csrf_client("https://testserver"), "http://testserver", "testserver").status_code == 403
 

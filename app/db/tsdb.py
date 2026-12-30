@@ -1088,26 +1088,6 @@ def _transitions(
     return result
 
 
-def _availability_transitions(
-    tsdb_dir: Path,
-    *,
-    target_id: int,
-    metric: str,
-    since: datetime,
-    until: datetime,
-    check_interval_seconds: int = 60,
-) -> list[dict[str, Any]]:
-    windows = _resolution_windows(metric, ensure_utc(since), ensure_utc(until))
-    unknown = []
-    if metric.startswith("udp_up_"):
-        name = f"udp_unknown_{metric.removeprefix('udp_up_')}"
-        unknown = [(name, start, end, level) for _metric, start, end, level in windows]
-    loaded = _load_windows(tsdb_dir, target_id, windows + unknown)
-    return _transitions(
-        metric, windows, loaded[: len(windows)], check_interval_seconds, loaded[len(windows) :] if unknown else None
-    )
-
-
 def _limit_availability_points(points: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     budget = max(int(limit), 1)
     if len(points) <= budget:

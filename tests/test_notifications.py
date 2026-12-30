@@ -206,6 +206,33 @@ def test_visibility_and_per_user_unread_counts(db):
     assert inbox.count_unread(conn, alice) == 2  # read state is per user
 
 
+def test_target_visibility_follows_the_assigned_linked_recipient(db):
+    conn, _ = db
+    alice, bob = _user(conn, "alice"), _user(conn, "bob")
+    tid = _target(conn)
+    standalone = sqlite_db.create_recipient(conn, name="ops", email="ops@example.org")
+    # Alice's own recipient has no channel and is therefore disabled for delivery.
+    linked = conn.execute("SELECT id FROM recipients WHERE user_id = ?", (alice["id"],)).fetchone()[0]
+    sqlite_db.set_target_recipients(conn, tid, [standalone, linked])
+    _alert(conn, tid)
+    conn.commit()
+    nid = conn.execute("SELECT id FROM notifications WHERE target_id = ?", (tid,)).fetchone()[0]
+
+    assert inbox.list_notifications(conn, alice)[1] == 1
+    assert inbox.count_unread(conn, alice) == 1
+    assert inbox.get_summary(conn, alice)["unread"] == 1
+    assert inbox.list_notifications(conn, bob) == ([], 0)
+    assert inbox.get_summary(conn, bob)["items"] == []
+    assert inbox.mark_read(conn, bob, nid) is False
+    assert inbox.mark_all_read(conn, bob) == 0
+    assert inbox.dismiss(conn, bob, nid) is False
+    assert inbox.mark_read(conn, alice, nid) is True
+    assert inbox.dismiss(conn, alice, nid) is True
+
+    sqlite_db.set_target_recipients(conn, tid, [standalone])
+    assert inbox.dismiss(conn, alice, nid) is False
+
+
 def test_legacy_successful_login_notifications_are_hidden_without_deleting_history(db):
     conn, _ = db
     admin = _user(conn, "root", admin=True)

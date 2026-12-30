@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import threading
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -403,6 +403,55 @@ def test_stream_ends_regularly_when_bus_closes_from_another_thread() -> None:
 
     frames = _run(scenario())
     assert frames and frames[0].startswith("retry:")  # ended by StopAsyncIteration, no exception
+
+
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
+def test_stream_subscription_is_released_when_the_client_is_gone_before_the_first_frame(
+    monkeypatch: pytest.MonkeyPatch, spec_version: str
+) -> None:
+    from types import SimpleNamespace
+
+    from starlette.requests import ClientDisconnect
+
+    monkeypatch.setattr(events_api, "resolve_session", lambda *_args: events_api.StreamSession(1, False, None))
+
+    async def receive() -> dict:
+        return {"type": "http.disconnect"}
+
+    async def send(_message: dict) -> None:
+        if spec_version == "2.4":
+            raise OSError("client gone")  # the body iterator is never started
+        await asyncio.Event().wait()  # stalls until the disconnect cancels the stream
+
+    async def scenario() -> int:
+        bus = EventBus()
+        bus.start()
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(db_path="unused", event_bus=bus)))
+        response = await events_api.events(request)
+        assert bus.subscriber_count == 1
+        scope = {"type": "http", "asgi": {"spec_version": spec_version}}
+        with suppress(ClientDisconnect):
+            await response(scope, receive, send)
+        return bus.subscriber_count
+
+    assert _run(scenario()) == 0
+
+
+def test_stream_frames_closed_at_the_first_frame_releases_the_subscription() -> None:
+    async def scenario() -> int:
+        bus = EventBus()
+        bus.start()
+        sub = bus.subscribe(1, False)
+
+        async def ok() -> bool:
+            return True
+
+        gen = events_api.stream_frames(sub, ok)
+        await anext(gen)
+        await gen.aclose()
+        return bus.subscriber_count
+
+    assert _run(scenario()) == 0
 
 
 def test_server_handle_exit_closes_the_bus_before_uvicorn_waits() -> None:

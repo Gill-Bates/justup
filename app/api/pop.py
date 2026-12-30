@@ -87,14 +87,6 @@ class RefreshResultItem(BaseModel):
     error: str | None
 
 
-class RefreshResponse(BaseModel):
-    """Response model for refresh endpoint."""
-
-    triggered: str
-    results: list[RefreshResultItem]
-    summary: dict[str, Any]
-
-
 def _result_row(result: Any) -> dict[str, Any]:
     """Serialize a pop_refresh result into the RefreshResultItem shape."""
     return {name: getattr(result, name) for name in RefreshResultItem.model_fields}

@@ -171,6 +171,10 @@ def _run_in_maintenance_section(generation: int, callback: Callable, *args, **kw
         return callback(*args, **kwargs)
 
 
+class PDFQueueFullError(RuntimeError):
+    """The job queue is at capacity; the request may be retried later."""
+
+
 class PDFWorker:
     """Single-instance background PDF generation worker."""
 
@@ -248,7 +252,7 @@ class PDFWorker:
 
     async def submit(self, request: PDFJobRequest) -> None:
         if self.queue.full():
-            raise RuntimeError("PDF generation queue is full")
+            raise PDFQueueFullError("PDF generation queue is full")
         await self.queue.put(request)
         _log.info("PDF job %s submitted for target %d", request.job_id, request.target_id)
 
@@ -409,6 +413,22 @@ class PDFWorker:
             return True
         return False
 
+    def _cleanup_cycle(self, db_connector: Callable, db_path: Path) -> None:
+        """Delete expired jobs and PDF files (blocking; refused during maintenance)."""
+        from ..db import sqlite as sqlite_db
+        from ..utils.time import utcnow
+
+        with maintenance.work_section(), _db_connection(db_connector, db_path) as conn:
+            for job_id in sqlite_db.get_expired_job_ids(conn, utcnow()):
+                self.cleanup_pdf_file(job_id)
+
+            deleted = sqlite_db.prune_expired_report_jobs(conn)
+            if deleted > 0:
+                _log.info("Cleaned up %d expired PDF jobs", deleted)
+            orphans = self.sweep_orphan_pdfs(conn)
+            if orphans > 0:
+                _log.info("Removed %d orphaned PDF file(s)", orphans)
+
     async def cleanup_loop(
         self,
         db_connector: Callable,
@@ -422,27 +442,14 @@ class PDFWorker:
 
         ``on_failure`` (exception class name) and ``on_success`` report each cycle's outcome to the supervisor.
         """
-        from ..db import sqlite as sqlite_db
-        from ..utils.time import utcnow
-
         stop = stop_event or self.stop_event
 
         while not stop.is_set():
             try:
-                # Run immediately, then every 5 minutes; deletes PDF files, so not during maintenance
-                with maintenance.work_section(), _db_connection(db_connector, db_path) as conn:
-                    now = utcnow()
-                    expired_ids = sqlite_db.get_expired_job_ids(conn, now)
-
-                    for job_id in expired_ids:
-                        self.cleanup_pdf_file(job_id)
-
-                    deleted = sqlite_db.prune_expired_report_jobs(conn)
-                    if deleted > 0:
-                        _log.info("Cleaned up %d expired PDF jobs", deleted)
-                    orphans = self.sweep_orphan_pdfs(conn)
-                    if orphans > 0:
-                        _log.info("Removed %d orphaned PDF file(s)", orphans)
+                # Run immediately, then every 5 minutes. A cancelled wait leaves the thread in its work section.
+                await asyncio.get_running_loop().run_in_executor(
+                    self.io_executor, self._cleanup_cycle, db_connector, db_path
+                )
                 if on_success is not None:
                     on_success()
 

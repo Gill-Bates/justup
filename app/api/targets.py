@@ -863,6 +863,7 @@ async def set_target_alert_users(
     a notification_task_id is returned to poll for notification status.
     """
     _cleanup_notification_tasks(target_id)
+    recipient_ids = list(dict.fromkeys(recipient_ids))
     target_name, new_ids = await run_in_threadpool(_replace_alert_recipients, conn, target_id, recipient_ids)
 
     # If new recipients, start background notification task; the reservation spans scheduling.
@@ -1393,6 +1394,7 @@ def set_target_recipients_legacy(
     if sqlite_db.get_target(conn, target_id) is None:
         raise HTTPException(status_code=404, detail="Target not found")
 
+    user_ids = list(dict.fromkeys(user_ids))
     for uid in user_ids:
         if sqlite_db.get_user(conn, uid) is None:
             raise HTTPException(status_code=400, detail=f"User {uid} not found")
@@ -1418,11 +1420,11 @@ async def trigger_test_alert(target_id: int, request: Request, conn=Depends(get_
     """
     from ..services.notifications.dispatcher import AlertPayload, DispatchResult, NotificationDispatcher
 
-    target = sqlite_db.get_target(conn, target_id)
+    target = await run_in_threadpool(sqlite_db.get_target, conn, target_id)
     if target is None:
         raise HTTPException(status_code=404, detail="Target not found")
 
-    recipient_ids = sqlite_db.get_target_recipient_ids(conn, target_id)
+    recipient_ids = await run_in_threadpool(sqlite_db.get_target_recipient_ids, conn, target_id)
     if not recipient_ids:
         raise HTTPException(
             status_code=400,

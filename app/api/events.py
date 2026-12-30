@@ -131,13 +131,13 @@ async def stream_frames(
     def heartbeat() -> str:
         return format_frame("system.heartbeat", {"ts": int(time.time()), "version": version})
 
-    yield f"retry: {RECONNECT_HINT_MS}\n\n" + heartbeat()
-    if initial_queue_snapshot is not None:
-        snapshot = await initial_queue_snapshot()
-        if snapshot is not None:
-            yield format_frame("queue.snapshot", snapshot)
-    last_sent = last_check = clock()
     try:
+        yield f"retry: {RECONNECT_HINT_MS}\n\n" + heartbeat()
+        if initial_queue_snapshot is not None:
+            snapshot = await initial_queue_snapshot()
+            if snapshot is not None:
+                yield format_frame("queue.snapshot", snapshot)
+        last_sent = last_check = clock()
         while True:
             # Sleep until the nearest deadline so heartbeat and session check keep their own cadence.
             wait = min(last_sent + heartbeat_seconds, last_check + recheck_seconds) - clock()
@@ -170,6 +170,21 @@ async def stream_frames(
         sub.close()
 
 
+class _SubscriptionResponse(StreamingResponse):
+    """Stream response that owns its bus subscription."""
+
+    def __init__(self, sub: Subscription, content: AsyncIterator[str], **kwargs) -> None:
+        super().__init__(content, **kwargs)
+        self._sub = sub
+
+    async def __call__(self, scope, receive, send) -> None:
+        # The generator's finally never runs if the client leaves before iteration starts.
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._sub.close()
+
+
 def _no_store(status: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail}, headers=_HEADERS)
 
@@ -194,7 +209,8 @@ async def events(request: Request):
     async def queue_snapshot() -> dict | None:
         return await asyncio.to_thread(event_bus.get_queue_snapshot)
 
-    return StreamingResponse(
+    return _SubscriptionResponse(
+        sub,
         stream_frames(
             sub,
             session_valid,

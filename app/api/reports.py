@@ -25,6 +25,7 @@ from ..services.pdf_report import ReportData, generate_pdf_report
 from ..services.pdf_worker import (
     PDF_DISABLED_ERROR,
     PDFJobRequest,
+    PDFQueueFullError,
     generate_job_id,
     get_pdf_path,
     submit_pdf_job,
@@ -55,6 +56,7 @@ router = APIRouter(prefix="/reports", tags=["reports"], dependencies=[Depends(re
 
 # Job error texts written by this module that are safe to show to clients.
 _QUEUE_FAILED_ERROR = "PDF job could not be queued"
+_QUEUE_RETRY_AFTER_SECONDS = 30
 _PUBLIC_JOB_ERRORS = frozenset({_QUEUE_FAILED_ERROR, PDF_DISABLED_ERROR})
 ui_router = APIRouter(prefix="/ui/reports", tags=["reports"], dependencies=[Depends(require_pdf_export)])
 
@@ -269,12 +271,18 @@ async def request_pdf_report(
     try:
         await submit_pdf_job(job_request)
         submitted = True
-    except BaseException:
+    except BaseException as exc:
         # queue.put is atomic: only a job that was never handed over is marked failed.
         if not submitted:
             await run_in_threadpool(
                 sqlite_db.update_report_job, conn, job_id, status="failed", error=_QUEUE_FAILED_ERROR, completed=True
             )
+        if isinstance(exc, PDFQueueFullError):
+            raise HTTPException(
+                status_code=503,
+                detail="PDF generation is busy; retry shortly",
+                headers={"Retry-After": str(_QUEUE_RETRY_AFTER_SECONDS)},
+            ) from exc
         raise
 
     _log.info("PDF job %s created for target %d", job_id, target_id)

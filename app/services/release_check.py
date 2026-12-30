@@ -8,7 +8,7 @@
 """Daily check for a newer stable justUp! release, reported through the notification inbox.
 
 The service asks the fixed GitHub endpoint for the latest *published, stable* release. Only a
-strictly validated ``vMAJOR.MINOR.MINOR`` tag is accepted, and the release link is rebuilt from that
+strictly validated ``vMAJOR.MINOR.PATCH`` tag is accepted, and the release link is rebuilt from that
 tag; no URL or text from the response is stored or rendered. A 404 means "no release yet" and is
 not an error. The installed version comes only from ``utils.version.get_version()``.
 

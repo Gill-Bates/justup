@@ -15,7 +15,7 @@ Visibility is derived from the row's audience at query time:
 
 * ``admins``: every admin.
 * ``user``:   only ``recipient_user_id`` (private events such as PDF results; admins do not see them).
-* ``target``: admins and the users assigned to ``target_id`` (``target_alert_users``).
+* ``target``: admins and the users assigned to ``target_id`` (see ``_ASSIGNED_USERS``).
 
 Read state lives in ``notification_reads`` (a missing row means unread). A user hides a notification
 for themselves only through ``notification_dismissals``; other users keep seeing it. Every writer here runs in
@@ -56,6 +56,14 @@ SENT_GROUP_SECONDS = 600
 # Retired notices (e.g. a release the installation already runs): kept for idempotency, never listed or counted.
 EVENT_RELEASE_SUPERSEDED = "activity.release.superseded"
 
+# Shared by inbox visibility and the SSE audience. target_alert_users is the deprecated endpoint's assignment table.
+_ASSIGNED_USERS = """
+    SELECT user_id FROM target_alert_users WHERE target_id = :target_id
+    UNION
+    SELECT rc.user_id FROM target_recipients tr JOIN recipients rc ON rc.id = tr.recipient_id
+    WHERE tr.target_id = :target_id AND rc.user_id IS NOT NULL
+"""
+
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -81,10 +89,7 @@ def _publish_after_commit(
                 event_bus.publish, "notification.changed", payload, user_ids=[recipient_user_id]
             )
         elif audience == AUDIENCE_TARGET:
-            assigned = [
-                int(r[0])
-                for r in conn.execute("SELECT user_id FROM target_alert_users WHERE target_id = ?", (target_id,))
-            ]
+            assigned = [int(r[0]) for r in conn.execute(_ASSIGNED_USERS, {"target_id": target_id})]
             publish_event = functools.partial(
                 event_bus.publish, "notification.changed", payload, user_ids=assigned, admins_too=True
             )
@@ -251,9 +256,9 @@ _AUDIENCE_VISIBLE = f"""(
     OR (n.audience = '{AUDIENCE_USER}' AND n.recipient_user_id = :uid)
     OR (n.audience = '{AUDIENCE_TARGET}' AND (
         :is_admin = 1
-        OR EXISTS (SELECT 1 FROM target_alert_users tau WHERE tau.target_id = n.target_id AND tau.user_id = :uid)
+        OR :uid IN ({_ASSIGNED_USERS.replace(":target_id", "n.target_id")})
     ))
-) AND n.event_type NOT IN ('security.login.success', 'report.requested', '{EVENT_RELEASE_SUPERSEDED}')"""  # noqa: S608 - module constants only
+) AND n.event_type NOT IN ('security.login.success', 'report.requested', '{EVENT_RELEASE_SUPERSEDED}')"""
 # What the user may still see: audience rules plus "not dismissed by this user".
 _NOT_DISMISSED = (
     "NOT EXISTS (SELECT 1 FROM notification_dismissals d WHERE d.notification_id = n.id AND d.user_id = :uid)"

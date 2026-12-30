@@ -190,6 +190,27 @@ def test_pdf_request_marks_job_failed_when_queue_rejects(conn, monkeypatch, tmp_
     assert conn.execute("SELECT status FROM report_jobs").fetchone()["status"] == "failed"
 
 
+def test_pdf_request_answers_503_when_the_queue_is_full(conn, monkeypatch, tmp_path):
+    from app.services import pdf_worker
+
+    reports = importlib.import_module("app.api.reports")
+    tid = _target(conn, "T")
+    worker = pdf_worker.PDFWorker(storage_dir=tmp_path, cpu_workers=1, io_workers=1)
+    worker.queue = asyncio.Queue(maxsize=1)
+    worker.queue.put_nowait(object())
+    monkeypatch.setattr(pdf_worker, "_worker", worker)
+    client = _client(conn, reports.router, user=_mk_user(conn, "u", admin=False))
+    client.app.state.db_path = tmp_path / "x.db"
+    client.app.state.tsdb_dir = tmp_path
+    try:
+        resp = client.post(f"/reports/targets/{tid}/pdf/request")
+    finally:
+        worker.shutdown()
+    assert resp.status_code == 503
+    assert int(resp.headers["Retry-After"]) > 0
+    assert conn.execute("SELECT status FROM report_jobs").fetchone()["status"] == "failed"
+
+
 @pytest.mark.parametrize(("handed_over", "expected"), [(False, "failed"), (True, "pending")])
 def test_pdf_request_cancellation_marks_only_unsubmitted_job(conn, monkeypatch, tmp_path, handed_over, expected):
     from types import SimpleNamespace
@@ -420,6 +441,23 @@ def test_alert_users_below_task_limit_starts_task(conn, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["notification_task_id"]
     assert set(sqlite_db.get_target_recipient_ids(conn, tid)) == {first, second}
+
+
+def test_alert_assignment_ignores_duplicate_ids(conn):
+    from app.api import targets
+
+    tid = _target(conn, "T")
+    first, _ = _two_recipients(conn, tid)
+    admin = _mk_user(conn, "root", admin=True)
+    client = _client(conn, targets.router, user=admin)
+    resp = client.put(f"/targets/{tid}/alert-users", json=[first, first])
+    assert resp.status_code == 200
+    assert resp.json()["recipient_ids"] == [first]
+    assert sqlite_db.get_target_recipient_ids(conn, tid) == [first]
+
+    resp = client.put(f"/targets/{tid}/recipients", json=[admin["id"], admin["id"]])
+    assert resp.status_code == 200
+    assert [row["id"] for row in sqlite_db.get_target_alert_users(conn, tid)] == [admin["id"]]
 
 
 def test_alert_users_without_new_recipients_is_not_limited(conn, monkeypatch):

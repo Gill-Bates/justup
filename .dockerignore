@@ -14,9 +14,8 @@
 !docker/entrypoint.sh
 !docker/nmap-worker.sh
 !docker/libsignal-pins.txt
-!docker/vendor/wheels/
-!docker/vendor/PROVENANCE.json
 !tools/nmap-release.py
+!tools/pipeline_common.py
 !tools/pyproject-deps.py
 !pyproject.toml
 

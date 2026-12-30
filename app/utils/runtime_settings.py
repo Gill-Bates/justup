@@ -118,14 +118,6 @@ def get_runtime_setting(key: str | SettingKeys, default: Any = None) -> Any:
     return default if value is None else value
 
 
-def get_runtime_bool(key: str | SettingKeys, default: bool) -> bool:
-    """Read a boolean setting."""
-    value = get_runtime_setting(key, default)
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes", "on"}
-    return bool(value)
-
-
 def get_runtime_bool_fail_closed(key: str | SettingKeys, default: bool) -> bool:
     """Read a boolean privacy switch; ``default`` applies only when the store was read and holds no value.
 

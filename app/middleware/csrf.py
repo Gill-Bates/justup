@@ -117,7 +117,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                 return JSONResponse(content={"detail": "Cross-origin request blocked"}, status_code=403)
 
             submitted_token = request.headers.get("X-CSRF-Token")
-            if not submitted_token or not secrets.compare_digest(submitted_token, csrf_token):
+            if not submitted_token or not secrets.compare_digest(submitted_token.encode(), csrf_token.encode()):
                 return JSONResponse(content={"detail": "CSRF Token mismatch or missing"}, status_code=403)
 
         response = await call_next(request)

@@ -67,7 +67,6 @@ SEGMENT_DASHED = SegmentType.DASHED
 STATUS_INTERPOLATED = HopStatus.INTERPOLATED
 
 # Metadata key constants (avoid magic strings)
-META_PRIVATE_IP = "_private_ip"
 META_IS_PUBLIC = "_is_public"
 META_DESTINATION = "_destination"
 META_INTERPOLATED = "_interpolated"
@@ -75,7 +74,6 @@ META_HOP_RANGE = "_hop_range"
 META_CONFIDENCE = "_confidence"
 META_GEO_UNAVAILABLE = "_geo_unavailable"  # Destination reached but no geo coords
 META_IS_TERMINAL = "_is_terminal"  # Explicit end-of-route signal for renderer
-META_IS_IPV6 = "_is_ipv6"  # Mark IPv6 addresses for special handling
 META_MAP_ROLE = "map_role"  # how a renderer draws the point: MAP_ROLE_*
 META_LOC_NOTE = "loc_note"  # source/uncertainty text of an approximate position, for tooltips
 META_SEGMENT_NOTE = "segment_note"  # hops the segment to the next point crosses without a map position
@@ -94,9 +92,7 @@ IPV6_TRUNCATION_SUFFIX = "\u2026"  # Ellipsis character
 # Higher precision: hostname > geoip > online > fallback > interpolated
 CONFIDENCE_GEOIP = "geoip"  # MaxMind/GeoIP database
 CONFIDENCE_HOSTNAME = "hostname"  # Inferred from rDNS hostname (most accurate for backbone)
-CONFIDENCE_INTERPOLATED = "interpolated"  # Forward-filled from previous hop
 CONFIDENCE_DESTINATION = "destination"  # Injected destination point
-CONFIDENCE_FALLBACK = "fallback"  # Last known location used as fallback
 CONFIDENCE_ONLINE = "online"  # HTTPS lookup; provider is carried in source
 CONFIDENCE_IXP = "ixp"  # PeeringDB IXP prefix: exchange region (or membership only), never a router fix
 META_DECISION = "_decision"  # explainable resolver decision (sources, winner, reason)

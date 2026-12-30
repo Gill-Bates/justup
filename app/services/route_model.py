@@ -23,7 +23,6 @@ HopStatus = Literal["ok", "no_reply"]
 # What a caller may request (a port probe) differs from what a route may report (Nmap also traces via ICMP).
 RequestedProbeProtocol = Literal["tcp", "udp"]
 ObservedProbeProtocol = Literal["icmp", "tcp", "udp"]
-ProbeProtocol = ObservedProbeProtocol
 MAX_HOPS = 64
 
 

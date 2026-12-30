@@ -9,8 +9,9 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from tests import _support
 
@@ -55,3 +56,35 @@ def test_wheel_builder_runs_unprivileged_and_can_read_only_its_build_secret():
     assert build.index("chown 10001:10001 /wheels") < build.index("USER 10001:10001") < build.index("pip wheel")
     assert "required=true,uid=10001,gid=10001,mode=0400" in build
     assert "USER 10001:10001" in export
+
+
+def test_every_dockerfile_context_source_is_admitted_by_dockerignore():
+    """.dockerignore is a whitelist, so a COPY source without an allow rule breaks the image build."""
+    dockerfile = (ROOT / "docker" / "Dockerfile").read_text()
+    rules = [
+        line.strip()
+        for line in (ROOT / ".dockerignore").read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+
+    def admitted(path: str) -> bool:
+        # Last matching rule wins; a rule also covers everything below a directory it names.
+        parts = path.split("/")
+        candidates = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
+        included = True
+        for rule in rules:
+            pattern = PurePosixPath(rule.removeprefix("!").rstrip("/"))
+            if any(PurePosixPath(candidate).full_match(pattern) for candidate in candidates):
+                included = rule.startswith("!")
+        return included
+
+    sources = [
+        source.rstrip("/")
+        for line in re.findall(r"^COPY[ \t]+(.+)$", dockerfile, re.MULTILINE)
+        if "--from=" not in line
+        for source in [token for token in line.split() if not token.startswith("--")][:-1]
+    ]
+    assert "tools/pyproject-deps.py" in sources
+    # A directory source is admitted through its files, not by its own name.
+    probes = [f"{source}/__init__.py" if (ROOT / source).is_dir() else source for source in sources]
+    assert [probe for probe in probes if not admitted(probe)] == []

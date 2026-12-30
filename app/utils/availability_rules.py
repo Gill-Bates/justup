@@ -14,7 +14,6 @@ neither downtime nor uptime, and it must never be turned into either of them.
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -53,19 +52,6 @@ def series_interval_seconds(metric: str, target_interval_seconds: float) -> floa
     if metric.startswith("udp_"):
         return float(udp_interval_seconds(int(target_interval_seconds)))
     return float(target_interval_seconds)
-
-
-def effective_interval_seconds(stamps: Iterable[datetime], interval_seconds: float) -> float:
-    """Spacing of a series that may be resampled or rolled up (median distance, never below the interval).
-
-    A thinned series has a larger regular spacing than the check interval; applying the gap rule with the
-    check interval would turn every neighbouring pair into a gap.
-    """
-    ordered = sorted(stamps)
-    deltas = sorted((b - a).total_seconds() for a, b in itertools.pairwise(ordered) if b > a)
-    if len(deltas) < 3:
-        return float(interval_seconds)
-    return max(float(interval_seconds), deltas[len(deltas) // 2])
 
 
 @dataclass(frozen=True)

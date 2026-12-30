@@ -513,6 +513,34 @@ class TestBackgroundWorkersHoldBack:
         assert still_waiting
         assert entered is False
 
+    def test_pdf_cleanup_runs_off_the_loop_and_holds_maintenance_until_its_thread_ends(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        entered, release = threading.Event(), threading.Event()
+
+        def slow_expired_ids(_conn, _now):
+            entered.set()
+            assert release.wait(5)
+            return []
+
+        monkeypatch.setattr(sqlite_db, "get_expired_job_ids", slow_expired_ids)
+
+        async def scenario() -> tuple[bool, bool]:
+            worker = PDFWorker(storage_dir=tmp_path, cpu_workers=1, io_workers=1)
+            task = asyncio.create_task(worker.cleanup_loop(sqlite_db.connect, tmp_path / "x.db"))
+            try:
+                assert await asyncio.to_thread(entered.wait, 5)
+                task.cancel()
+                await asyncio.wait_for(task, 5)
+                drained_while_running = maintenance.begin_maintenance(timeout=0.05)
+            finally:
+                release.set()
+            drained_after = await asyncio.to_thread(maintenance.begin_maintenance, 5)
+            worker.shutdown()
+            return drained_while_running, drained_after
+
+        assert asyncio.run(scenario()) == (False, True)
+
 
 class TestAtomicPdfWrite:
     def test_atomic_write_produces_full_bytes_and_no_tmp(self, tmp_path: Path):
