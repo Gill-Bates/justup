@@ -5,10 +5,11 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-"""tools/verify-runtime-image.py against synthetic root file systems and image archives."""
+"""tools/verify-runtime-image.py and tools/private-package-check.py against synthetic inputs."""
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -24,6 +25,12 @@ SPEC = importlib.util.spec_from_file_location("verify_runtime_image", ROOT / "to
 tool = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = tool
 SPEC.loader.exec_module(tool)
+
+# private-package-check.py imports its sibling pipeline_common.
+sys.path.insert(0, str(ROOT / "tools"))
+PACKAGE_SPEC = importlib.util.spec_from_file_location("private_package_check", ROOT / "tools/private-package-check.py")
+package_check = importlib.util.module_from_spec(PACKAGE_SPEC)
+PACKAGE_SPEC.loader.exec_module(package_check)
 
 
 def touch(root: Path, relative: str, content: bytes = b"x") -> None:
@@ -299,3 +306,95 @@ def test_dpkg_status_without_mtr_passes(tmp_path):
     root = make_image_root(tmp_path)
     touch(root, "var/lib/dpkg/status", b"Package: iputils-ping\nStatus: install ok installed\n")
     assert problems(root) == []
+
+
+MODULE = "gillbates_alpha/core.cpython-314-x86_64-linux-gnu.so"
+
+
+def locked_inputs(tmp_path: Path) -> tuple[Path, Path]:
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text("httpx==1.0.0\ngillbates-alpha @ git+https://example.invalid/r.git@abc\n")
+    lock = tmp_path / "uv.lock"
+    lock.write_text('[[package]]\nname = "gillbates-alpha"\nversion = "1.2.3"\n')
+    return requirements, lock
+
+
+def test_prepare_writes_the_verified_checker_and_the_locked_versions(tmp_path, monkeypatch):
+    requirements, lock = locked_inputs(tmp_path)
+    monkeypatch.setattr(package_check, "download", lambda name, _token: name.encode())
+    monkeypatch.setattr(
+        package_check, "FILES", {name: hashlib.sha256(name.encode()).hexdigest() for name in package_check.FILES}
+    )
+    package_check.prepare(tmp_path / "checker", requirements, lock, "token")
+    assert (tmp_path / "checker" / "expected.txt").read_text() == "gillbates-alpha==1.2.3\n"
+    for name in package_check.FILES:
+        assert (tmp_path / "checker" / name).read_bytes() == name.encode()
+
+
+@pytest.mark.parametrize("failure", ["token", "download", "hash", "requirements", "version"])
+def test_prepare_fails_closed(tmp_path, monkeypatch, failure):
+    requirements, lock = locked_inputs(tmp_path)
+
+    def download(_name, _token):
+        if failure == "download":
+            raise OSError("HTTP Error 404")
+        return b"tampered"
+
+    monkeypatch.setattr(package_check, "download", download)
+    if failure == "requirements":
+        requirements.write_text("httpx==1.0.0\n")
+    if failure == "version":
+        lock.write_text("package = []\n")
+    monkeypatch.setenv("PRIVATE_CHECKER_TOKEN", "" if failure == "token" else "token")
+    argv = ["prepare", str(tmp_path / "checker"), "--requirements", str(requirements), "--lock", str(lock)]
+    assert package_check.main(argv) == 1
+    assert not (tmp_path / "checker").exists()
+
+
+def test_checker_download_never_forwards_the_token_through_a_redirect():
+    assert package_check.NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://x.invalid") is None
+
+
+def synthetic_wheels(directory: Path) -> Path:
+    directory.mkdir()
+    for name in ("alpha", "beta"):
+        with zipfile.ZipFile(directory / f"gillbates_{name}-1.2.3-cp314-cp314-linux_x86_64.whl", "w") as archive:
+            archive.writestr(MODULE.replace("alpha", name), b"\x7fELF")
+            archive.writestr(f"gillbates_{name}-1.2.3.dist-info/METADATA", "")
+    return directory
+
+
+def test_injected_defects_are_source_c_file_and_symbol_table(tmp_path):
+    wheel = min(synthetic_wheels(tmp_path / "wheels").iterdir())
+    cases = package_check.defects(wheel)
+    assert [member for member, _, _ in cases.values()] == [
+        "gillbates_alpha/core.py",
+        "gillbates_alpha/core.c",
+        MODULE,
+    ]
+    elf = cases["unstripped module"][1]
+    assert elf.startswith(b"\x7fELF") and b".symtab" in elf
+
+
+@pytest.mark.parametrize(
+    ("checker", "failed_case"),
+    [
+        ("raise SystemExit(0)", "source beside module"),
+        ("raise SystemExit(2)", "unchanged"),
+        # Rejects every mutation, but never for the injected reason.
+        (
+            (
+                "import sys, pathlib\n"
+                "root = pathlib.Path(sys.argv[2])\n"
+                "raise SystemExit(root.name not in ('clean', 'tree'))"
+            ),
+            "source beside module",
+        ),
+    ],
+)
+def test_selftest_fails_when_the_checker_does_not_discriminate(tmp_path, capsys, checker, failed_case):
+    directory = tmp_path / "checker"
+    directory.mkdir()
+    (directory / package_check.CHECKER).write_text(checker)
+    assert package_check.main(["selftest", str(directory), str(synthetic_wheels(tmp_path / "wheels"))]) == 1
+    assert f"self-test '{failed_case}'" in capsys.readouterr().out

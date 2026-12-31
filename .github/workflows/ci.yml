@@ -122,6 +122,11 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cache-binary: false
+      # The package checker needs Python 3.14.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
       - name: Require the private-repository token
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -142,6 +147,23 @@ jobs:
             --output "type=local,dest=$WHEELS_DIR" \
             -f .github/docker/Dockerfile.wheels \
             .
+      - name: Fetch the pinned package checker
+        env:
+          PRIVATE_CHECKER_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 tools/pyproject-deps.py --locked > "$RUNNER_TEMP/requirements-locked.txt"
+          python3 tools/private-package-check.py prepare "$RUNNER_TEMP/private-checker" \
+            --requirements "$RUNNER_TEMP/requirements-locked.txt"
+      # Before the SSLyze wheel joins the directory: the checker accepts only gillbates wheels.
+      - name: Check that the wheels hold no private source
+        env:
+          WHEELS_DIR: ${{ runner.temp }}/wheels
+        run: |
+          set -euo pipefail
+          checker="$RUNNER_TEMP/private-checker"
+          python3 "$checker/check_private_packages.py" wheels "$WHEELS_DIR" --expected "$checker/expected.txt"
+          python3 tools/private-package-check.py selftest "$checker" "$WHEELS_DIR"
       - name: Download verified official SSLyze wheel
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

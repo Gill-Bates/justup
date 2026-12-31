@@ -593,6 +593,15 @@ jobs:
             --entrypoint python "$TEST_IMAGE" - --load "$EXPECTED_ARCH" \
             < tools/verify-libsignal-native.py
 
+      - name: Fetch the pinned package checker
+        env:
+          PRIVATE_CHECKER_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 tools/pyproject-deps.py --locked > "$RUNNER_TEMP/requirements-locked.txt"
+          python3 tools/private-package-check.py prepare "$RUNNER_TEMP/private-checker" \
+            --requirements "$RUNNER_TEMP/requirements-locked.txt"
+
       # Runtime image purity (contract in tools/verify-runtime-image.py): no build tools,
       # caches, source trees or object files, neither in the final file system nor in
       # any layer (an artifact deleted by a later layer is still shipped). Runs before the push.
@@ -606,6 +615,13 @@ jobs:
           docker run --rm -i --platform "$PLATFORM" \
             --entrypoint python "$TEST_IMAGE" - fs "$ARCH" \
             < tools/verify-runtime-image.py
+
+          # The installed gillbates-* packages hold only what the owner's allowlist names.
+          docker run --rm --network none --platform "$PLATFORM" \
+            --volume "${RUNNER_TEMP}/private-checker:/checker:ro" \
+            --entrypoint python "$TEST_IMAGE" -I /checker/check_private_packages.py \
+            tree /usr/local/lib/python3.14/site-packages --expected /checker/expected.txt \
+            --local-wheel-prefix file:///tmp/libs-wheels/
 
           archive="${RUNNER_TEMP}/runtime-image-${ARCH}.tar"
           trap 'rm -f "$archive"' EXIT

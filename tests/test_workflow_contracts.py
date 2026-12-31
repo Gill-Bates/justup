@@ -31,6 +31,27 @@ def test_purity_gate_runs_before_the_registry_push():
     assert "pipeline-release-image.py push" not in build
 
 
+def test_private_package_checks_gate_the_wheels_and_the_image():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    wheels = ci.split("\n  wheels:", 1)[1].split("\n  python:", 1)[0]
+    build = RELEASE.split("\n  build:", 1)[1].split("\n  publish:", 1)[0]
+    for job in (wheels, build):
+        fetch = job.split("- name: Fetch the pinned package checker", 1)[1].split("\n      #", 1)[0]
+        assert "PRIVATE_CHECKER_TOKEN: ${{ secrets.RELEASE_TOKEN }}" in fetch
+        assert "private-package-check.py prepare" in fetch
+        assert "pyproject-deps.py --locked" in fetch
+        assert "continue-on-error" not in job
+    check = wheels.split("- name: Check that the wheels hold no private source", 1)[1].split("\n      - name:", 1)[0]
+    assert '"$checker/check_private_packages.py" wheels "$WHEELS_DIR"' in check
+    assert 'private-package-check.py selftest "$checker" "$WHEELS_DIR"' in check
+    assert "RELEASE_TOKEN" not in check and "||" not in check and "if:" not in check
+    assert wheels.index("Build the gillbates wheels") < wheels.index("check_private_packages.py")
+    assert wheels.index("check_private_packages.py") < wheels.index("- name: Upload wheels")
+    tree = build.index("-I /checker/check_private_packages.py")
+    assert build.index("Fetch the pinned package checker") < tree < build.index("pipeline-release-image.py export")
+    assert "--local-wheel-prefix file:///tmp/libs-wheels/\n" in build
+
+
 def test_publish_verifies_checked_handoff_before_credentials_without_rebuilding():
     publish = RELEASE.split("\n  publish:", 1)[1].split("\n  create-manifest:", 1)[0]
     assert "needs: [meta, build]" in publish
