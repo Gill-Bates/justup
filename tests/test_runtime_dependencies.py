@@ -137,6 +137,11 @@ def test_pyproject_deps_rejects_untrusted_gillbates_sources(tmp_path):
     )
     with pytest.raises(ValueError, match="must come from"):
         tool.locked_dependencies(["gillbates-alpha==1.0.0"], lock)
+    lock.write_text(
+        '[[package]]\nname = "gillbates-alpha"\nversion = "1.0.0"\n'
+        'source = { registry = "https://gill-bates.github.io/python-wheels/simple/" }\n',
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError, match="Direct URL"):
         tool.locked_dependencies(["gillbates-alpha @ git+https://example.invalid/repo.git@abc"], lock)
 
