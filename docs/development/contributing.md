@@ -53,9 +53,10 @@ Every data table follows one contract in `ui.css` ("Responsive data tables"); a 
 ## Versioning and release
 
 - The version lives only in `pyproject.toml`.
-- Direct runtime dependencies are in `pyproject.toml`. Private package builds use the
-  source commits recorded in `uv.lock`; `tools/pyproject-deps.py --locked` exports them.
-  The `ci` extra contains the CI toolkit and is built separately from runtime wheels.
+- Direct runtime dependencies are in `pyproject.toml`. Prebuilt `gillbates-*` wheels are
+  bound explicitly to `https://gill-bates.github.io/python-wheels/simple/` with SHA-256 hashes
+  recorded in `uv.lock`; `tools/pyproject-deps.py --gillbates-hashes <arch>` exports them.
+  The `ci` extra contains the CI toolkit and is installed separately from runtime wheels.
   SSLyze is pinned to the official `7.1.0` wheel, whose metadata and SHA-256 are checked
   before installation. Public runtime dependencies still resolve at install time.
 - Release: set the version, update `CHANGELOG.md`, push the tag `vX.Y.Z`.

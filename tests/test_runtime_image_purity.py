@@ -313,7 +313,7 @@ MODULE = "gillbates_alpha/core.cpython-314-x86_64-linux-gnu.so"
 
 def locked_inputs(tmp_path: Path) -> tuple[Path, Path]:
     requirements = tmp_path / "requirements.txt"
-    requirements.write_text("httpx==1.0.0\ngillbates-alpha @ git+https://example.invalid/r.git@abc\n")
+    requirements.write_text("httpx==1.0.0\ngillbates-alpha==1.2.3\n")
     lock = tmp_path / "uv.lock"
     lock.write_text('[[package]]\nname = "gillbates-alpha"\nversion = "1.2.3"\n')
     return requirements, lock

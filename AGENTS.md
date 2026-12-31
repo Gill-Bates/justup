@@ -14,25 +14,25 @@ SHA-pinned Trivy action, or a release CLI verified by checksum or signature. Ret
 vulnerability report before filtering the blocking verdict.
 
 Use the `python` compiled-distributions, `docker`, and `ci-pipelines` rules for `gillbates-*`.
-Build the stripped Cython wheels once per run, source revision, target platform and Python ABI.
-Use the locked source commit or an explicitly pinned commit for the build. Release tags name the
-versions. Where a local copy is still needed,
-generate it from the shared source and check it for drift. Tests and the image build reuse the
-same artifact for their variant.
-Pass wheels as a named build context and scope Git credentials to the wheel builder as a BuildKit
-secret. Keep private implementation sources out of all shipped layers. Align the builder
-and runtime base by digest. Use the same locked public runtime dependencies and install them
-from hash-checked wheels in tests and the image.
+Prebuilt stripped Cython wheels are published on the explicit PEP 503 index
+`https://gill-bates.github.io/python-wheels/simple/` (cp314, `manylinux_2_28_x86_64` and
+`manylinux_2_28_aarch64`). `pyproject.toml` binds every `gillbates-*` package explicitly to that
+index in `[tool.uv.sources]`, and `uv.lock` records the SHA-256 hashes. Tests and the image build
+reuse the same downloaded, hash-checked wheel artifact per architecture.
+Pass wheels as a named build context; keep private implementation sources out of all shipped layers.
+Align the builder and runtime base by digest.
 
 **Current implementation**
 
 `ci.yml` exports `wheels-<arch>` for the full test jobs and the release workflow, which calls
 it for `v*` tags. A manual `workflow_dispatch` with `run-full=true` also runs those jobs. The ten
-runtime `gillbates-*` pins resolve to locked commits in `uv.lock` and build as compiled wheels;
-the optional `ci` extra is not included in the default wheel build. The builders check the wheel count.
-Compiled-only is enforced with the owner's `check_private_packages.py`, fetched at a pinned commit
-(`tools/private-package-check.py`, no local copy or own allowlist): on the wheels before upload and on the
-image's site-packages before the push. The release also checks image purity. The image index uses pushed platform digests, and Trivy uses a
+runtime `gillbates-*` pins and the optional `ci` extra resolve strictly from the `gillbates` PEP 503
+index with SHA-256 hashes in `uv.lock`; `tools/pyproject-deps.py --gillbates-hashes <arch>` exports
+them for `pip download --require-hashes --index-url`. No Git credentials or wheel-builder Dockerfile
+are used to obtain the wheels. Compiled-only is enforced with the owner's `check_private_packages.py`,
+fetched at a pinned commit (`tools/private-package-check.py`, no local copy or own allowlist, using
+`RELEASE_TOKEN`): on the wheels before upload and on the image's site-packages before the push. The
+release also checks image purity. The image index uses pushed platform digests, and Trivy uses a
 pinned, checksum-verified CLI with complete reports retained. Matching builder/runtime base digests and hash-locked public runtime
 dependencies remain alignment items. See `.github/workflows/AGENTS.md`
 for the job wiring.

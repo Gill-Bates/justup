@@ -9,18 +9,18 @@ description = "justUp! - Uptime Monitor - done right!"
 requires-python = ">=3.14"
 license = "MPL-2.0"
 license-files = ["LICENSE"]
-# Private packages ship as compiled wheels; uv.lock records the source commits behind their release tags.
+# Proprietary compiled wheels are fetched from the explicit gillbates PEP 503 index; uv.lock pins their SHA-256 hashes.
 dependencies = [
-    "gillbates-auth-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-auth-toolkit-v0.3.7#subdirectory=packages/auth-toolkit",
-    "gillbates-country-flags @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-country-flags-v0.6.3#subdirectory=packages/country-flags",
-    "gillbates-github-release-checker @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-github-release-checker-v0.3.5#subdirectory=packages/github-release-checker",
-    "gillbates-geoip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-geoip-v0.17.0#subdirectory=packages/geoip",
-    "gillbates-logging @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-logging-v0.18.0#subdirectory=packages/logging",
-    "gillbates-public-ip @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-public-ip-v0.14.2#subdirectory=packages/public-ip",
-    "gillbates-shutdown-handler @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-shutdown-handler-v0.15.3#subdirectory=packages/shutdown-handler",
-    "gillbates-sqlite-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-sqlite-toolkit-v0.6.5#subdirectory=packages/sqlite-toolkit",
-    "gillbates-tsdb-sqlite @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-tsdb-sqlite-v0.2.8#subdirectory=packages/tsdb-sqlite",
-    "gillbates-watchdog @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-watchdog-v0.2.1#subdirectory=packages/watchdog",
+    "gillbates-auth-toolkit==0.3.9",
+    "gillbates-country-flags==0.6.4",
+    "gillbates-github-release-checker==0.3.6",
+    "gillbates-geoip==0.17.1",
+    "gillbates-logging==0.18.1",
+    "gillbates-public-ip==0.14.3",
+    "gillbates-shutdown-handler==0.15.4",
+    "gillbates-sqlite-toolkit==0.6.6",
+    "gillbates-tsdb-sqlite==0.2.9",
+    "gillbates-watchdog==0.2.2",
     "cryptography==51.0.1",
     "defusedxml==0.7.1",
     "dnspython==2.9.2",
@@ -45,7 +45,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ci = [
-    "gillbates-ci-toolkit @ git+https://github.com/Gill-Bates/python-libraries.git@gillbates-ci-toolkit-v0.1.1#subdirectory=packages/ci-toolkit",
+    "gillbates-ci-toolkit==0.2.1",
 ]
 # Development toolchain. Pinned on purpose: none of it ships in an image, so
 # "latest is greatest" does not apply here - a ruff release that changes its
@@ -209,3 +209,21 @@ extend-immutable-calls = [
 quote-style = "double"
 indent-style = "space"
 line-ending = "lf"
+
+[[tool.uv.index]]
+name = "gillbates"
+url = "https://gill-bates.github.io/python-wheels/simple/"
+explicit = true
+
+[tool.uv.sources]
+gillbates-auth-toolkit = { index = "gillbates" }
+gillbates-ci-toolkit = { index = "gillbates" }
+gillbates-country-flags = { index = "gillbates" }
+gillbates-geoip = { index = "gillbates" }
+gillbates-github-release-checker = { index = "gillbates" }
+gillbates-logging = { index = "gillbates" }
+gillbates-public-ip = { index = "gillbates" }
+gillbates-shutdown-handler = { index = "gillbates" }
+gillbates-sqlite-toolkit = { index = "gillbates" }
+gillbates-tsdb-sqlite = { index = "gillbates" }
+gillbates-watchdog = { index = "gillbates" }

@@ -20,10 +20,13 @@ python -m venv .venv
 source .venv/bin/activate
 deps_dir="$(mktemp -d "${TMPDIR:-/tmp}/justup-deps-XXXXXX")"
 python tools/pyproject-deps.py --locked > "$deps_dir/all.txt"
-grep -v ' @ git+' "$deps_dir/all.txt" > "$deps_dir/runtime.txt"
+grep -v '^gillbates-' "$deps_dir/all.txt" > "$deps_dir/runtime.txt"
+python tools/pyproject-deps.py --gillbates-hashes x86_64 > "$deps_dir/gillbates.txt"
 pip install --only-binary=:all: \
   -r "$deps_dir/runtime.txt"
-pip install --only-binary=:all: --no-compile wheels/gillbates_*.whl
+pip install --only-binary=:all: --no-deps --no-compile --require-hashes \
+  --index-url https://gill-bates.github.io/python-wheels/simple/ \
+  -r "$deps_dir/gillbates.txt"
 python tools/pyproject-deps.py dev > "$deps_dir/dev.txt"
 pip install --only-binary=:all: -r "$deps_dir/dev.txt"
 python tools/pyproject-deps.py docs > "$deps_dir/docs.txt"
@@ -41,10 +44,12 @@ Dev tools remain pinned in the `dev` extra; Zensical is in the
 
 ### Shared packages
 
-Ten runtime packages come from the private `Gill-Bates/python-libraries` repository.
-`pyproject.toml` names their releases; `uv.lock` fixes their source commits.
-`tools/pyproject-deps.py --locked` resolves those commits without changing the
-public dependency ranges.
+Ten runtime packages ship as prebuilt compiled wheels on the explicit PEP 503 index
+`https://gill-bates.github.io/python-wheels/simple/` (cp314, `manylinux_2_28_x86_64`
+and `manylinux_2_28_aarch64`). `pyproject.toml` pins their exact versions and binds
+every `gillbates-*` package to the `gillbates` index in `[tool.uv.sources]`;
+`uv.lock` records their SHA-256 hashes. `tools/pyproject-deps.py --gillbates-hashes <arch>`
+exports those hash-locked requirements without changing the public dependency ranges.
 
 | Package | Integration in justUp! |
 | --- | --- |
@@ -55,19 +60,17 @@ public dependency ranges.
 | `gillbates-logging` | Log formatting and startup banner |
 | `gillbates-public-ip` | Public egress detection |
 | `gillbates-shutdown-handler` | Signal-handler chaining for orderly shutdown |
-| `gillbates-sqlite-toolkit` (`0.6.5`) | Application connections and persistent crypto key handling |
+| `gillbates-sqlite-toolkit` (`0.6.6`) | Application connections and persistent crypto key handling |
 | `gillbates-tsdb-sqlite` | Native measurement storage; the adapter retains monitoring rules |
 | `gillbates-watchdog` | Background-service supervision; the adapter retains maintenance and status policy |
 
 `gillbates-ci-toolkit` is separate optional tooling in the `ci` extra, not a
 runtime dependency.
 
-Build the wheels for the target Python ABI and platform with
-`.github/docker/Dockerfile.wheels` (the `Gillbates wheels` block in `setup.conf`).
-Export them to `./wheels` before following the Python setup above. CI's `wheels`
-job builds once per architecture with the BuildKit secret `python_libraries_token`
-from `RELEASE_TOKEN`. Tests and the image build consume the same artifact; the
-image receives it as `--build-context wheels=wheels`, without Git credentials.
+CI's `wheels` job downloads and SHA-256 verifies the prebuilt wheels once per
+architecture (no Git, compiler or token needed for the wheel download). Tests and
+the image build consume the same artifact; the image receives it as
+`--build-context wheels=wheels`, without Git credentials.
 Private implementation modules ship compiled, not as editable source installs.
 
 ## Frontend tools

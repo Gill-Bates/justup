@@ -178,14 +178,6 @@ def test_dockerfile_writes_build_info_from_vcs_ref():
     assert dockerfile.index("ARG VCS_REF") < dockerfile.index("> /src/BUILD_INFO")
 
 
-def test_wheel_builder_runs_unprivileged_and_can_read_only_its_build_secret():
-    dockerfile = (ROOT / ".github" / "docker" / "Dockerfile.wheels").read_text()
-    build, export = dockerfile.split("FROM scratch AS export")
-    assert build.index("chown 10001:10001 /wheels") < build.index("USER 10001:10001") < build.index("pip wheel")
-    assert "required=true,uid=10001,gid=10001,mode=0400" in build
-    assert "USER 10001:10001" in export
-
-
 def test_every_dockerfile_context_source_is_admitted_by_dockerignore():
     """.dockerignore is a whitelist, so a COPY source without an allow rule breaks the image build."""
     dockerfile = (ROOT / "docker" / "Dockerfile").read_text()

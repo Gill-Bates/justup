@@ -86,29 +86,28 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          printf '%s\n' '::warning::Development run validates static checks, linting and dependency-free tests only. Native gillbates wheels, full pytest and browser matrices run via docker-build.yml (run-full input) or workflow_dispatch (run-full=true).'
-          printf '%s\n' 'Development coverage gap: native gillbates-* wheels, the full pytest suite and Chromium/WebKit browser matrices did NOT run on this branch push. Run them via a release tag (docker-build.yml workflow_call) or manual workflow_dispatch with run-full=true.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' '::warning::Development run validates static checks, linting and dependency-free tests only. Prebuilt gillbates-* wheels, full pytest and browser matrices run via docker-build.yml (run-full input) or workflow_dispatch (run-full=true).'
+          printf '%s\n' 'Development coverage gap: prebuilt gillbates-* wheels, the full pytest suite and Chromium/WebKit browser matrices did NOT run on this branch push. Run them via a release tag (docker-build.yml workflow_call) or manual workflow_dispatch with run-full=true.' >> "$GITHUB_STEP_SUMMARY"
 
-  # The gillbates-* wheels are built here once per run and architecture, in the base image family
-  # of the runtime image. The test jobs install them and docker-build.yml builds its images from
-  # them, so the wheels that pass the tests are the wheels that ship. Native runners: a CI runner
-  # wheel is not valid for the Debian image, and arm64 needs its own.
+  # The prebuilt gillbates-* wheels are downloaded once per run and architecture from the explicit
+  # PEP 503 index and verified against the SHA-256 hashes recorded in uv.lock. No git, compiler or
+  # token is needed for the wheels; only the pinned package checker fetch still uses RELEASE_TOKEN.
   wheels:
     name: Wheels (${{ matrix.arch }})
     needs: [workflows, manifest, container, frontend, source-scan]
     if: ${{ (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || inputs.run-full }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: amd64
+            wheel_arch: x86_64
             runner: ubuntu-26.04
-            platform: linux/amd64
           - arch: arm64
+            wheel_arch: aarch64
             runner: ubuntu-26.04-arm
-            platform: linux/arm64
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,37 +115,34 @@ jobs:
           persist-credentials: false
       - name: Bootstrap pipeline runner
         env:
-          CI_REQUIRED_TOOLS: git docker
+          CI_REQUIRED_TOOLS: git
         run: python3 tools/pipeline_common.py
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          cache-binary: false
-      # The package checker needs Python 3.14.
+      # The package checker and wheels target Python 3.14.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - name: Require the private-repository token
+      - name: Download verified gillbates wheels
         env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: ': "${RELEASE_TOKEN:?Missing RELEASE_TOKEN secret (not available to pull requests from forks)}"'
-      # The token is a BuildKit secret, never an ARG or ENV; the target exports only the wheels, flat.
-      - name: Build the gillbates wheels
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          PYTHON_LIBRARIES_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          WHEEL_ARCH: ${{ matrix.wheel_arch }}
           WHEELS_DIR: ${{ runner.temp }}/wheels
         run: |
           set -euo pipefail
-          docker buildx build \
-            --secret id=python_libraries_token,env=PYTHON_LIBRARIES_TOKEN \
-            --pull \
-            --platform "$PLATFORM" \
-            --target export \
-            --output "type=local,dest=$WHEELS_DIR" \
-            -f .github/docker/Dockerfile.wheels \
-            .
+          mkdir -p "$WHEELS_DIR"
+          python3 tools/pyproject-deps.py --gillbates-hashes "$WHEEL_ARCH" > "$RUNNER_TEMP/requirements-gillbates.txt"
+          python3 -m pip download \
+            --no-cache-dir \
+            --no-deps \
+            --only-binary=:all: \
+            --require-hashes \
+            --index-url https://gill-bates.github.io/python-wheels/simple/ \
+            --python-version 3.14 --implementation cp --abi cp314 \
+            --platform "manylinux_2_28_${WHEEL_ARCH}" \
+            --dest "$WHEELS_DIR" \
+            -r "$RUNNER_TEMP/requirements-gillbates.txt"
+          expected="$(wc -l < "$RUNNER_TEMP/requirements-gillbates.txt")"
+          actual="$(find "$WHEELS_DIR" -maxdepth 1 -type f -name 'gillbates_*.whl' | wc -l)"
+          test "$actual" -eq "$expected"
       - name: Fetch the pinned package checker
         env:
           PRIVATE_CHECKER_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -219,8 +215,8 @@ jobs:
         run: |
           set -euo pipefail
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
-          grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
-          grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
+          grep -v '^gillbates-' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
+          grep '^gillbates-' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
           python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"
           pip install --only-binary=:all: \
             "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
@@ -333,9 +329,7 @@ jobs:
       # BuildKit checks the justUp image stages and COPY targets without
       # running the build.
       - name: Dockerfile check
-        run: |
-          docker build --check --target runtime -f docker/Dockerfile .
-          docker build --check --target export -f .github/docker/Dockerfile.wheels .
+        run: docker build --check --target runtime -f docker/Dockerfile .
 
       # The platform-independent wheel is fetched once; both native wheel artifacts reuse it.
       - name: Set up Python for the official wheel
@@ -455,8 +449,8 @@ jobs:
         run: |
           set -euo pipefail
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
-          grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
-          grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
+          grep -v '^gillbates-' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
+          grep '^gillbates-' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
           python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"
           pip install --only-binary=:all: \
             "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"
@@ -670,8 +664,8 @@ jobs:
         run: |
           set -euo pipefail
           python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"
-          grep -v ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
-          grep ' @ git+' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
+          grep -v '^gillbates-' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-runtime.txt"
+          grep '^gillbates-' "$RUNNER_TEMP/requirements-all.txt" > "$RUNNER_TEMP/requirements-shared.txt"
           python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"
           pip install --only-binary=:all: \
             "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"

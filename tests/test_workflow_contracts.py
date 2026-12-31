@@ -45,11 +45,16 @@ def test_private_package_checks_gate_the_wheels_and_the_image():
     assert '"$checker/check_private_packages.py" wheels "$WHEELS_DIR"' in check
     assert 'private-package-check.py selftest "$checker" "$WHEELS_DIR"' in check
     assert "RELEASE_TOKEN" not in check and "||" not in check and "if:" not in check
-    assert wheels.index("Build the gillbates wheels") < wheels.index("check_private_packages.py")
+    assert wheels.index("Download verified gillbates wheels") < wheels.index("check_private_packages.py")
     assert wheels.index("check_private_packages.py") < wheels.index("- name: Upload wheels")
+    download = wheels.split("- name: Download verified gillbates wheels", 1)[1].split("\n      - name:", 1)[0]
+    assert "RELEASE_TOKEN" not in download and "--require-hashes" in download
+    assert "https://gill-bates.github.io/python-wheels/simple/" in download
     tree = build.index("-I /checker/check_private_packages.py")
     assert build.index("Fetch the pinned package checker") < tree < build.index("pipeline-release-image.py export")
     assert "--local-wheel-prefix file:///tmp/libs-wheels/\n" in build
+    manifest = RELEASE.split("\n  create-manifest:", 1)[1].split("\n  cleanup-arch-tags:", 1)[0]
+    assert "RELEASE_TOKEN" not in manifest and "Dockerfile.wheels" not in manifest
 
 
 def test_publish_verifies_checked_handoff_before_credentials_without_rebuilding():

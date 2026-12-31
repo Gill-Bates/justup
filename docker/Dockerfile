@@ -28,8 +28,9 @@ WORKDIR /build
 # Wheel-only on purpose: --only-binary=:all: means nothing is compiled and no build
 # backend (setuptools/wheel/isolated build env) is ever downloaded or run.
 # SSLyze arrives in the CI wheel artifact; verify its official PyPI digest before pip uses it.
-# The gillbates-* wheels are not built here: ci.yml job `wheels` builds them once per run and
-# architecture, the tests install them, and they arrive as the named build context `wheels`.
+# The gillbates-* wheels are not built here: ci.yml job `wheels` downloads and hash-verifies them
+# from the explicit gillbates PEP 503 index once per run and architecture, the tests install them,
+# and they arrive as the named build context `wheels`.
 # pip is the one shipped in the digest-pinned base image and is not upgraded here.
 COPY pyproject.toml /build/pyproject.toml
 COPY tools/pyproject-deps.py /build/tools/pyproject-deps.py
@@ -37,8 +38,8 @@ COPY tools/pipeline_common.py /build/tools/pipeline_common.py
 RUN --mount=type=bind,from=wheels,target=/tmp/libs-wheels \
     test -n "$BUILD_DATE" \
  && python /build/tools/pyproject-deps.py > /tmp/requirements-all.txt \
- && grep -v ' @ git+' /tmp/requirements-all.txt > /tmp/requirements-runtime.txt \
- && grep ' @ git+' /tmp/requirements-all.txt > /tmp/requirements-shared.txt \
+ && grep -v '^gillbates-' /tmp/requirements-all.txt > /tmp/requirements-runtime.txt \
+ && grep '^gillbates-' /tmp/requirements-all.txt > /tmp/requirements-shared.txt \
  && python - <<'PY' \
  && pip install --no-cache-dir --root-user-action=ignore --only-binary=:all: \
          /tmp/libs-wheels/sslyze-7.1.0-py3-none-any.whl -r /tmp/requirements-runtime.txt \

@@ -73,18 +73,12 @@ def test_runtime_requirements_are_exported_from_pyproject():
 
 def test_runtime_dependencies_are_exact_pins():
     for dep in _direct_dependencies():
-        if dep.url is not None:
-            continue
+        assert dep.url is None, f"{dep.name} must not be a URL requirement: {dep}"
         specs = list(dep.specifier)
         assert len(specs) == 1 and specs[0].operator == "==", f"{dep.name} must be exactly pinned, got {dep}"
 
 
-# The only URL requirements: the shared gillbates-* packages, pinned by release tag in the private
-# python-libraries repository (installed in their own step, see the Dockerfile and ci.yml).
-_SHARED_PACKAGE_URL = re.compile(
-    r"git\+https://github\.com/Gill-Bates/python-libraries\.git@(gillbates-[a-z-]+)-v\d+\.\d+\.\d+"
-    r"#subdirectory=packages/[a-z-]+"
-)
+_GILLBATES_INDEX_URL = "https://gill-bates.github.io/python-wheels/simple/"
 
 
 def _optional_dependencies() -> dict[str, list[Requirement]]:
@@ -97,12 +91,54 @@ def _optional_dependencies() -> dict[str, list[Requirement]]:
 
 def test_no_direct_dependency_is_a_url_or_vcs_requirement():
     for dep in [*_direct_dependencies(), *(d for deps in _optional_dependencies().values() for d in deps)]:
-        if dep.url is None:
-            continue
-        match = _SHARED_PACKAGE_URL.fullmatch(dep.url)
-        assert match and match.group(1) == dep.name, (
-            f"{dep.name} is installed from a URL ({dep.url}); only tag-pinned gillbates-* packages may be"
-        )
+        assert dep.url is None, f"{dep.name} must not use a URL or VCS requirement: {dep.url}"
+
+
+def test_gillbates_packages_use_explicit_public_index_and_lock_hashes():
+    manifest = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    uv_config = manifest["tool"]["uv"]
+    indexes = [entry for entry in uv_config.get("index", []) if entry.get("name") == "gillbates"]
+    assert indexes == [{"name": "gillbates", "url": _GILLBATES_INDEX_URL, "explicit": True}]
+    sources = uv_config.get("sources", {})
+
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    gillbates = [pkg for pkg in lock["package"] if pkg["name"].startswith("gillbates-")]
+    assert len(gillbates) >= 11
+    for pkg in gillbates:
+        name = pkg["name"]
+        assert sources.get(name) == {"index": "gillbates"}, f"{name} must be bound to gillbates index in uv.sources"
+        assert pkg.get("source") == {"registry": _GILLBATES_INDEX_URL}, f"{name} has unexpected lock source"
+        wheel_urls = [w.get("url", "") for w in pkg.get("wheels", [])]
+        for arch in ("x86_64", "aarch64"):
+            matches = [
+                w
+                for w in pkg.get("wheels", [])
+                if w.get("url", "").endswith(f"-cp314-cp314-manylinux_2_28_{arch}.whl")
+                and re.fullmatch(r"sha256:[0-9a-f]{64}", w.get("hash", ""))
+            ]
+            assert len(matches) == 1, f"{name} lacks SHA-256 cp314 manylinux_2_28_{arch} wheel: {wheel_urls}"
+
+    tool = _load_tool("pyproject-deps.py")
+    lock_path = ROOT / "uv.lock"
+    deps = manifest["project"]["dependencies"]
+    assert tool.locked_dependencies(deps, lock_path) == deps
+    for arch in ("x86_64", "aarch64"):
+        lines = tool.gillbates_hash_requirements(deps, lock_path, arch)
+        assert len(lines) == sum(1 for d in deps if d.startswith("gillbates-"))
+        assert all(re.fullmatch(r"gillbates-[a-z0-9-]+==\S+ --hash=sha256:[0-9a-f]{64}", line) for line in lines)
+
+
+def test_pyproject_deps_rejects_untrusted_gillbates_sources(tmp_path):
+    tool = _load_tool("pyproject-deps.py")
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        '[[package]]\nname = "gillbates-alpha"\nversion = "1.0.0"\nsource = { registry = "https://pypi.org/simple" }\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must come from"):
+        tool.locked_dependencies(["gillbates-alpha==1.0.0"], lock)
+    with pytest.raises(ValueError, match="Direct URL"):
+        tool.locked_dependencies(["gillbates-alpha @ git+https://example.invalid/repo.git@abc"], lock)
 
 
 def test_public_dependencies_of_shared_packages_are_declared_directly():
@@ -124,7 +160,6 @@ def test_runtime_installers_do_not_reference_github_sslyze_sources():
         if rel == "pyproject.toml":
             manifest = tomllib.loads(text)
             text = "\n".join(manifest["project"]["dependencies"])
-        text = _SHARED_PACKAGE_URL.sub("", text)
         assert not re.search(r"github\.com/nabla-c0d3/sslyze/(archive|tarball|zipball)|git\+https?://", text), rel
 
 
@@ -329,7 +364,11 @@ def test_ci_resolves_runtime_manifest_and_checks_all_wheels():
     assert "docker/requirements.lock" not in text
     assert "verify_wheel_provenance" not in text
     assert 'python tools/pyproject-deps.py > "$RUNNER_TEMP/requirements-all.txt"' in text
-    assert "grep -v ' @ git+'" in text, "the wheel-only step must exclude the git-pinned shared packages"
+    assert "grep -v '^gillbates-'" in text, "the PyPI wheel step must exclude the gillbates packages"
+    assert " @ git+" not in text
+    assert "Dockerfile.wheels" not in text
+    assert "--index-url https://gill-bates.github.io/python-wheels/simple/" in text
+    assert "--require-hashes" in text
     assert "pip install --only-binary=:all:" in text
     assert "pip check" in text
     assert "--find-links docker/vendor/wheels" not in text
@@ -337,7 +376,6 @@ def test_ci_resolves_runtime_manifest_and_checks_all_wheels():
     assert text.count('python tools/verify-sslyze-wheel.py verify "$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl"') == 3
     assert text.count('"$WHEELS_DIR/sslyze-7.1.0-py3-none-any.whl" -r "$RUNNER_TEMP/requirements-runtime.txt"') == 4
     assert "name: sslyze-wheel" in text and "needs: [workflows, manifest, container, frontend, source-scan]" in text
-    assert "pip install --require-hashes" not in text
     assert 'pip download --quiet --dest "$RUNNER_TEMP/wheels-${arch}"' in text
     assert "--no-deps --require-hashes" not in text
 

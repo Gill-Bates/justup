@@ -1,7 +1,0 @@
-# Allowlist for the repository-root context of Dockerfile.wheels: the manifest and the script that
-# reads it. Sources, settings and secrets never reach the build.
-*
-!pyproject.toml
-!uv.lock
-!tools/pyproject-deps.py
-!tools/pipeline_common.py

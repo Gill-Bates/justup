@@ -68,9 +68,9 @@ def expected_lines(requirements: Path, lock: Path) -> list[str]:
     with lock.open("rb") as handle:
         versions = {package["name"]: package.get("version") for package in tomllib.load(handle)["package"]}
     names = [
-        line.split(" @ ", 1)[0]
+        line.split("==", 1)[0].strip()
         for line in requirements.read_text(encoding="utf-8").splitlines()
-        if line.startswith("gillbates-") and " @ git+" in line
+        if line.startswith("gillbates-") and "==" in line
     ]
     if not names:
         raise ValueError(f"no locked gillbates requirement in {requirements}")

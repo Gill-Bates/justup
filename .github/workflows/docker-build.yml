@@ -918,23 +918,14 @@ jobs:
         with:
           cache-binary: false
 
-      - name: Build compiled CI toolkit wheel
-        env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          PYTHON_BASE: ${{ needs.meta.outputs.python_base }}
+      - name: Install verified CI toolkit wheel
         run: |
           set -euo pipefail
-          : "${RELEASE_TOKEN:?Missing RELEASE_TOKEN secret}"
-          docker buildx build --platform linux/amd64 --target export \
-            --build-arg DEPENDENCY_EXTRA=ci --build-arg "PYTHON_BASE=$PYTHON_BASE" \
-            --secret id=python_libraries_token,env=RELEASE_TOKEN \
-            --output "type=local,dest=$RUNNER_TEMP/ci-wheels" \
-            -f .github/docker/Dockerfile.wheels .
-
-      - name: Install compiled CI toolkit wheel
-        run: |
-          set -euo pipefail
-          python -m pip install --no-deps --no-compile "$RUNNER_TEMP"/ci-wheels/gillbates_ci_toolkit-*.whl
+          python3 tools/pyproject-deps.py ci --gillbates-hashes x86_64 > "$RUNNER_TEMP/requirements-ci-gillbates.txt"
+          python -m pip install --no-cache-dir --no-deps --no-compile --only-binary=:all: \
+            --require-hashes \
+            --index-url https://gill-bates.github.io/python-wheels/simple/ \
+            -r "$RUNNER_TEMP/requirements-ci-gillbates.txt"
           # The parity gate evaluates dependency markers; same pin as pyproject.toml.
           packaging_pin="$(python3 tools/pyproject-deps.py | grep '^packaging==')"
           python -m pip install --no-deps --only-binary=:all: "$packaging_pin"

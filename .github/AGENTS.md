@@ -20,7 +20,6 @@ GitHub repository automation and assets: CI/CD workflows (PR gate with Ruff and 
 ## Subdirectories
 | Directory | Purpose |
 |-----------|---------|
-| `docker/` | Dockerfile for the private wheel builder |
 | `img/` | Repository image assets |
 | `workflows/` | GitHub Actions pipelines: `ci.yml` (PR gate), `docker-build.yml` (tagged release), `docs-build.yml` (Pages). See `workflows/AGENTS.md` |
 
