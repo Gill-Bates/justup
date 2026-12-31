@@ -627,6 +627,7 @@ jobs:
           trap 'rm -f "$archive"' EXIT
           docker save "$TEST_IMAGE" -o "$archive"
           python3 tools/verify-runtime-image.py layers "$archive"
+          echo "Runtime purity and compiled-only check passed (${ARCH})." >> "$GITHUB_STEP_SUMMARY"
 
       # Evidence for the parity gate in create-manifest, read from the finished
       # image: a stale cached layer would hide an older toolchain from build args.

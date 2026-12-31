@@ -29,8 +29,10 @@ from hash-checked wheels in tests and the image.
 `ci.yml` exports `wheels-<arch>` for the full test jobs and the release workflow, which calls
 it for `v*` tags. A manual `workflow_dispatch` with `run-full=true` also runs those jobs. The ten
 runtime `gillbates-*` pins resolve to locked commits in `uv.lock` and build as compiled wheels;
-the optional `ci` extra is not included in the default wheel build. The builders check the wheel count,
-and the release checks image purity. The image index uses pushed platform digests, and Trivy uses a
+the optional `ci` extra is not included in the default wheel build. The builders check the wheel count.
+Compiled-only is enforced with the owner's `check_private_packages.py`, fetched at a pinned commit
+(`tools/private-package-check.py`, no local copy or own allowlist): on the wheels before upload and on the
+image's site-packages before the push. The release also checks image purity. The image index uses pushed platform digests, and Trivy uses a
 pinned, checksum-verified CLI with complete reports retained. Matching builder/runtime base digests and hash-locked public runtime
 dependencies remain alignment items. See `.github/workflows/AGENTS.md`
 for the job wiring.
