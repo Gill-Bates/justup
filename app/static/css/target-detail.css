@@ -176,6 +176,17 @@
 	text-align: end;
 }
 
+/* Out of flow below the icon row, so a visible scan line never wraps the row or moves the tabs. */
+.target-detail-actions {
+	position: relative;
+}
+#traceroute-refresh-status {
+	position: absolute;
+	inset-block-start: calc(100% + 0.125rem);
+	inset-inline-end: 0;
+	line-height: 1.2;
+	white-space: nowrap;
+}
 .target-run-again-status[data-state="error"] {
 	color: var(--td-bad);
 }
@@ -1614,7 +1625,10 @@
 		--td-control-h: 2.75rem;
 
 		flex: 0 0 auto;
+		/* The scan line wraps above the icon row here; both views keep that row's height so the tabs stay put. */
+		align-content: flex-end;
 		justify-content: flex-end;
+		min-block-size: calc(var(--td-control-h) + 0.5rem + 1.5 * 0.8125rem);
 		margin-inline-start: 0;
 	}
 
@@ -1622,13 +1636,10 @@
 		flex: 1 1 100%;
 		text-align: start;
 	}
-	/* The scan line owns its own row in both views, so opening Network diagnostics does not push the tabs down. */
-	#traceroute-refresh-status[hidden] {
-		display: block;
-		visibility: hidden;
-	}
 	#traceroute-refresh-status {
-		min-block-size: 1lh;
+		position: static;
+		line-height: inherit;
+		white-space: normal;
 	}
 
 	.target-detail-more {

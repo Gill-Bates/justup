@@ -329,7 +329,7 @@ for (const viewport of JUMP_VIEWPORTS) {
 }
 // Dashboard and Network diagnostics share one page header: breadcrumb, title, tab row and the gap below the tabs
 // must sit at the same place and size in both views, including the desktop fill modes (>= 1200x800).
-const HEADER_VIEWPORTS = [{ w: 1280, h: 720 }, { w: 1200, h: 800 }, { w: 1280, h: 800 }, { w: 1920, h: 1080 }, { w: 680, h: 900 }]
+const HEADER_VIEWPORTS = [{ w: 680, h: 900 }, { w: 800, h: 700 }, { w: 1000, h: 700 }, { w: 1280, h: 720 }, { w: 1200, h: 800 }, { w: 1280, h: 800 }, { w: 1920, h: 1080 }]
 	.map(({ w, h }) => ({ name: `${w}x${h}`, width: w, height: h }));
 const measureHeader = (page) => page.evaluate(() => {
 	const box = (selector) => {
@@ -342,7 +342,7 @@ const measureHeader = (page) => page.evaluate(() => {
 	const tabs = box(".target-detail-page .ju-tabs");
 	const pane = box(".tab-pane.active");
 	return {
-		crumb: box(".target-detail-breadcrumb, .target-detail-back"), eyebrow: box(".target-detail-eyebrow"), title: box(".target-detail-title"), tabs: tabs && { top: tabs.top, left: tabs.left },
+		crumb: box(".target-detail-breadcrumb, .target-detail-back"), eyebrow: box(".target-detail-eyebrow"), title: box(".target-detail-title"), buttonsTop: box(".target-detail-actions .btn")?.top, tabs: tabs && { top: tabs.top, left: tabs.left },
 		titleSize: getComputedStyle(document.querySelector(".target-detail-title")).fontSize, pagePadTop: getComputedStyle(page).paddingTop,
 		tabsToPane: tabs && pane ? Math.round((pane.top - tabs.bottom) * 10) / 10 : null,
 	};

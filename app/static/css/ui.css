@@ -2568,7 +2568,7 @@ textarea.smtp-editor-frame {
 	container: action-main / size;
 
 	/* Focus targets and scroll-into-view stop above the bar, not under it. */
-	scroll-padding-bottom: calc(var(--ui-action-bar-h) + 0.5rem);
+	scroll-padding-bottom: min(calc(var(--ui-action-bar-h) + 0.5rem), 25%);
 }
 
 @container action-main (height >=17rem) {
