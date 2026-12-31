@@ -207,13 +207,14 @@ for (const viewport of VIEWPORTS) {
 			try {
 				await openEditor(page, app, id);
 				const { counts, release } = await countWrites(page, id, { holdPatch: true });
-				const patched = page.waitForResponse((response) => isWrite(response.request(), `/targets/${id}`, "PATCH"));
+				let answered = false;
+				const patched = page.waitForResponse((response) => isWrite(response.request(), `/targets/${id}`, "PATCH")).then(() => { answered = true; });
 				await saveButton(page).click();
 				// While the PATCH is in flight: another click, Enter in a field and a scripted submit.
 				await saveButton(page).click({ force: true }).catch(() => {});
 				await page.locator("#name").first().press("Enter");
 				await page.evaluate(() => document.getElementById("target-form").requestSubmit());
-				assert.equal(counts.patch, 1, "the clicks above ran while the only PATCH was held in flight");
+				assert.deepEqual({ answered, patch: counts.patch }, { answered: false, patch: 1 }, "the clicks above ran while the only PATCH was in flight");
 				release();
 				await patched;
 				// In the redirect delay after a complete save: the button has to stay locked.

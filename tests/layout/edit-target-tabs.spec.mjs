@@ -41,8 +41,8 @@ const surfaceTest = test.extend({
 			root: ROOT,
 			renderPage: () => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 				<link rel="stylesheet" href="/static/css/bootstrap.min.css"><link rel="stylesheet" href="/static/css/gentelella-layout.css"><link rel="stylesheet" href="/static/css/ui.css"></head>
-				<body><div class="ui-page"><main class="ju-content"><div class="card shadow-sm"><div class="card-body"><form id="target-form">${TARGET_ACTIONS}</form></div></div>
-				<div class="card ui-card shadow-sm"><form id="alert-filters">${ALERT_FILTER_ACTIONS}</form></div></main></div></body></html>`,
+				<body><div class="ju-shell"><div class="ju-content"><main><div class="ui-page"><div class="card shadow-sm"><div class="card-body"><form id="target-form">${TARGET_ACTIONS}</form></div></div>
+				<div class="card ui-card shadow-sm"><form id="alert-filters">${ALERT_FILTER_ACTIONS}</form></div></div></main></div></div></body></html>`,
 		});
 		try {
 			await use(server.baseUrl);

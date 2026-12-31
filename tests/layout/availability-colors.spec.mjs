@@ -7,7 +7,7 @@
 // Availability chart colours (DESIGN.md DC-CHART-3, DC-CHART-4, DC-CHART-6): series take categorical
 // --ju-dv-N tokens of the active theme, follow a runtime theme switch, and keep 3:1 contrast on the panel.
 import assert from "node:assert/strict";
-import { test } from "./fixtures.mjs";
+import { contrastRatio, test } from "./fixtures.mjs";
 import { waitForVisualStability } from "./harness.mjs";
 import { waitForChartReady } from "./test-support.mjs";
 
@@ -17,8 +17,6 @@ const state = (page) => page.evaluate(() => {
 	const root = getComputedStyle(document.documentElement);
 	const probe = document.createElement("canvas").getContext("2d");
 	const rgb = (c) => { probe.fillStyle = "#000"; probe.fillStyle = c; probe.fillRect(0, 0, 1, 1); return Array.from(probe.getImageData(0, 0, 1, 1).data.slice(0, 3)); };
-	const luminance = (c) => { const [r, g, b] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-	const ratio = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
 	const chart = window.Chart.getChart(document.getElementById("chart-uptime"));
 	const tokens = Array.from({ length: 8 }, (_, i) => root.getPropertyValue(`--ju-dv-${i + 1}`).trim());
 	const panel = root.getPropertyValue("--ju-panel-bg").trim();
@@ -28,7 +26,8 @@ const state = (page) => page.evaluate(() => {
 		colors: datasets.map((d) => rgb(d.borderColor).join(",")),
 		labels: datasets.map((d) => d.label),
 		slots: datasets.map((d) => d._dvSlot),
-		contrast: datasets.map((d) => ratio(d.borderColor, panel)),
+		lines: datasets.map((d) => `rgb(${rgb(d.borderColor).join(", ")})`),
+		panel: `rgb(${rgb(panel).join(", ")})`,
 		legendColor: rgb(chart.legend.options.labels.color).join(","),
 		text: rgb(root.getPropertyValue("--bs-body-color").trim()).join(","),
 	};
@@ -55,7 +54,7 @@ for (const theme of ["light", "dark"]) {
 				assert.ok(s.colors.length >= 2, `${mode}: several series are plotted`);
 				s.colors.forEach((c, i) => assert.equal(c, s.tokens[s.slots[i]], `${mode}: ${s.labels[i]} uses its --ju-dv token`));
 				assert.equal(new Set(s.slots).size, s.slots.length, `${mode}: series slots are pairwise different`);
-				s.contrast.forEach((c, i) => assert.ok(c >= 3, `${mode}: ${s.labels[i]} has 3:1 contrast on the panel (${c.toFixed(2)})`));
+				s.lines.map((line) => contrastRatio(line, s.panel)).forEach((c, i) => assert.ok(c >= 3, `${mode}: ${s.labels[i]} has 3:1 contrast on the panel (${c.toFixed(2)})`));
 				assert.equal(s.legendColor, s.text, `${mode}: legend text follows the theme`);
 			}
 		} finally {

@@ -19,6 +19,8 @@ for (const coarse of [true, false]) {
 			const page = await context.newPage();
 			try {
 				await page.goto(`${app.base}${route}`, { waitUntil: "load" });
+				// The targets table is loaded after the page; measure only once its buttons exist.
+				await page.locator(".btn-icon:visible").first().waitFor();
 				await waitForVisualStability(page);
 				const result = await page.evaluate(() => {
 					const root = getComputedStyle(document.documentElement);

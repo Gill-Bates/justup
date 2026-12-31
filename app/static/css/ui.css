@@ -2567,8 +2567,8 @@ textarea.smtp-editor-frame {
 
 	container: action-main / size;
 
-	/* Focus targets stop above the bar; 30% of 17rem still clears it, and a shorter <main> (bar not sticky) keeps room. */
-	scroll-padding-bottom: min(calc(var(--ui-action-bar-h) + 0.5rem), 30%);
+	/* Focus targets stop above the sticky bar. % is the scrollport height: nothing is reserved below 17rem, where the bar does not stick. */
+	scroll-padding-bottom: clamp(0px, calc((100% - 17rem + 1px) * 1000), calc(var(--ui-action-bar-h) + 0.5rem));
 }
 
 @container action-main (height >=17rem) {
