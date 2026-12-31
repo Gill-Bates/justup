@@ -263,8 +263,8 @@ def delete_non_admin_user(conn: sqlite3.Connection, user_id: int) -> bool:
 def delete_user(conn: sqlite3.Connection, user_id: int) -> bool:
     """Delete a user together with its recipient (and thus the recipient's target assignments).
 
-    Tokens and alert assignments are removed via ON DELETE CASCADE. The recipient is deleted explicitly first,
-    so it never survives even on a connection without foreign key enforcement.
+    Pending messages are cancelled first. Deleting the user removes tokens and alert assignments via ON DELETE
+    CASCADE; the recipient is then deleted explicitly, so it cannot survive without foreign key enforcement.
 
     Returns True if user was deleted, False if not found.
     """

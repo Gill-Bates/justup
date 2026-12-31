@@ -411,3 +411,14 @@ def test_outer_commit_after_password_change_discards_bootstrap_credentials(user_
         assert cred_file.exists()  # still present until the outermost commit succeeds
     assert sqlite_db.get_user_by_id(conn, user_id)["password_hash"] == "new-hash"  # noqa: S105
     assert not cred_file.exists()
+
+
+def test_run_after_commit_in_manual_transaction_without_block_is_dropped(two, caplog: pytest.LogCaptureFixture):
+    owner, _reader = two
+    fired: list[str] = []
+    owner.execute("BEGIN")
+    with caplog.at_level(logging.WARNING, logger=sqlite_db._log.name):
+        sqlite_db.run_after_commit(owner, lambda: fired.append("early"))
+    owner.rollback()
+    assert fired == []
+    assert "not managed" in caplog.text

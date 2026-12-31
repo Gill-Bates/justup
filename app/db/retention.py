@@ -35,8 +35,7 @@ RUN_TIME_BUDGET_SECONDS = 10.0  # one run stops starting new batches after this 
 
 NOTIFICATION_RETENTION_DAYS = 7  # sent/failed queue rows
 # Notification inbox (table ``notifications``; reads/dismissals go with it via ON DELETE CASCADE).
-# Age is created_at for every row, read or not. A grouped delivery row is only bumped within its
-# 10-minute key window (notifications.SENT_GROUP_SECONDS), so created_at is its last activity too.
+# Age is created_at for every row, read or not.
 NOTIFICATION_INBOX_RETENTION_DAYS = 180
 ALERT_RETENTION_DAYS = 730  # resolved alerts only; open alerts are never pruned
 LOGIN_ATTEMPT_MAX_AGE_HOURS = 24

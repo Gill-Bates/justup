@@ -459,3 +459,25 @@ def test_canonical_location_must_lie_within_the_curated_anchor_distance(conn, of
     else:
         with pytest.raises(ValueError, match="Reviewed canonical location lacks a nearby curated anchor"):
             pop_candidates.review(conn, "xyz", **kwargs)
+
+
+@pytest.mark.parametrize(("source", "revived"), [("learned", True), ("peeringdb", True), ("manual", False)])
+def test_approval_revives_only_a_retired_non_curated_row(conn, source, revived) -> None:
+    _observe(conn, "8.8.8.8", "route-a")
+    _observe(conn, "1.1.1.1", "route-b")
+    row_id = conn.execute(
+        "INSERT INTO pop_locations (canonical_code, alias_code, city, country, lat, lon, source, confidence,"
+        " priority, created_at, updated_at, retired) VALUES ('xyz', 'xyz', 'Old', 'DE', 1, 1, ?, 50, 5, 'a', 'a', 1)",
+        (source,),
+    ).lastrowid
+    conn.commit()
+    review = {"action": "approve", "actor": "alice", "evidence": "route evidence"}
+    location = {"city": "Frankfurt", "country": "DE", "lat": 50.1, "lon": 8.6}
+    if revived:
+        pop_candidates.review(conn, "xyz", **review, **location)
+        assert conn.execute("SELECT approved_location_id FROM pop_alias_candidates").fetchone()[0] == row_id
+    else:
+        with pytest.raises(ValueError, match="curated"):
+            pop_candidates.review(conn, "xyz", **review, **location)
+    stored = conn.execute("SELECT source, retired, city FROM pop_locations WHERE id = ?", (row_id,)).fetchone()
+    assert tuple(stored) == (("learned", 0, "Frankfurt") if revived else (source, 1, "Old"))

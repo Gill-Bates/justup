@@ -306,15 +306,6 @@ def test_report_notifications_go_only_to_the_requester_and_are_not_duplicated(db
 
 
 @pytest.fixture
-def frozen_window(monkeypatch: pytest.MonkeyPatch):
-    """Pin the clock to the start of a 10-minute slot so grouped sends never straddle a boundary."""
-    from datetime import UTC, datetime
-
-    fixed = datetime(2026, 1, 1, 12, 0, 1, tzinfo=UTC)
-    monkeypatch.setattr(inbox, "utcnow", lambda: fixed)
-
-
-@pytest.fixture
 def spooler(db):
     _, path = db
     return NotificationSpooler(lambda: sqlite_db.connect(path))
@@ -360,40 +351,6 @@ def test_explicit_test_send_reports_success_and_failure(db, spooler, channel, ad
     }
     assert inbox.count_unread(conn, admin) == 2
     assert address not in repr(items) and "private" not in repr(items)
-
-
-@pytest.mark.usefixtures("frozen_window", "spooler")
-def test_sent_events_are_grouped_per_channel_window(db):
-    conn, _ = db
-    admin = _user(conn, "root", admin=True)
-    for _ in range(3):
-        inbox.emit_delivery_sent(conn, "email")
-    items, total = inbox.list_notifications(conn, admin)
-    assert total == 1 and items[0]["event_count"] == 3 and "(3)" in items[0]["title"]
-
-
-@pytest.mark.usefixtures("frozen_window", "spooler")
-def test_grouped_delivery_after_read_becomes_unread_again(db):
-    conn, _ = db
-    admin = _user(conn, "root", admin=True)
-    inbox.emit_delivery_sent(conn, "email")
-    item = inbox.list_notifications(conn, admin)[0][0]
-    seq_before = inbox.get_summary(conn, admin)["unread_event_seq"]
-    assert inbox.mark_read(conn, admin, item["id"])
-    assert inbox.count_unread(conn, admin) == 0  # admin has caught up
-
-    # A further delivery folds into the same grouped row; it must surface as unread again so the
-    # bell re-triggers instead of staying silently read.
-    inbox.emit_delivery_sent(conn, "email")
-    summary = inbox.get_summary(conn, admin)
-    assert summary["unread"] == 1
-    # The grouped row keeps its id, so latest_unread_id cannot change; the bell must instead
-    # re-animate off a monotonic unread-activity sequence that does rise here.
-    assert summary["latest_unread_id"] == item["id"]
-    assert summary["unread_event_seq"] > seq_before
-    assert inbox.list_notifications(conn, admin)[0][0]["event_count"] == 2
-    again = inbox.list_notifications(conn, admin)[0][0]
-    assert again["id"] == item["id"] and again["event_count"] == 2 and again["is_read"] is False
 
 
 def test_permanent_failure_after_crash_recovery_notifies_once(db, spooler):
@@ -1009,19 +966,6 @@ def test_dismissal_refuses_rows_the_user_may_not_see(db):
     assert inbox.list_notifications(conn, alice)[1] == 1
 
 
-@pytest.mark.usefixtures("frozen_window", "spooler")
-def test_new_grouped_delivery_resurfaces_after_dismissal(db):
-    conn, _ = db
-    admin = _user(conn, "root", admin=True)
-    inbox.emit_delivery_sent(conn, "email")
-    item = inbox.list_notifications(conn, admin)[0][0]
-    assert inbox.dismiss(conn, admin, item["id"]) is True
-    assert inbox.list_notifications(conn, admin)[1] == 0
-    inbox.emit_delivery_sent(conn, "email")  # same window: the grouped row is reused
-    again = inbox.list_notifications(conn, admin)[0]
-    assert [i["id"] for i in again] == [item["id"]] and again[0]["is_read"] is False
-
-
 def test_dismissals_are_removed_with_the_notification_and_the_user(db):
     conn, _ = db
     first, second = _user(conn, "root", admin=True), _user(conn, "root2", admin=True)
@@ -1353,3 +1297,13 @@ def test_failed_recovery_insert_keeps_incident_state_and_repeat_is_idempotent(db
     assert inbox.resolve_incident(conn, "smtp", title="up", body="b") is None
     assert [r["event_type"] for r in _incident_rows(conn)].count("incident.smtp.recovered") == 1
     assert nid is not None
+
+
+def test_incident_reopened_within_the_same_second_is_stored_as_open(db):
+    conn, _ = db
+    now = utcnow()
+    first = inbox.report_incident(conn, "smtp", title="down", body="b", now=now)
+    inbox.resolve_incident(conn, "smtp", title="up", body="b", now=now)
+    second = inbox.report_incident(conn, "smtp", title="down", body="b", now=now)
+    assert second is not None and second != first
+    assert inbox.get_incident(conn, "smtp")["notification_id"] == second

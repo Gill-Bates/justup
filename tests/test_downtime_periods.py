@@ -494,3 +494,12 @@ def test_downtime_periods_keep_the_newest_outage_beyond_fifty_thousand_points(tm
     assert [(p.start, p.end, p.duration_seconds, p.failed_services) for p in found] == [
         (down, down + timedelta(minutes=5), 300, ["Ping"])
     ]
+
+
+def test_one_close_pair_of_checks_does_not_turn_regular_spacing_into_gaps(tmp_path):
+    start = datetime.now(UTC) - timedelta(hours=1)
+    for seconds in (0, 2, 62, 122, 722):
+        tsdb.append_point(tmp_path, target_id=1, metric="ping_up", value=1, ts=start + timedelta(seconds=seconds))
+    points = tsdb.query_availability_series(tmp_path, target_id=1, enabled_services={"PING"})["PING"]
+    # Only the ten-minute hole is a gap.
+    assert [point["up"] for point in points] == [1, None, 1]

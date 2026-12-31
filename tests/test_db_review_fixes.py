@@ -7,11 +7,9 @@
 
 """Regression tests for the external DB/middleware/models review."""
 
-# ruff: noqa: SLF001
 from __future__ import annotations
 
 import sqlite3
-import threading
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -179,69 +177,6 @@ def test_purge_reports_remaining_data(tmp_path):
     assert [p.value for p in tsdb.query(root, target_id=1, metric="ping_ms")] == [1]
     alias.unlink()
     assert tsdb.purge_tsdb(root)
-
-
-# ─── G3: concurrent grouped deliveries are all counted ───────────────────────
-
-
-def _count_of(conn, key):
-    return conn.execute("SELECT event_count FROM notifications WHERE idempotency_key = ?", (key,)).fetchone()[0]
-
-
-def test_lost_insert_race_still_counts_the_delivery(tmp_path, monkeypatch):
-    path = tmp_path / "n.db"
-    conn = sqlite_db.connect(path)
-    sqlite_db.init_schema(conn)
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
-    key = f"delivery.email.sent:{int(now.timestamp()) // inbox.SENT_GROUP_SECONDS}"
-    real = inbox._bump_grouped_delivery
-    calls = {"n": 0}
-
-    def racing(c, k, label):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            # The other delivery inserts the group between our check and our insert.
-            inbox.emit(
-                c,
-                event_type="delivery.email.sent",
-                category="delivery",
-                severity="success",
-                title="Email notifications sent",
-                idempotency_key=k,
-                audience=inbox.AUDIENCE_ADMINS,
-                created_at=now,
-            )
-            return False
-        return real(c, k, label)
-
-    monkeypatch.setattr(inbox, "_bump_grouped_delivery", racing)
-    inbox.emit_delivery_sent(conn, "email", now=now)
-    assert _count_of(conn, key) == 2
-    sqlite_db.close_connection(conn)
-
-
-def test_parallel_deliveries_are_all_counted(tmp_path):
-    path = tmp_path / "n.db"
-    boot = sqlite_db.connect(path)
-    sqlite_db.init_schema(boot)
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
-    key = f"delivery.signal.sent:{int(now.timestamp()) // inbox.SENT_GROUP_SECONDS}"
-    barrier = threading.Barrier(4, timeout=10)
-
-    def work():
-        c = sqlite_db.connect(path)
-        barrier.wait()
-        inbox.emit_delivery_sent(c, "signal", now=now)
-        sqlite_db.close_connection(c)
-
-    threads = [threading.Thread(target=work) for _ in range(4)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=15)
-    assert not any(t.is_alive() for t in threads)
-    assert _count_of(boot, key) == 4
-    sqlite_db.close_connection(boot)
 
 
 # ─── DRY contract tests (no behaviour change) ────────────────────────────────

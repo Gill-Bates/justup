@@ -226,8 +226,7 @@ def bootstrap_pop_locations(conn: sqlite3.Connection) -> int:
     inserted = 0
     skipped = 0
 
-    try:
-        conn.execute("BEGIN")
+    with transaction(conn):
         for canonical, alias, city, country, lat, lon in _SEED_DATA:
             # Determine priority based on whether this is canonical or alias
             priority = PRIORITY_CANONICAL if canonical == alias else PRIORITY_ALIAS
@@ -247,12 +246,8 @@ def bootstrap_pop_locations(conn: sqlite3.Connection) -> int:
                 # Already exists (UNIQUE constraint): not counted as inserted
                 skipped += 1
 
-        conn.commit()
-        _log.info("Bootstrapped %d POP locations from seed data (%d skipped)", inserted, skipped)
-        return inserted
-    except Exception:
-        conn.rollback()
-        raise
+    _log.info("Bootstrapped %d POP locations from seed data (%d skipped)", inserted, skipped)
+    return inserted
 
 
 def ensure_pop_locations(conn: sqlite3.Connection) -> None:
@@ -502,15 +497,15 @@ def start_import_run(conn: sqlite3.Connection, source: str) -> str:
     now_str = now.isoformat().replace(":", "-")
     run_id = f"{source}_{now_str}_{uuid.uuid4().hex[:8]}"
 
-    conn.execute(
-        """
-        INSERT INTO pop_import_runs
-            (run_id, source, started_at, status)
-        VALUES (?, ?, ?, 'running')
-        """,
-        (run_id, source, now),
-    )
-    conn.commit()
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO pop_import_runs
+                (run_id, source, started_at, status)
+            VALUES (?, ?, ?, 'running')
+            """,
+            (run_id, source, now),
+        )
 
     _log.info("Started import run %s for source %s", run_id, source)
     return run_id
@@ -531,21 +526,21 @@ def finish_import_run(
     now = utcnow()
     status = "failed" if error_message else "completed"
 
-    conn.execute(
-        """
-        UPDATE pop_import_runs SET
-            finished_at = ?,
-            status = ?,
-            records_processed = ?,
-            records_inserted = ?,
-            records_updated = ?,
-            records_retired = ?,
-            error_message = ?
-        WHERE run_id = ?
-        """,
-        (now, status, records_processed, records_inserted, records_updated, records_retired, error_message, run_id),
-    )
-    conn.commit()
+    with transaction(conn):
+        conn.execute(
+            """
+            UPDATE pop_import_runs SET
+                finished_at = ?,
+                status = ?,
+                records_processed = ?,
+                records_inserted = ?,
+                records_updated = ?,
+                records_retired = ?,
+                error_message = ?
+            WHERE run_id = ?
+            """,
+            (now, status, records_processed, records_inserted, records_updated, records_retired, error_message, run_id),
+        )
 
     _log.info(
         "Finished import run %s: processed=%d, inserted=%d, updated=%d, retired=%d, status=%s",
@@ -776,18 +771,18 @@ def recover_stale_import_runs(conn: sqlite3.Connection) -> int:
         Number of runs marked as failed
     """
     now = utcnow()
-    result = conn.execute(
-        """
-        UPDATE pop_import_runs SET
-            finished_at = ?,
-            status = 'failed',
-            error_message = 'Recovered at startup - process crashed or was killed'
-        WHERE status = 'running'
-        """,
-        (now,),
-    )
-    recovered = result.rowcount
-    conn.commit()
+    with transaction(conn):
+        result = conn.execute(
+            """
+            UPDATE pop_import_runs SET
+                finished_at = ?,
+                status = 'failed',
+                error_message = 'Recovered at startup - process crashed or was killed'
+            WHERE status = 'running'
+            """,
+            (now,),
+        )
+        recovered = result.rowcount
 
     if recovered > 0:
         _log.warning("Recovered %d stale import runs (marked as failed)", recovered)

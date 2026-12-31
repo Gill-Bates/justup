@@ -161,9 +161,7 @@ def _prune_closed_connections() -> None:
     """Forget tracked handles that were closed directly; caller holds _CONNECTIONS_LOCK."""
     global _CONNECTIONS_CLOSED
     for conn in list(_OPEN_CONNECTIONS):
-        try:
-            conn.total_changes  # noqa: B018 - raises ProgrammingError on a closed connection
-        except sqlite3.ProgrammingError:
+        if _is_closed(conn):
             _OPEN_CONNECTIONS.discard(conn)
             _CONNECTIONS_CLOSED += 1  # closed directly by its owner, still a real close
 
@@ -342,7 +340,7 @@ _TX_LOCK = threading.Lock()
 
 
 def run_after_commit(conn: sqlite3.Connection, callback: Callable[[], None]) -> None:
-    """Run ``callback`` once the current managed transaction committed (immediately if none is active).
+    """Run ``callback`` once the current managed transaction committed (immediately if no transaction is open).
 
     Callbacks registered inside a rolled-back (nested) transaction are discarded. Inside a
     transaction that was opened by someone else (see ``transaction``) the commit cannot be
@@ -351,10 +349,12 @@ def run_after_commit(conn: sqlite3.Connection, callback: Callable[[], None]) -> 
     """
     with _TX_LOCK:
         state = _TX_STATES.get(id(conn))
-    if state is None:
-        callback()
-    else:
+    if state is not None:
         state.after_commit.append(callback)
+    elif conn.in_transaction:
+        _log.warning("Dropped a post-commit callback: the open transaction is not managed by transaction()")
+    else:
+        callback()
 
 
 @contextmanager

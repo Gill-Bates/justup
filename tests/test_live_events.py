@@ -15,7 +15,6 @@ import logging
 import re
 import threading
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -29,6 +28,7 @@ from app.db import sqlite as sqlite_db
 from app.models.users import hash_password, hash_token, new_token
 from app.services import event_bus
 from app.services.event_bus import EventBus, LiveEvent
+from app.services.notifications.spooler import NotificationSpooler
 from app.utils import crypto
 from tests import _support  # noqa: F401 - imported for its sys.path side effect
 
@@ -352,18 +352,6 @@ def test_user_targeted_notification_event_is_limited_to_the_recipient(conn, publ
     assert published[0][1]["user_ids"] == [uid]
 
 
-def test_grouped_delivery_notification_publishes_after_regrouping(conn, published) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
-    inbox.emit_delivery_sent(conn, "email", now=now)
-    assert len(published) == 1  # first delivery inserts the row
-    inbox.emit_delivery_sent(conn, "email", now=now)
-    assert len(published) == 2  # regrouped row is visible activity again
-    args, kwargs = published[1]
-    assert args[0] == "notification.changed"
-    assert kwargs["admin_only"] is True
-    assert conn.execute("SELECT event_count FROM notifications").fetchone()[0] == 2
-
-
 def test_pending_password_change_and_expired_token_deny_the_stream_like_the_api(client: TestClient) -> None:
     db_path = client.db_path  # type: ignore[attr-defined]
     token = client.tokens["alice"]  # type: ignore[attr-defined]
@@ -583,3 +571,14 @@ def test_stream_frames_emits_initial_queue_snapshot_when_provided() -> None:
     assert "event: queue.snapshot\n" in second
     payload = json.loads(second.split("data: ", 1)[1].strip())
     assert payload["pending"] == 2 and payload["failed"] == 1
+
+
+def test_delivery_failure_recorded_by_the_spooler_is_published_after_commit(tmp_path, published) -> None:
+    path = tmp_path / "s.db"
+    boot = sqlite_db.connect(path)
+    sqlite_db.init_schema(boot)
+    spooler = NotificationSpooler(lambda: sqlite_db.connect(path))
+    queue_id = spooler.enqueue("alert", "email", 1, "R", "r@example.com", {"subject": "s", "body": "b"})
+    spooler.mark_failed_permanent(queue_id, "rejected")
+    assert [a[0] for a, _k in published].count("notification.changed") >= 1
+    sqlite_db.close_connection(boot)

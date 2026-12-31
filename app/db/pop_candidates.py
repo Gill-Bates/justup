@@ -242,12 +242,21 @@ def review(
                 ).fetchall()
                 if not anchors or any(great_circle_km((lat, lon), (a[0], a[1])) > CURATED_ANCHOR_KM for a in anchors):
                     raise ValueError("Reviewed canonical location lacks a nearby curated anchor")
-            cur = conn.execute(
+            # A retired row keeps its unique key and is revived; retired curated entries stay untouched.
+            revived = conn.execute(
                 """INSERT INTO pop_locations (canonical_code, alias_code, city, country, lat, lon, source,
-                   confidence, priority, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'learned', 70, 10, ?, ?)""",
+                   confidence, priority, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'learned', 70, 10, ?, ?)
+                   ON CONFLICT(alias_code, canonical_code) DO UPDATE SET
+                       city = excluded.city, country = excluded.country, lat = excluded.lat, lon = excluded.lon,
+                       source = excluded.source, confidence = excluded.confidence, priority = excluded.priority,
+                       updated_at = excluded.updated_at, last_seen_at = NULL, import_run_id = NULL, retired = 0
+                   WHERE pop_locations.retired = 1 AND pop_locations.source NOT IN ('manual', 'seed')
+                   RETURNING id""",
                 (chosen_code, code, city, country, lat, lon, now, now),
-            )
-            location_id = cur.lastrowid
+            ).fetchall()
+            if not revived:
+                raise ValueError("A retired curated entry owns this alias and canonical code")
+            location_id = revived[0][0]
             status = "approved"
         elif action == "revoke":
             if status != "approved" or location_id is None:

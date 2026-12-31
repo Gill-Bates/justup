@@ -247,3 +247,11 @@ def test_bootstrap_counts_only_rows_actually_written(conn) -> None:
     assert conn.execute("SELECT COUNT(*) FROM pop_locations WHERE source='seed'").fetchone()[0] == first
     assert pop_locations.bootstrap_pop_locations(conn) == 0
     assert conn.execute("SELECT COUNT(*) FROM pop_locations WHERE source='seed'").fetchone()[0] == first
+
+
+def test_seed_and_import_run_writes_join_an_outer_transaction(conn):
+    with pytest.raises(RuntimeError), sqlite_db.transaction(conn):
+        pop_locations.bootstrap_pop_locations(conn)
+        pop_locations.start_import_run(conn, "test")
+        raise RuntimeError("outer")
+    assert conn.execute("SELECT COUNT(*) FROM pop_import_runs").fetchone()[0] == 0

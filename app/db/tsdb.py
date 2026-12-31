@@ -1083,7 +1083,7 @@ def _transitions(
 ) -> list[dict[str, Any]]:
     expected_interval = series_interval_seconds(metric, check_interval_seconds)
     result: list[dict[str, Any]] = []
-    previous_stamp = previous_up = interval = None
+    previous_stamp = previous_up = None
     for index, ((_name, _start, _end, level), points) in enumerate(zip(windows, loaded, strict=True)):
         events: dict[datetime, int | None] = {point.ts: int(point.value) for point in points if point.value in (0, 1)}
         if unknown is not None:
@@ -1104,14 +1104,12 @@ def _transitions(
                 continue
             if previous_stamp is not None:
                 delta = (stamp - previous_stamp).total_seconds()
-                if is_gap(delta, level or interval or expected_interval):
+                if is_gap(delta, level or expected_interval):
                     if previous_up is not None and result[-1]["ts"] != previous_stamp.isoformat():
                         result.append({"ts": previous_stamp.isoformat(), "up": previous_up})
                     if previous_up is not None:
                         result.append({"ts": (previous_stamp + _MICROSECOND).isoformat(), "up": None})
                     previous_up = None
-                elif level is None and delta > 0:
-                    interval = delta if interval is None else min(interval, delta)
             if level is not None and up == 0:
                 result.append({"ts": stamp.isoformat(), "up": 0, "observed": True})
                 result.append({"ts": (stamp + _MICROSECOND).isoformat(), "up": None})

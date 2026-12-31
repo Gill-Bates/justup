@@ -644,3 +644,11 @@ def test_token_lookups_reject_inactive_user_and_exhausted_session_lifetime(db_pa
     assert find(c, token_hash=h) is None  # absolute lifetime exhausted although expires_at is in the future
     assert find(c, token_hash="unknown") is None
     sqlite_db.close_connection(c)
+
+
+@pytest.mark.parametrize("column", ["http_port", "cert_port"])
+def test_create_target_rejects_port_zero(db_path: Path, column: str):
+    conn = sqlite_db.connect(db_path)
+    with pytest.raises(sqlite3.IntegrityError):
+        sqlite_db.create_target(conn, {**_target_values(), column: 0})
+    sqlite_db.close_connection(conn)

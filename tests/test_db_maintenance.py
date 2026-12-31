@@ -433,7 +433,7 @@ def test_inbox_retention_runs_in_batches_across_runs(conn, monkeypatch):
     assert count() == 0
 
 
-def test_inbox_retention_keeps_alerts_queue_and_bumped_grouped_rows(conn):
+def test_inbox_retention_keeps_alerts_queue_and_fresh_rows(conn):
     _insert_target(conn)
     old = utcnow() - timedelta(days=400)
     conn.execute(
@@ -445,13 +445,11 @@ def test_inbox_retention_keeps_alerts_queue_and_bumped_grouped_rows(conn):
     _queue(conn, "pending", 400)
     from app.db import notifications as inbox
 
-    now = utcnow()
-    inbox.emit_delivery_sent(conn, "email", now=now)
-    inbox.emit_delivery_sent(conn, "email", now=now)  # bump within the same group window
+    inbox.emit_test_delivery_sent(conn, "email", queue_id=1)  # a fresh inbox row stays
     retention.run_retention(conn)
     assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM notification_queue").fetchone()[0] == 1
-    assert conn.execute("SELECT event_count FROM notifications").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM notifications").fetchone()[0] == 1
 
 
 def _bloat_and_free(conn, rows=3000):

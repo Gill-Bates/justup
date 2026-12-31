@@ -316,12 +316,9 @@ class NotificationSpooler:
         try:
             # Prevent SQLITE_BUSY errors on slow filesystems or concurrent access
             conn.execute("PRAGMA busy_timeout = 5000")
-            if immediate:
-                conn.execute("BEGIN IMMEDIATE")
-            yield conn
-            # Auto-commit if transaction was started
-            if immediate:
-                conn.commit()
+            # Managed, so post-commit hooks of inbox events and settings run after the commit.
+            with sqlite_db.transaction(conn, immediate=True) if immediate else nullcontext():
+                yield conn
         except Exception:
             with suppress(Exception):
                 conn.rollback()

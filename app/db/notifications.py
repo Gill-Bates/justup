@@ -29,6 +29,7 @@ import functools
 import logging
 import re
 import sqlite3
+import uuid
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -50,9 +51,6 @@ TITLE_MAX = 120
 BODY_MAX = 240
 PREVIEW_LIMIT = 5
 MAX_PAGE_SIZE = 100
-# Successful deliveries of one channel are folded into one row per window instead of one per message.
-SENT_GROUP_SECONDS = 600
-
 # Retired notices (e.g. a release the installation already runs): kept for idempotency, never listed or counted.
 EVENT_RELEASE_SUPERSEDED = "activity.release.superseded"
 
@@ -164,19 +162,15 @@ def _channel_label(channel: str) -> str:
     return "Email" if channel == "email" else "Signal"
 
 
-def _sent_texts(channel: str) -> tuple[str, str]:
-    """(title, body) of a successful hand-off. Email says "accepted": only the SMTP server's receipt is known."""
-    label = _channel_label(channel)
+def _sent_body(channel: str) -> str:
+    """Body of a successful hand-off. Email says "accepted": only the SMTP server's receipt is known."""
     if channel == "email":
-        return (
-            f"{label} notifications accepted by SMTP server",
-            f"Channel: {label} · accepted by the SMTP server; delivery not verifiable",
-        )
-    return f"{label} notifications sent", f"Channel: {label} · sent"
+        return f"Channel: {_channel_label(channel)} · accepted by the SMTP server; delivery not verifiable"
+    return f"Channel: {_channel_label(channel)} · sent"
 
 
 def emit_test_delivery_sent(conn: sqlite3.Connection, channel: str, *, queue_id: int) -> None:
-    """Record the success of an explicitly triggered test send (one row per test, never grouped).
+    """Record the success of an explicitly triggered test send (one row per test).
 
     Regular alert deliveries stay silent on success; only failures are events. A test is the exception
     because the user wants to see its result. No recipient address or content is stored.
@@ -189,62 +183,12 @@ def emit_test_delivery_sent(conn: sqlite3.Connection, channel: str, *, queue_id:
         category="delivery",
         severity="success",
         title=f"{label} test {what}",
-        body=_sent_texts(channel)[1],
+        body=_sent_body(channel),
         idempotency_key=f"delivery.{channel}.test.sent:{queue_id}",
         audience=AUDIENCE_ADMINS,
         resource_type="queue",
         resource_id=queue_id,
     )
-
-
-def emit_delivery_sent(conn: sqlite3.Connection, channel: str, *, now: datetime | None = None) -> None:
-    """Record one successful delivery, grouped per channel and time window to cap the volume.
-
-    Not called for regular sends any more (see ``_record_delivery`` in the spooler); kept for the grouping tests.
-    """
-    now = now or utcnow()
-    key = f"delivery.{channel}.sent:{int(now.timestamp()) // SENT_GROUP_SECONDS}"
-    title, body = _sent_texts(channel)
-    try:
-        if _bump_grouped_delivery(conn, key, title):
-            return
-        created = emit(
-            conn,
-            event_type=f"delivery.{channel}.sent",
-            category="delivery",
-            severity="success",
-            title=title,
-            body=body,
-            idempotency_key=key,
-            audience=AUDIENCE_ADMINS,
-            resource_type="queue",
-            created_at=now,
-        )
-        if created is None:
-            # A concurrent delivery inserted the group first; count this one on its row.
-            _bump_grouped_delivery(conn, key, title)
-    except sqlite3.Error as exc:
-        _log.warning("Delivery notification (%s) could not be stored: %s", channel, exc)
-
-
-def _bump_grouped_delivery(conn: sqlite3.Connection, key: str, title: str) -> bool:
-    """Increment an existing grouped delivery row atomically; False if none exists yet."""
-    with transaction(conn):
-        # SET expressions read the old row, so event_count + 1 is the new total.
-        cur = conn.execute(
-            "UPDATE notifications SET event_count = event_count + 1, "
-            "title = ? || ' (' || (event_count + 1) || ')' WHERE idempotency_key = ?",
-            (title, key),
-        )
-        if not cur.rowcount:
-            return False
-        # The grouped row keeps its id, so clear read state: a further delivery is new
-        # activity and must surface as unread again instead of staying silently read.
-        row = conn.execute("SELECT id FROM notifications WHERE idempotency_key = ?", (key,)).fetchone()
-        conn.execute("DELETE FROM notification_reads WHERE notification_id = ?", (row[0],))
-        conn.execute("DELETE FROM notification_dismissals WHERE notification_id = ?", (row[0],))
-        _publish_after_commit(conn, int(row[0]), "delivery", AUDIENCE_ADMINS, None, None)
-        return True
 
 
 # ─── Visibility ──────────────────────────────────────────────────────────────
@@ -671,7 +615,8 @@ def report_incident(
                     severity=severity,
                     title=title,
                     body=body,
-                    idempotency_key=f"incident.{name}:{int(now.timestamp())}",
+                    # The stored state dedupes an open incident; the key must not collide with a resolved one.
+                    idempotency_key=f"incident.{name}:{uuid.uuid4().hex}",
                     audience=AUDIENCE_ADMINS,
                     resource_type=resource_type,
                     created_at=now,

@@ -340,7 +340,7 @@ def summarize_alerts(
 ) -> dict[str, int]:
     """Count alerts for the dashboard, each figure on its own timestamp field.
 
-    The window is the half-open UTC interval ``[now - window, now]``:
+    The window is the closed UTC interval ``[now - window, now]``:
     ``open`` is every alert still open (no window); ``started`` counts ``started_at``;
     ``resolved`` counts ``ended_at`` of resolved alerts; ``acknowledged`` counts ``acknowledged_at``.
     """
