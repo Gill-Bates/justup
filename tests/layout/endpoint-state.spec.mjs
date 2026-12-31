@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
-import { test } from "./fixtures.mjs";
+import { test, deleteTargets } from "./fixtures.mjs";
 import { readStateBadges } from "./test-support.mjs";
 import { collectPageErrors } from "./page-errors.mjs";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -29,16 +29,20 @@ const BODY = {
 };
 test.describe.configure({ mode: "serial" });
 let targetId;
+test.afterAll(({ browser, app, adminState }) => deleteTargets(browser, app, adminState, [targetId]));
 test.beforeAll(async ({ browser, app, adminState }) => {
 	const context = await browser.newContext({ storageState: adminState });
-	const page = await context.newPage();
-	await page.goto(`${app.base}/`, { waitUntil: "load" });
-	targetId = await page.evaluate(async (body) => {
-		const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-		if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
-		return (await response.json()).id;
-	}, BODY);
-	await context.close();
+	try {
+		const page = await context.newPage();
+		await page.goto(`${app.base}/`, { waitUntil: "load" });
+		targetId = await page.evaluate(async (body) => {
+			const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+			if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
+			return (await response.json()).id;
+		}, BODY);
+	} finally {
+		await context.close();
+	}
 	const script = `from datetime import datetime, timedelta, timezone
 from app.db import sqlite as sqlite_db
 from app.db.tsdb import append_point

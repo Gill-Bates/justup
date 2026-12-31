@@ -8,7 +8,7 @@
 // confirmed-first results, preselection, adoption, error states, stale answers and safe rendering. The scan API is stubbed; the
 // worker itself is covered by the backend tests. Every scenario ends without saving unless it says so.
 import assert from "node:assert/strict";
-import { test as baseTest } from "./fixtures.mjs";
+import { test as baseTest, deleteTargets } from "./fixtures.mjs";
 const test = baseTest.extend({
 	storageState: async ({ adminState }, use) => {
 		await use(adminState);
@@ -561,17 +561,21 @@ for (const viewport of [{ name: "1280x720", width: 1280, height: 720 }, { name: 
 let editId;
 test.describe("target form", () => {
 	test.describe.configure({ mode: "serial" });
+	test.afterAll(({ browser, app, adminState }) => deleteTargets(browser, app, adminState, [editId]));
 	test.beforeAll(async ({ browser, app, adminState }) => {
 		const context = await browser.newContext({ storageState: adminState });
-		const page = await context.newPage();
-		await page.goto(`${app.base}/`, { waitUntil: "load" });
-		editId = await page.evaluate(async () => {
-			const body = { name: "Picker Edit", host: "edit.example.net", is_enabled: false, enable_ping: true, enable_tcp_connect: true, tcp_host: "edit.example.net", tcp_ports: "22", enable_udp_scan: true, udp_ports: "161" };
-			const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-			if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
-			return (await response.json()).id;
-		});
-		await context.close();
+		try {
+			const page = await context.newPage();
+			await page.goto(`${app.base}/`, { waitUntil: "load" });
+			editId = await page.evaluate(async () => {
+				const body = { name: "Picker Edit", host: "edit.example.net", is_enabled: false, enable_ping: true, enable_tcp_connect: true, tcp_host: "edit.example.net", tcp_ports: "22", enable_udp_scan: true, udp_ports: "161" };
+				const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+				if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
+				return (await response.json()).id;
+			});
+		} finally {
+			await context.close();
+		}
 	});
 	async function openEdit(page, app) {
 		await page.goto(`${app.base}/ui/targets/${editId}/edit`);

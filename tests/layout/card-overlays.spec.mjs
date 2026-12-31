@@ -51,6 +51,7 @@ for (const id of ["chart-combined", "chart-uptime"]) {
 				const { right, top, bottom } = window.Chart.getChart(canvas).chartArea;
 				return { x: rect.left + right - 4, y: rect.top + (top + bottom) / 2 };
 			}, id);
+			let measured = 0;
 			for (const dx of [0, -6, -12, -24, -48]) {
 				await page.mouse.move(point.x + dx, point.y, { steps: 4 });
 				await page.waitForTimeout(250); // deliberate window: the tooltip may legitimately stay hidden, so there is no state to wait for
@@ -61,8 +62,10 @@ for (const id of ["chart-combined", "chart-uptime"]) {
 					return { x: t.x, y: t.y, w: t.width, h: t.height, cw: canvas.clientWidth, ch: canvas.clientHeight };
 				}, id);
 				if (!tip) continue;
+				measured += 1;
 				assert.ok(tip.x >= -0.5 && tip.y >= -0.5 && tip.x + tip.w <= tip.cw + 0.5 && tip.y + tip.h <= tip.ch + 0.5, `tooltip cut off: ${JSON.stringify(tip)}`);
 			}
+			assert.ok(measured > 0, "no tooltip appeared, so nothing was checked");
 		} finally {
 			await context.close();
 		}

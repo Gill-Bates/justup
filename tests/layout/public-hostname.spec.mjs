@@ -256,9 +256,9 @@ test.describe("Public hostname field in Settings > General @public-hostname-ui",
 			expect(boxes).toHaveLength(4);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 			if (width > 640) {
-				expect(boxes[1].x).toBeGreaterThan(boxes[0].x - 1); // Instance sits right of Display in the first row
+				expect(boxes[1].x).toBeGreaterThanOrEqual(boxes[0].x + boxes[0].w - 1); // Instance sits right of Display in the first row
 				expect(Math.abs(boxes[1].y - boxes[0].y)).toBeLessThan(2);
-				expect(boxes[3].x).toBeGreaterThan(boxes[2].x - 1); // Access sits right of PDF in the second row
+				expect(boxes[3].x).toBeGreaterThanOrEqual(boxes[2].x + boxes[2].w - 1); // Access sits right of PDF in the second row
 				expect(Math.abs(boxes[3].y - boxes[2].y)).toBeLessThan(2);
 			} else {
 				expect(new Set(boxes.map((b) => Math.round(b.x))).size).toBe(1); // one column

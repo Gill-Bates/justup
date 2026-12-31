@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "./fixtures.mjs";
+import { test, deleteTargets } from "./fixtures.mjs";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const VIEWPORTS = [
 	{ name: "1280x720", width: 1280, height: 720 },
@@ -29,18 +29,22 @@ const BODIES = {
 };
 test.describe.configure({ mode: "serial" });
 const ids = {};
+test.afterAll(({ browser, app, adminState }) => deleteTargets(browser, app, adminState, Object.values(ids)));
 test.beforeAll(async ({ browser, app, adminState }) => {
 	const context = await browser.newContext({ storageState: adminState });
-	const page = await context.newPage();
-	await page.goto(`${app.base}/`, { waitUntil: "load" });
-	for (const [key, body] of Object.entries(BODIES)) {
-		ids[key] = await page.evaluate(async (payload) => {
-			const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-			if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
-			return (await response.json()).id;
-		}, body);
+	try {
+		const page = await context.newPage();
+		await page.goto(`${app.base}/`, { waitUntil: "load" });
+		for (const [key, body] of Object.entries(BODIES)) {
+			ids[key] = await page.evaluate(async (payload) => {
+				const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+				if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
+				return (await response.json()).id;
+			}, body);
+		}
+	} finally {
+		await context.close();
 	}
-	await context.close();
 	const script = `from datetime import datetime, timedelta, timezone
 from app.db.tsdb import append_point
 from app.utils.config import load_config

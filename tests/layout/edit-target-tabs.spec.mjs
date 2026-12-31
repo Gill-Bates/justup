@@ -161,6 +161,7 @@ for (const viewport of VIEWPORTS) {
 		test(`edit target keeps the viewport contract in every tab at ${viewport.name} ${theme} @edit-target-tabs`, async ({ browser, browserName, app, adminState }) => {
 			for (const mode of SCROLLBAR_MODES[browserName]) {
 				const descriptor = { ...(viewport.descriptor || {}) };
+				if (browserName === "firefox") delete descriptor.isMobile;
 				const context = await browser.newContext({
 					...descriptor, viewport: { width: viewport.width, height: viewport.height }, deviceScaleFactor: viewport.dsf, storageState: adminState,
 				});

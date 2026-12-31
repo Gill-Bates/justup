@@ -5,7 +5,7 @@
 //
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
@@ -46,7 +46,7 @@ export async function startStaticAppServer({ root, renderPage, flagsRoot }) {
 			return;
 		}
 		const prefix = url.pathname.startsWith("/flags/") && flagsRoot ? "/flags/" : "/static/";
-		const assetRoot = prefix === "/flags/" ? flagsRoot : staticRoot;
+		const assetRoot = path.resolve(prefix === "/flags/" ? flagsRoot : staticRoot);
 		if (!url.pathname.startsWith(prefix)) {
 			response.statusCode = 404;
 			response.end();
@@ -60,12 +60,12 @@ export async function startStaticAppServer({ root, renderPage, flagsRoot }) {
 			response.end();
 			return;
 		}
-		if (!file.startsWith(`${assetRoot}${path.sep}`) || !existsSync(file)) {
+		if (!file.startsWith(`${assetRoot}${path.sep}`) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
 			response.statusCode = 404;
 			response.end();
 			return;
 		}
-		const contentTypes = { ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml" };
+		const contentTypes = { ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".ttf": "font/ttf" };
 		response.setHeader("Content-Type", contentTypes[path.extname(file)] || "application/octet-stream");
 		response.end(readFileSync(file));
 	});

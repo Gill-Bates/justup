@@ -11,23 +11,27 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
-import { test } from "./fixtures.mjs";
+import { test, deleteTargets } from "./fixtures.mjs";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DAY = 86_400_000;
 test.describe.configure({ mode: "serial" });
 let targetId;
+test.afterAll(({ browser, app, adminState }) => deleteTargets(browser, app, adminState, [targetId]));
 test.beforeAll(async ({ browser, app, adminState }) => {
 	const context = await browser.newContext({ storageState: adminState });
-	const page = await context.newPage();
-	await page.goto(`${app.base}/`, { waitUntil: "load" });
-	// Disabled, so the scheduler cannot overwrite the measurements written below.
-	targetId = await page.evaluate(async () => {
-		const body = { name: "Widget Link", host: "link.dt.example.net", is_enabled: false, enable_tcp_connect: true, tcp_host: "link.dt.example.net", tcp_ports: "25" };
-		const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-		if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
-		return (await response.json()).id;
-	});
-	await context.close();
+	try {
+		const page = await context.newPage();
+		await page.goto(`${app.base}/`, { waitUntil: "load" });
+		// Disabled, so the scheduler cannot overwrite the measurements written below.
+		targetId = await page.evaluate(async () => {
+			const body = { name: "Widget Link", host: "link.dt.example.net", is_enabled: false, enable_tcp_connect: true, tcp_host: "link.dt.example.net", tcp_ports: "25" };
+			const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+			if (response.status !== 201) throw new Error(`HTTP ${response.status}`);
+			return (await response.json()).id;
+		});
+	} finally {
+		await context.close();
+	}
 	const script = `from datetime import datetime, timedelta, timezone
 from app.db.tsdb import append_point
 from app.utils.config import load_config

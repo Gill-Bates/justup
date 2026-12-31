@@ -93,7 +93,7 @@ for (const viewport of VIEWPORTS) {
 			assert.equal(await page.getAttribute(BTN, "aria-disabled"), "true");
 			assert.equal(await page.evaluate(() => document.activeElement.classList.contains("recheck-signal-btn")), true, "focus stays on the busy button");
 			const busy = await signalState(page);
-			assert.deepEqual({ ...busy, overflow: false }, { text: "Checking...", dot: false, dotHidden: null, spinner: true, icon: false, busy: "true", overflow: false });
+			assert.deepEqual(busy, { text: "Checking...", dot: false, dotHidden: null, spinner: true, icon: false, busy: "true", overflow: false });
 			await page.keyboard.press("Enter"); // a second activation while busy is ignored
 			await page.evaluate(() => window.__releaseRecheck());
 			await page.waitForSelector(`${BTN}:not([aria-busy])`);
@@ -109,7 +109,7 @@ for (const viewport of VIEWPORTS) {
 			await page.evaluate(() => { window.__recheck = { status: 429, body: { detail: "Rate limit exceeded" }, release: null }; });
 			await page.click(BTN);
 			await page.waitForFunction(() => document.querySelector("#signal-status-2 .signal-state")?.textContent.trim() === "Check failed");
-			assert.deepEqual({ ...(await signalState(page)), overflow: false }, { text: "Check failed", dot: true, dotHidden: "true", spinner: false, icon: false, busy: null, overflow: false });
+			assert.deepEqual(await signalState(page), { text: "Check failed", dot: true, dotHidden: "true", spinner: false, icon: false, busy: null, overflow: false });
 			assert.equal(await page.getAttribute(BTN, "aria-disabled"), null);
 
 			const geometry = await page.evaluate(() => {

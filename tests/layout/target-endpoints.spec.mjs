@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "./fixtures.mjs";
+import { test, deleteTargets } from "./fixtures.mjs";
 import { waitForVisualStability } from "./harness.mjs";
 import { readStateBadges } from "./test-support.mjs";
 import { collectPageErrors } from "./page-errors.mjs";
@@ -56,21 +56,26 @@ conn.commit()
 `);
 test.beforeAll(async ({ browser, app, adminState }) => {
 	const context = await browser.newContext({ storageState: adminState });
-	const page = await context.newPage();
-	await page.goto(`${app.base}/`, { waitUntil: "load" });
-	ids = await page.evaluate(async (targets) => {
-		const created = {};
-		for (const [key, body] of Object.entries(targets)) {
-			const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-			if (response.status !== 201) throw new Error(`${key}: HTTP ${response.status}`);
-			created[key] = (await response.json()).id;
-		}
-		return created;
-	}, TARGETS);
-	await context.close();
+	try {
+		const page = await context.newPage();
+		await page.goto(`${app.base}/`, { waitUntil: "load" });
+		ids = await page.evaluate(async (targets) => {
+			const created = {};
+			for (const [key, body] of Object.entries(targets)) {
+				const response = await window.apiFetch("/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+				if (response.status !== 201) throw new Error(`${key}: HTTP ${response.status}`);
+				created[key] = (await response.json()).id;
+			}
+			return created;
+		}, TARGETS);
+	} finally {
+		await context.close();
+	}
 	setPort(app, ids.live, 25, "up");
 	setPort(app, ids.live, 587, "down");
 });
+// targets-search.spec.mjs counts the seeded rows of the same worker app.
+test.afterAll(({ browser, app, adminState }) => deleteTargets(browser, app, adminState, Object.values(ids ?? {})));
 const badgeStates = async (page) => Object.fromEntries((await readStateBadges(page, "#target-info-cards .target-kpi-badges .ju-status-item")).map((badge) => [badge.label, badge.state]));
 for (const viewport of VIEWPORTS) {
 	for (const theme of ["light", "dark"]) {

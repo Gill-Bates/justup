@@ -19,7 +19,6 @@ const test = base.extend({
 		const app = await startApp();
 		try {
 			const adminState = await seed(browser, app);
-			seedNotifications(app);
 			await use({ app, adminState });
 		} finally {
 			await app.stop();
@@ -29,6 +28,9 @@ const test = base.extend({
 		await use(notificationApp.adminState);
 	},
 });
+
+// Tests mark rows read and delete them, so every test starts from the seeded rows.
+test.beforeEach(({ notificationApp }) => seedNotifications(notificationApp.app));
 
 for (const viewport of NOTIFICATION_VIEWPORTS) {
 	test.describe(`notification rows at ${viewport.name}`, () => {

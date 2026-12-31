@@ -7,7 +7,7 @@
 // Chart area of a target without an HTTP check: no "HTTP check is not enabled" note anywhere and no
 // leftover note container taking space (DESIGN.md, "Charts and data visualization").
 import assert from "node:assert/strict";
-import { test } from "./fixtures.mjs";
+import { deleteTargets, test } from "./fixtures.mjs";
 import { waitForVisualStability } from "./harness.mjs";
 import { waitForChartReady } from "./test-support.mjs";
 
@@ -15,10 +15,11 @@ for (const viewport of [{ name: "1280x720", width: 1280, height: 720 }, { name: 
 	test(`a TCP-only target shows no HTTP status note at ${viewport.name} @combined-note`, async ({ browser, app, adminState }) => {
 		const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, storageState: adminState });
 		const page = await context.newPage();
+		let id;
 		try {
 			await page.goto(app.base + "/ui/targets", { waitUntil: "load" });
 			const unique = `tcp-only-${viewport.name}-${test.info().project.name}`;
-			const id = await page.evaluate(async (name) => {
+			id = await page.evaluate(async (name) => {
 				const response = await window.apiFetch("/targets", {
 					method: "POST", headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ name, host: `${name}.example.org`, enable_tcp_connect: true, tcp_host: `${name}.example.org`, tcp_ports: "25" }),
@@ -44,6 +45,7 @@ for (const viewport of [{ name: "1280x720", width: 1280, height: 720 }, { name: 
 			assert.equal(result.noteBox, 0, "an empty note container still takes space");
 		} finally {
 			await context.close();
+			await deleteTargets(browser, app, adminState, [id]);
 		}
 	});
 }

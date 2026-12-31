@@ -7,19 +7,44 @@
 import { test as base } from "@playwright/test";
 import { seed, startApp } from "./harness.mjs";
 
-// WCAG 2 contrast ratio of two computed colours ("rgb(...)"/"rgba(...)"); the alpha channel is ignored.
-export function contrastRatio(a, b) {
-	const luminance = (value) => {
-		const match = /rgba?\(([^)]+)\)/.exec(value);
-		if (!match) throw new Error(`unparsable colour: ${value}`);
-		const [r, g, bl] = match[1].split(/[ ,/]+/).filter(Boolean).slice(0, 3).map((n) => {
-			const c = Number(n) / 255;
-			return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-		});
-		return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-	};
-	const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+function parseColor(value) {
+	const match = /rgba?\(([^)]+)\)/.exec(value);
+	if (!match) throw new Error(`unparsable colour: ${value}`);
+	const [r, g, b, alpha = "1"] = match[1].split(/[ ,/]+/).filter(Boolean);
+	return { rgb: [r, g, b].map(Number), a: alpha.endsWith("%") ? Number.parseFloat(alpha) / 100 : Number(alpha) };
+}
+
+const over = (top, below) => top.rgb.map((c, i) => c * top.a + below[i] * (1 - top.a));
+const luminance = (rgb) => {
+	const [r, g, b] = rgb.map((value) => {
+		const c = value / 255;
+		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+// WCAG 2 contrast of two computed colours: a translucent background sits on white, the foreground on that background.
+export function contrastRatio(foreground, background) {
+	const below = over(parseColor(background), [255, 255, 255]);
+	const [hi, lo] = [luminance(over(parseColor(foreground), below)), luminance(below)].sort((x, y) => y - x);
 	return (hi + 0.05) / (lo + 0.05);
+}
+
+// Specs share the worker app, so a target created in beforeAll is removed again.
+export async function deleteTargets(browser, app, adminState, ids) {
+	const context = await browser.newContext({ storageState: adminState });
+	try {
+		const page = await context.newPage();
+		await page.goto(`${app.base}/`, { waitUntil: "load" });
+		const failed = await page.evaluate(async (targetIds) => {
+			const statuses = [];
+			for (const id of targetIds) statuses.push((await window.apiFetch(`/targets/${id}`, { method: "DELETE" })).status);
+			return statuses.filter((status) => status !== 200 && status !== 204);
+		}, ids.filter((id) => Number.isInteger(id)));
+		if (failed.length) throw new Error(`target cleanup failed: ${failed.join(", ")}`);
+	} finally {
+		await context.close();
+	}
 }
 
 export const test = base.extend({

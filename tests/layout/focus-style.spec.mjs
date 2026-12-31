@@ -69,7 +69,7 @@ const measure = (page, selector) => page.evaluate((sel) => {
 	const el = document.querySelector(sel);
 	const cs = getComputedStyle(el);
 	let surface = el.parentElement;
-	while (surface && Number(/rgba?\([^)]*?,?\s*([\d.]+)\)$/.exec(getComputedStyle(surface).backgroundColor)?.[1] ?? 1) === 0) surface = surface.parentElement;
+	while (surface && /^rgba\((?:[^,]+,){3}\s*0\)$/.test(getComputedStyle(surface).backgroundColor)) surface = surface.parentElement;
 	const rect = el.getBoundingClientRect();
 	return {
 		boxShadow: cs.boxShadow, outlineStyle: cs.outlineStyle, outlineWidth: parseFloat(cs.outlineWidth), outlineColor: cs.outlineColor,

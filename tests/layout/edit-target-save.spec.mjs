@@ -44,21 +44,22 @@ const saveButton = (page) => page.locator('#target-form button[type="submit"]');
 const toastText = (page) => page.locator("#global-toast-body").innerText();
 const pathOf = (page) => new URL(page.url()).pathname;
 const isWrite = (request, suffix, method) => request.method() === method && new URL(request.url()).pathname.endsWith(suffix);
-// Counts the writes of one editor session; the optional delay keeps a request in flight.
-function countWrites(page, id, delayMs = 0) {
+// Counts the writes of one editor session; holdPatch keeps the PATCH in flight until release() is called.
+async function countWrites(page, id, { holdPatch = false } = {}) {
 	const counts = { patch: 0, put: 0 };
 	page.on("request", (request) => {
 		if (isWrite(request, `/targets/${id}`, "PATCH")) counts.patch += 1;
 		if (isWrite(request, `/targets/${id}/alert-users`, "PUT")) counts.put += 1;
 	});
-	if (delayMs) {
-		page.route(`**/targets/${id}`, async (route) => {
-			if (route.request().method() !== "PATCH") return route.fallback();
-			await new Promise((resolve) => setTimeout(resolve, delayMs));
+	let release = () => {};
+	if (holdPatch) {
+		const gate = new Promise((resolve) => { release = resolve; });
+		await page.route(`**/targets/${id}`, async (route) => {
+			if (route.request().method() === "PATCH") await gate;
 			return route.fallback();
 		});
 	}
-	return counts;
+	return { counts, release };
 }
 for (const viewport of VIEWPORTS) {
 	test.describe(`edit target save at ${viewport.name}`, () => {
@@ -95,6 +96,7 @@ for (const viewport of VIEWPORTS) {
 				}
 				await expect(saveButton(page)).toBeInViewport({ ratio: 1 });
 				await expect(page.getByRole("link", { name: "Cancel" })).toBeInViewport({ ratio: 1 });
+				const sent = Date.now();
 				const patched = page.waitForResponse((response) => isWrite(response.request(), `/targets/${id}`, "PATCH"));
 				await saveButton(page).click();
 				const response = await patched;
@@ -204,13 +206,15 @@ for (const viewport of VIEWPORTS) {
 			const id = await createTarget(page, app, `P3 Double ${browserName} ${viewport.name}`);
 			try {
 				await openEditor(page, app, id);
-				const counts = countWrites(page, id, 600);
+				const { counts, release } = await countWrites(page, id, { holdPatch: true });
 				const patched = page.waitForResponse((response) => isWrite(response.request(), `/targets/${id}`, "PATCH"));
 				await saveButton(page).click();
 				// While the PATCH is in flight: another click, Enter in a field and a scripted submit.
 				await saveButton(page).click({ force: true }).catch(() => {});
 				await page.locator("#name").first().press("Enter");
 				await page.evaluate(() => document.getElementById("target-form").requestSubmit());
+				assert.equal(counts.patch, 1, "the clicks above ran while the only PATCH was held in flight");
+				release();
 				await patched;
 				// In the redirect delay after a complete save: the button has to stay locked.
 				await page.locator("#global-toast-body", { hasText: "Target updated" }).waitFor();

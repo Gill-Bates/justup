@@ -353,6 +353,11 @@ appTest("the visual editor keeps the conditional blocks of the default template 
 		const fragment = "{{#if sla}}<p>only with SLA</p>{{/if sla}}";
 		await page.locator("#email_html_source").fill(fragment);
 		await page.click("#btn-mode-edit");
+		// A body-only template has no table, so editorReady() does not apply.
+		await page.waitForFunction(() => {
+			const body = document.getElementById("wysiwyg_frame")?.contentDocument?.body;
+			return body?.isContentEditable && body.textContent.includes("only with SLA");
+		});
 		await page.click("#btn-mode-html");
 		assert.equal(await page.locator("#email_html_source").inputValue(), fragment);
 		assert.deepEqual(errors, []);

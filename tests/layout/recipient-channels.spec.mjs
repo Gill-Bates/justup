@@ -66,23 +66,6 @@ const state = (page) => page.evaluate((groups) => {
 	return out;
 }, GROUP);
 const allVisible = (s, channel, expected) => assert.deepEqual(s[channel], [expected, expected, expected], `${channel} group visible=${expected}: ${JSON.stringify(s)}`);
-const rgbChannels = (color) => color.match(/[\d.]+/g).slice(0, 3).map(Number);
-const relativeLuminance = (color) => {
-	const [r, g, b] = rgbChannels(color).map((value) => {
-		const channel = value / 255;
-		return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-	});
-	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const contrastRatio = (foreground, background) => {
-	const [lighter, darker] = [relativeLuminance(foreground), relativeLuminance(background)].sort((a, b) => b - a);
-	return (lighter + 0.05) / (darker + 0.05);
-};
-const blend = (foreground, background, opacity) => {
-	const foregroundChannels = rgbChannels(foreground);
-	const backgroundChannels = rgbChannels(background);
-	return `rgb(${foregroundChannels.map((value, index) => Math.round(value * opacity + backgroundChannels[index] * (1 - opacity))).join(", ")})`;
-};
 // Tab through the whole dialog twice and report every id that received focus.
 const tabOrder = async (page) => {
 	const seen = new Set();
@@ -337,11 +320,11 @@ test("toast text, icons and close controls keep AA contrast in both themes @moda
 						background: getComputedStyle(toast).backgroundColor,
 						text: getComputedStyle(text).color,
 						icon: getComputedStyle(icon).color,
-						close: close.classList.contains("btn-close-white") ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)",
+						close: close.classList.contains("btn-close-white") ? "255, 255, 255" : "0, 0, 0",
 						closeOpacity: Number(getComputedStyle(close).opacity),
 					};
 				});
-				const closeColor = blend(colors.close, colors.background, colors.closeOpacity);
+				const closeColor = `rgba(${colors.close}, ${colors.closeOpacity})`;
 				for (const [part, foreground] of [["text", colors.text], ["icon", colors.icon], ["close", closeColor]]) {
 					const ratio = contrastRatio(foreground, colors.background);
 					if (ratio < 4.5) failures.push({ viewport, theme, variant, part, ratio: Number(ratio.toFixed(2)), colors });

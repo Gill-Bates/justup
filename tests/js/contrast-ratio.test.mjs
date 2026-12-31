@@ -19,8 +19,14 @@ test("contrastRatio gives 1 for equal colours", () => {
 });
 
 test("contrastRatio parses rgba and space-separated syntax", () => {
-  assert.equal(contrastRatio("rgba(0, 0, 0, 0.5)", "rgb(255 255 255)"), 21);
-  assert.equal(contrastRatio("rgb(0 0 0 / 50%)", "rgba(255,255,255,1)"), 21);
+  assert.equal(contrastRatio("rgba(0, 0, 0, 1)", "rgb(255 255 255)"), 21);
+  assert.equal(contrastRatio("rgb(0 0 0 / 100%)", "rgba(255,255,255,1)"), 21);
+});
+
+test("contrastRatio composites a translucent foreground over the background", () => {
+  assert.equal(contrastRatio("rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"), 1);
+  assert.ok(contrastRatio("rgba(0, 0, 0, 0.15)", "rgb(255, 255, 255)") < 1.5);
+  assert.ok(contrastRatio("rgb(0 0 0 / 20%)", "rgb(255, 255, 255)") < 2);
 });
 
 test("contrastRatio keeps the measured value for #5f6f80 on #f7f7f7", () => {

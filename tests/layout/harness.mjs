@@ -52,7 +52,7 @@ if (process.env.JUSTUP_LAYOUT_TEXT === "1") VIEWPORTS.push(text(1280, 720, 2), t
 // Deliberate component decisions: horizontal scrolling that is allowed to stay local.
 const selectedViewports = process.env.JUSTUP_LAYOUT_VIEWPORTS;
 if (selectedViewports) {
-	const only = selectedViewports.split(",");
+	const only = selectedViewports.split(",").map((name) => name.trim()).filter(Boolean);
 	const unknown = only.filter((name) => !VIEWPORTS.some((vp) => vp.name === name));
 	if (unknown.length) throw new Error(`Unknown layout viewport(s) for ${profile}: ${unknown.join(", ")}`);
 	VIEWPORTS.splice(0, VIEWPORTS.length, ...VIEWPORTS.filter((v) => only.includes(v.name)));
@@ -745,7 +745,7 @@ async function auditDashboardGrid(browser, app, adminState, browserName, phase) 
 			const page = await setup.newPage();
 			await page.goto(app.base + "/");
 			assert.equal((await request(page, "/me/dashboard-layout", "DELETE")).status, 200);
-			if (phase === "roles") assert.equal((await request(page, "/users", "POST", { username, password, is_admin: false })).status, 200);
+			if (phase === "roles") assert.ok([200, 409].includes((await request(page, "/users", "POST", { username, password, is_admin: false })).status), "user setup");
 		} finally {
 			await setup.close();
 		}
@@ -1325,7 +1325,7 @@ async function auditDashboardGrid(browser, app, adminState, browserName, phase) 
 		try {
 			const setupPage = await setupContext.newPage();
 			await setupPage.goto(app.base + "/");
-			assert.equal((await request(setupPage, "/users", "POST", { username: legacyUser, password, is_admin: false })).status, 200);
+			assert.ok([200, 409].includes((await request(setupPage, "/users", "POST", { username: legacyUser, password, is_admin: false })).status), "user setup");
 		} finally {
 			await setupContext.close();
 		}
@@ -1446,9 +1446,12 @@ db.commit()
 				}
 				await page.keyboard.press("Escape");
 			}
-			assert.equal((await request(page, "/me/dashboard-layout", "DELETE")).status, 200);
 		} finally {
-			await context.close();
+			try {
+				assert.equal((await request(page, "/me/dashboard-layout", "DELETE")).status, 200);
+			} finally {
+				await context.close();
+			}
 		}
 	}
 	if (phase === "roles") {

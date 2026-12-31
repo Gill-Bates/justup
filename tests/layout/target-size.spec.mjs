@@ -12,9 +12,9 @@ import { waitForVisualStability } from "./harness.mjs";
 const PAGES = ["/ui/targets", "/ui/settings"];
 for (const coarse of [true, false]) {
 	for (const route of PAGES) {
-		test(`icon buttons honour the ${coarse ? "44" : "24"} px target token on ${route} @target-size`, async ({ browser, app, adminState }) => {
+		test(`icon buttons honour the ${coarse ? "44" : "24"} px target token on ${route} @target-size`, async ({ browser, browserName, app, adminState }) => {
 			const context = await browser.newContext({
-				viewport: { width: 390, height: 844 }, isMobile: coarse, hasTouch: coarse, storageState: adminState,
+				viewport: { width: 390, height: 844 }, ...(browserName === "firefox" ? {} : { isMobile: coarse }), hasTouch: coarse, storageState: adminState,
 			});
 			const page = await context.newPage();
 			try {
@@ -35,6 +35,7 @@ for (const coarse of [true, false]) {
 				});
 				assert.equal(result.coarse, coarse, "pointer emulation is in effect");
 				assert.equal(result.token, coarse ? 44 : 24, `--ui-target-min resolves to ${result.raw}`);
+				assert.ok(result.buttons.length > 0, "no visible .btn-icon to measure");
 				for (const button of result.buttons) {
 					const min = coarse ? 44 : 24;
 					assert.equal(button.w >= min - 0.5 && button.h >= min - 0.5, true, `.btn-icon ${button.cls} is ${button.w}x${button.h}, expected >= ${min}`);

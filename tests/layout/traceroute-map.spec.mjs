@@ -49,13 +49,16 @@ const html = (points = POINTS, totalHops = 15) => {
 };
 const test = base.extend({
 	base: [async ({}, use) => {
-		let page = html();
+		const initial = html();
+		let page = initial;
 		const flagsRoot = execFileSync(resolvePythonExecutable(ROOT), ["-c", "from gillbates_country_flags import bundled_flags_dir; print(bundled_flags_dir())"], { encoding: "utf8" }).trim();
 		const server = await startStaticAppServer({ root: ROOT, renderPage: () => page, flagsRoot });
-		try { await use({ url: server.baseUrl, setPoints: (points, totalHops) => { page = html(points, totalHops); } }); }
+		try { await use({ url: server.baseUrl, setPoints: (points, totalHops) => { page = html(points, totalHops); }, reset: () => { page = initial; } }); }
 		finally { await server.close(); }
 	}, { scope: "worker" }],
 });
+// Some tests swap the worker-wide fixture page.
+test.beforeEach(({ base }) => base.reset());
 const VIEWPORTS = [{ name: "1280x720", width: 1280, height: 720 }, { name: "390x844", width: 390, height: 844 }];
 
 const measure = (page) => page.evaluate(() => {
