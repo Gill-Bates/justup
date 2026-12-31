@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test as base } from "@playwright/test";
 import { recipientScripts, startStaticAppServer } from "./test-support.mjs";
 import { collectPageErrors } from "./page-errors.mjs";
+import { contrastRatio } from "./fixtures.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MODALS = path.join(ROOT, "app", "templates", "settings", "modals.html");
 const SCRIPTS = recipientScripts();

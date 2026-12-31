@@ -44,16 +44,20 @@ for (const id of ["chart-combined", "chart-uptime"]) {
 			await waitForChartReady(page, id, { withData: true });
 			await page.locator(`#${id}`).scrollIntoViewIfNeeded();
 			await waitForVisualStability(page);
-			// Hover near the right end of the plot, where a wide tooltip is most likely to be cut off.
-			const point = await page.evaluate((canvasId) => {
+			// The tooltips open on a data point only; the rightmost points are where a wide one is most likely cut off.
+			const points = await page.evaluate((canvasId) => {
 				const canvas = document.getElementById(canvasId);
 				const rect = canvas.getBoundingClientRect();
-				const { right, top, bottom } = window.Chart.getChart(canvas).chartArea;
-				return { x: rect.left + right - 4, y: rect.top + (top + bottom) / 2 };
+				const chart = window.Chart.getChart(canvas);
+				return chart.data.datasets.flatMap((dataset, index) => chart.isDatasetVisible(index) ? chart.getDatasetMeta(index).data : [])
+					.map((element) => element.tooltipPosition(true))
+					.filter(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))
+					.sort((a, b) => b.x - a.x).slice(0, 5)
+					.map(({ x, y }) => ({ x: rect.left + x, y: rect.top + y }));
 			}, id);
 			let measured = 0;
-			for (const dx of [0, -6, -12, -24, -48]) {
-				await page.mouse.move(point.x + dx, point.y, { steps: 4 });
+			for (const point of points) {
+				await page.mouse.move(point.x, point.y, { steps: 4 });
 				await page.waitForTimeout(250); // deliberate window: the tooltip may legitimately stay hidden, so there is no state to wait for
 				const tip = await page.evaluate((canvasId) => {
 					const canvas = document.getElementById(canvasId);

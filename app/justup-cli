@@ -62,10 +62,8 @@ def reset_password(username: str | None = None) -> int:
                 return 1
             users = [user]
 
-        # Use connection context manager for atomic transaction
-        # Avoid calling library functions that manage their own transactions
         updated: list[tuple[str, str]] = []
-        with conn:
+        with sqlite_db.transaction(conn):
             for user in users:
                 new_password = generate_password()
                 password_hash = hash_password(new_password)

@@ -257,9 +257,7 @@ def _item(row: sqlite3.Row) -> dict[str, Any]:
 def get_summary(conn: sqlite3.Connection, user: Mapping[str, Any], *, preview: int = PREVIEW_LIMIT) -> dict[str, Any]:
     """Unread count, newest unread id, an unread-activity sequence and a short preview.
 
-    ``unread_event_seq`` is the summed ``event_count`` of the visible unread rows. It rises not only
-    when a new row appears but also when a regrouped delivery re-surfaces as unread with a higher
-    ``event_count`` on its existing id, which ``latest_unread_id`` (``MAX(id)``) cannot detect.
+    ``unread_event_seq`` is the summed ``event_count`` of the visible unread rows.
     """
     params = _scope(user)
     where_unread = _filters(params, category=None, unread_only=True, severity=None)

@@ -172,7 +172,7 @@ def test_display_resolution_tracks_window_and_plot_width(days, expected):
 
 
 def test_display_buckets_keep_peak_and_single_http_error(tmp_path):
-    end = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    end = dt.datetime.now(dt.UTC).replace(second=0, microsecond=0)  # samples must share one 60 s bucket
     start = end - dt.timedelta(hours=1)
     stamps = [start + dt.timedelta(minutes=10, seconds=i) for i in range(5)]
     for i, stamp in enumerate(stamps):

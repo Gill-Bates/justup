@@ -284,7 +284,7 @@ test("peaks render as red triangles with solid stems to the median and no connec
 					noNull: peaks.every((d) => d.data.every((p) => Number.isFinite(p.y) && Number.isFinite(p.median) && p.y > p.median)),
 					solid: ms.concat(peaks).every((d) => !d.borderDash || d.borderDash.length === 0),
 					singleAxis: Object.keys(chart.options.scales).includes("yPeak") === false && peaks.every((d) => d.yAxisID === "y"),
-					tooltip: chart.options.plugins.tooltip.callbacks.label({ dataset: peaks[0], raw: peaks[0].data[0], parsed: { y: peaks[0].data[0].y } }),
+					tooltip: chart.options.plugins.tooltip.callbacks.label({ dataset: peaks[0], raw: peaks[0].data[0], parsed: { y: peaks[0].data[0].y } }).join(" "),
 					real: Math.round(peaks[0].data[0].max),
 				};
 			});
@@ -434,9 +434,8 @@ test("a peak is drawn at most three medians high and its tooltip names the real 
 		await page.mouse.move(position.x, position.y);
 		await page.waitForFunction(() => window.Chart.getChart(document.getElementById("chart-combined")).tooltip?.opacity > 0);
 		const lines = await page.evaluate(() => window.Chart.getChart(document.getElementById("chart-combined")).tooltip.body.flatMap((body) => body.lines));
-		const text = lines.find((line) => line.includes(String(Math.round(worst.max))));
-		assert.ok(text, `a tooltip line names the real maximum ${worst.max} ms (${JSON.stringify(lines)})`);
-		assert.match(text, /drawn at the axis limit/);
+		assert.ok(lines.some((line) => line.includes(String(Math.round(worst.max)))), `a tooltip line names the real maximum ${worst.max} ms (${JSON.stringify(lines)})`);
+		assert.ok(lines.includes("drawn at the axis limit"), `the tooltip says the peak is capped (${JSON.stringify(lines)})`);
 	} finally {
 		await context.close();
 	}

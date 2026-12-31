@@ -50,6 +50,8 @@ test.use({ serviceWorkers: 'block' });
 
 async function openUsers(page, baseUrl, testInfo) {
 	await page.route('**/ui/fragments/settings-users', (route) => route.fulfill({ contentType: 'text/html', body: USERS }));
+	// The recipient form asks for the Signal account state.
+	await page.route('**/signal/status', (route) => route.fulfill({ json: { reachable: true, registered: true, linked: true } }));
 	await page.goto(baseUrl);
 	await testInfo.attach('initial-dom', { body: await page.locator('main').innerHTML(), contentType: 'text/html' });
 	await page.getByRole('button', { name: 'Load users pane' }).click();

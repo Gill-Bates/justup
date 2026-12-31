@@ -1084,18 +1084,13 @@ function buildCombinedChart(canvasId, input) {
   o.plugins.tooltip.callbacks.label = function (item) {
     if (item.dataset._kind === "status") return _statusTooltip(item);
     if (item.dataset._kind === "peak") {
-      var peakLabel =
-        " " + item.dataset.label + ": " + formatChartValue("ms", Math.round(item.raw.max));
+      // One fact per line: the tooltip does not wrap and a single line is wider than the canvas.
+      var lines = [" " + item.dataset.label + ": " + formatChartValue("ms", Math.round(item.raw.max))];
       if (item.raw.median !== null)
-        peakLabel += " (median " + formatChartValue("ms", Math.round(item.raw.median)) + ")";
-      peakLabel +=
-        " across " +
-        item.raw.count +
-        " stored value" +
-        (item.raw.count === 1 ? "" : "s");
-      return item.raw.capped
-        ? peakLabel + "; drawn at the axis limit"
-        : peakLabel;
+        lines.push("median " + formatChartValue("ms", Math.round(item.raw.median)));
+      lines.push("across " + item.raw.count + " stored value" + (item.raw.count === 1 ? "" : "s"));
+      if (item.raw.capped) lines.push("drawn at the axis limit");
+      return lines;
     }
     return " " + item.dataset.label + ": " + formatChartValue("ms", Math.round(item.parsed.y));
   };
