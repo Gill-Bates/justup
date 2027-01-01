@@ -232,6 +232,8 @@
 		if (!grid || window.matchMedia(MOBILE_QUERY).matches) return;
 		// A fit batch during a drag or resize would swallow the user's own change event.
 		if (document.querySelector('.ui-draggable-dragging, .ui-resizable-resizing')) return;
+		// Deferred to the release: a re-append between pointerdown and pointerup drops the click.
+		if (pointerHeld) return;
 		fitting = true;
 		try {
 			limitRows(false); // content growth must not be clamped by the edit bound
@@ -249,6 +251,19 @@
 
 	function scheduleFit() {
 		if (!fitFrame) fitFrame = requestAnimationFrame(fitLayout);
+	}
+
+	// GridStack re-appends the tiles in every fit; a re-append between pointerdown and pointerup drops the click.
+	let pointerHeld = false;
+	function observePointer() {
+		document.addEventListener('pointerdown', () => { pointerHeld = true; }, true);
+		const release = () => {
+			if (!pointerHeld) return;
+			pointerHeld = false;
+			scheduleFit();
+		};
+		document.addEventListener('pointerup', release, true);
+		document.addEventListener('pointercancel', release, true);
 	}
 
 	// Anything that changes a tile's content size re-runs the fit: window width, htmx swaps, text
@@ -587,6 +602,7 @@
 		renderWidgetList();
 		fitLayout();
 		observeContent();
+		observePointer();
 		await revealGrid();
 	}
 
