@@ -16,6 +16,8 @@ import { collectPageErrors } from "./page-errors.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MODALS = path.join(ROOT, "app", "templates", "settings", "modals.html");
+const GROUP_MODAL = readFileSync(path.join(ROOT, "app", "templates", "groups.html"), "utf8")
+	.match(/<div class="modal [^>]*id="groupModal"[\s\S]*?\n\t<\/div>(?=\n)/)[0];
 
 // material-icons.css bounds the icon boxes; settings.storage.js, not loaded here, enables the restore fields.
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -23,6 +25,7 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="stylesheet" href="/static/css/bootstrap.min.css"><link rel="stylesheet" href="/static/css/material-icons.css"><link rel="stylesheet" href="/static/css/ui.css">
 </head><body><button type="button" id="opener">Open</button>
 ${readFileSync(MODALS, "utf8")}
+${GROUP_MODAL}
 ${recipientScripts().map((src) => `<script src="/static/js/${src}"></script>`).join("")}<script>document.getElementById("restore-fields").disabled = false;</script></body></html>`;
 
 const test = base.extend({
@@ -545,6 +548,12 @@ const tabThrough = async (page, id, browserName) => {
 			if (!m.contains(el)) return [...out, "focus left the dialog"];
 			delete el.dataset.tabProbe;
 			if (!hit(el)) out.push(`focused "${el.id || el.textContent.trim()}" is not visible`);
+			const body = m.querySelector(".modal-body");
+			const r = el.getBoundingClientRect();
+			const b = body.getBoundingClientRect();
+			if (el.matches("textarea") && r.height <= body.clientHeight && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) {
+				out.push(`focused "${el.id || el.textContent.trim()}" is partly covered (${Math.round(r.top)}..${Math.round(r.bottom)} of ${Math.round(b.top)}..${Math.round(b.bottom)})`);
+			}
 			return out;
 		}, id));
 		if (!(await pending()).length) break;
@@ -603,5 +612,49 @@ for (const [width, height, strict] of [[1280, 720, true], [390, 844, false], [32
 			if (!(await closed(page, id))) findings.push(`#${id}: Escape did not close the dialog`);
 		}
 		assert.deepEqual(findings, [], findings.join("\n"));
+	});
+}
+// A field taller than the body cannot be shown whole: its caret line is in view on focus and the rest follows by scrolling.
+test("a text area taller than the dialog body keeps its caret line in view and stays scrollable @modal", async ({ page, browserName, modalBase }) => {
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page.goto(modalBase);
+	await applyTextEnlargement(page, 2);
+	await page.$eval("#groupDescription", (el) => { el.rows = 12; });
+	await open(page, "groupModal");
+	await page.focus("#groupName");
+	await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+	const view = () => page.$eval("#groupDescription", (el) => {
+		const body = el.closest(".modal-body").getBoundingClientRect();
+		const r = el.getBoundingClientRect();
+		const style = getComputedStyle(el);
+		const caretTop = r.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
+		return { focused: document.activeElement === el, taller: r.height > body.height, caret: caretTop >= body.top - 1 && caretTop + parseFloat(style.lineHeight) <= body.bottom + 1 };
+	});
+	await expect.poll(view).toEqual({ focused: true, taller: true, caret: true });
+	assert.deepEqual(await reachable(page, "groupModal"), []);
+});
+// A mouse device under the application's stylesheet order: its control sizes leave the field half under the footer without help.
+for (const [width, height] of [[1280, 720], [390, 844], [320, 640]]) {
+	test(`the focused group description is fully in view under 200 % text enlargement at ${width}x${height} without touch @modal`, async ({ browser, browserName, modalBase }) => {
+		const context = await browser.newContext({ viewport: { width, height }, hasTouch: false });
+		try {
+			const page = await context.newPage();
+			await page.goto(modalBase);
+			await page.evaluate(() => new Promise((resolve) => {
+				const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/static/css/gentelella-layout.css", onload: resolve });
+				document.querySelector('link[href$="/ui.css"]').before(link);
+			}));
+			await applyTextEnlargement(page, 2);
+			await open(page, "groupModal");
+			await page.focus("#groupName");
+			await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+			await expect.poll(() => page.$eval("#groupDescription", (el) => {
+				const body = el.closest(".modal-body").getBoundingClientRect();
+				const r = el.getBoundingClientRect();
+				return document.activeElement === el && r.top >= body.top - 1 && r.bottom <= body.bottom + 1;
+			})).toBe(true);
+		} finally {
+			await context.close();
+		}
 	});
 }

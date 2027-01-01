@@ -3655,6 +3655,11 @@ main[tabindex]:focus-visible {
 	overscroll-behavior: contain;
 }
 
+/* Engines reveal only a textarea's caret line; the padding pulls the rest up and keeps that line in view. */
+.modal-body:has(textarea:focus) {
+	scroll-padding-block-end: min(4rem, 100% - 2.125rem);
+}
+
 .modal-body p {
 	margin: 0;
 }
