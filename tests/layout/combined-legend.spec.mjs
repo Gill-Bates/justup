@@ -266,9 +266,7 @@ test("combined chart draws every API point of a series after a reload @combined-
 	}
 });
 
-// Known flake: in CI the stem share was 0 once (not reproduced in 40 probe runs); cause unproven, see .agents/tasks/justup-feature-v1.1.0-layout-fix/report.md.
-// The annotation records the exception only; it does not change the result, and Playwright offers no expiry for it.
-test("peaks render as red triangles with solid stems to the median and no connecting line @combined-legend", { annotation: { type: "known-flake", description: "CI once measured 0 stem pixels; cause not established (report.md); owner reviews the exception" } }, async ({ browser, app, adminState }) => {
+test("peaks render as red triangles with solid stems to the median and no connecting line @combined-legend", async ({ browser, app, adminState }) => {
 	const { context, page, problems } = await openTarget(browser, app, adminState, VIEWPORTS[0]);
 	try {
 		for (const theme of THEMES) {
@@ -297,6 +295,8 @@ test("peaks render as red triangles with solid stems to the median and no connec
 			assert.ok(config.noNull && config.solid && config.singleAxis, `${theme}: stems above their median on one axis, solid curves`);
 			assert.ok(config.tooltip.includes(`${config.real} ms`) && config.tooltip.includes("median"), `${theme}: tooltip keeps the real maximum and median (${config.tooltip})`);
 
+			// Chart.js draws nothing on update("none") while an animation is registered, so the canvas is read only once it is idle.
+			await page.waitForFunction(() => !window.Chart.animator.has(window.Chart.getChart(document.getElementById("chart-combined"))), null, { timeout: 10000 });
 			// Canvas pixels: only the two-peak port stays visible, so the space between its stems must hold no peak color.
 			const pixels = await page.evaluate(() => {
 				const canvas = document.getElementById("chart-combined");
