@@ -481,13 +481,82 @@ test("modal forms keep one vertical rhythm, one control size and a dominant prim
 	assert.deepEqual(findings, [], findings.join("\n"));
 });
 // OR-14 / DC-MEAS-2: the modal checks also run with text enlargement (root font size 200 %) at an unchanged viewport.
-//  - 1280x720: the dialog stays inside the viewport, its body scrolls instead of growing past it, and the title, the close button
-//    and every footer action stay reachable and unclipped (no loss of content or function).
-//  - 390x844: NOT met (measured 2026-11-10, Chromium): the header and the stacked footer outgrow the dialog, so the title is clipped and the
-//    footer actions of every dialog leave the visible dialog (DESIGN.md DC-MEAS-2, open). Only what holds today is asserted there:
-//    the dialog stays inside the viewport, the page does not scroll sideways and the dialog can still be closed.
-for (const [width, height, strict] of [[1280, 720, true], [390, 844, false]]) {
-	test(`modals under 200 % text enlargement at ${width}x${height} ${strict ? "lose no content or action" : "stay inside the viewport and closable"} @modal`, async ({ page, modalBase }) => {
+//  - 1280x720: dialog inside the viewport, scrolling body, title, close button and every footer action in view and unclipped.
+//  - 320x640 and 390x844: footer and fields may need user scrolling; every control stays reachable by it and by Tab.
+const reachable = (page, id) => page.evaluate((i) => {
+	const m = document.getElementById(i);
+	const problems = [];
+	const targets = [...m.querySelectorAll(".modal-title, .modal-body :is(p, label, input, select, textarea, button), .modal-footer .btn")]
+		.filter((el) => el.checkVisibility() && !el.closest(".visually-hidden, .d-none") && !el.matches(".visually-hidden"));
+	for (const el of targets) {
+		const name = el.id || el.textContent.trim().replace(/\s+/g, " ").slice(0, 40);
+		for (const edge of ["top", "bottom"]) {
+			// Only auto/scroll containers are moved: a user cannot scroll an overflow:hidden box.
+			for (let box = el.parentElement; box && box !== m.parentElement; box = box.parentElement) {
+				if (!["auto", "scroll"].includes(getComputedStyle(box).overflowY)) continue;
+				box.scrollTop += el.getBoundingClientRect()[edge] - box.getBoundingClientRect()[edge];
+			}
+			const y = el.getBoundingClientRect()[edge];
+			let top = 0;
+			let bottom = innerHeight;
+			for (let box = el.parentElement; box && box !== m; box = box.parentElement) {
+				if (getComputedStyle(box).overflowY === "visible") continue;
+				top = Math.max(top, box.getBoundingClientRect().top);
+				bottom = Math.min(bottom, box.getBoundingClientRect().bottom);
+			}
+			if (y < top - 1 || y > bottom + 1) problems.push(`the ${edge} of "${name}" cannot be scrolled into view`);
+		}
+		const r = el.getBoundingClientRect();
+		if (r.left < -1 || r.right > document.documentElement.clientWidth + 1 || (el.scrollWidth > el.clientWidth + 1 && el.clientWidth)) problems.push(`"${name}" is clipped sideways`);
+	}
+	for (const box of m.querySelectorAll(".modal-body, .modal-footer")) box.scrollTop = 0;
+	return problems;
+}, id);
+const tabThrough = async (page, id, browserName) => {
+	const count = await page.evaluate((i) => {
+		const m = document.getElementById(i);
+		const controls = [...m.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea")]
+			.filter((el) => el.checkVisibility() && !el.matches(":disabled, [tabindex='-1']"));
+		controls.forEach((el) => { el.dataset.tabProbe = "pending"; });
+		m.querySelector(".btn-close").focus();
+		return controls.length;
+	}, id);
+	const problems = [];
+	const pending = () => page.evaluate((i) => [...document.getElementById(i).querySelectorAll("[data-tab-probe]")].map((el) => el.id || el.textContent.trim()), id);
+	// Engines add a tab stop for a scroll region, so the dialog needs more presses than it has controls.
+	for (let step = 0; step < count + 3; step += 1) {
+		// WebKit applies the focus scroll after the key press returns; a control that stays hidden is reported below.
+		await page.waitForFunction(() => {
+			const el = document.activeElement;
+			const r = el.getBoundingClientRect();
+			return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+		}, null, { timeout: 2000 }).catch(() => {});
+		problems.push(...await page.evaluate((i) => {
+			const m = document.getElementById(i);
+			const out = [];
+			const el = document.activeElement;
+			const close = m.querySelector(".btn-close");
+			const hit = (node) => {
+				const r = node.getBoundingClientRect();
+				const found = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				return node === found || node.contains(found) || [...(node.labels ?? [])].includes(found);
+			};
+			if (!hit(close) || close.getBoundingClientRect().top < -1) out.push(`the close button is out of view while ${el.id || el.tagName} has focus`);
+			if (!m.contains(el)) return [...out, "focus left the dialog"];
+			delete el.dataset.tabProbe;
+			if (!hit(el)) out.push(`focused "${el.id || el.textContent.trim()}" is not visible`);
+			return out;
+		}, id));
+		if (!(await pending()).length) break;
+		await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+	}
+	const missed = await pending();
+	if (missed.length) problems.push(`Tab did not reach ${missed.join(", ")}`);
+	await page.focus(`#${id} .btn-close`);
+	return problems;
+};
+for (const [width, height, strict] of [[1280, 720, true], [390, 844, false], [320, 640, false]]) {
+	test(`modals under 200 % text enlargement at ${width}x${height} lose no content or action @modal`, async ({ page, browserName, modalBase }) => {
 		const findings = [];
 		await page.setViewportSize({ width, height });
 		await page.goto(modalBase);
@@ -509,7 +578,6 @@ for (const [width, height, strict] of [[1280, 720, true], [390, 844, false]]) {
 				const close = m.querySelector(".btn-close");
 				const cb = box(close);
 				if (cb.width < 24 || cb.height < 24 || cb.top < -1 || cb.bottom > innerHeight + 1 || cb.right > de.clientWidth + 1) problems.push("the close button is not reachable");
-				if (!strictMode) return problems;
 				if (content.scrollWidth > content.clientWidth + 1) problems.push("horizontal overflow");
 				const body = m.querySelector(".modal-body");
 				if (body.scrollHeight > body.clientHeight + 1 && !["auto", "scroll"].includes(getComputedStyle(body).overflowY)) problems.push("the body overflows without scrolling");
@@ -517,7 +585,7 @@ for (const [width, height, strict] of [[1280, 720, true], [390, 844, false]]) {
 				if (title.scrollWidth > title.clientWidth + 1) problems.push("the title is clipped");
 				for (const b of m.querySelectorAll(".modal-footer .btn")) {
 					const r = box(b);
-					if (r.top < -1 || r.bottom > innerHeight + 1 || r.right > de.clientWidth + 1 || r.left < -1) problems.push(`footer action "${b.textContent.trim()}" is outside the viewport`);
+					if ((strictMode && (r.top < -1 || r.bottom > innerHeight + 1)) || r.right > de.clientWidth + 1 || r.left < -1) problems.push(`footer action "${b.textContent.trim()}" is outside the viewport`);
 					if (b.scrollWidth > b.clientWidth + 1) problems.push(`footer action "${b.textContent.trim()}" is clipped`);
 				}
 				const first = body.querySelector("input:not([type=hidden]):not(.visually-hidden), select, textarea");
@@ -529,6 +597,7 @@ for (const [width, height, strict] of [[1280, 720, true], [390, 844, false]]) {
 				}
 				return problems;
 			}, { i: id, strictMode: strict });
+			out.push(...await reachable(page, id), ...await tabThrough(page, id, browserName));
 			for (const problem of out) findings.push(`#${id}: ${problem}`);
 			await page.keyboard.press("Escape");
 			if (!(await closed(page, id))) findings.push(`#${id}: Escape did not close the dialog`);

@@ -41,8 +41,10 @@
 	--ui-shadow-subtle: 0 1px 3px rgb(0 0 0 / 15%);
 
 	/* Modal dialogs: single source for shell, form rhythm and size variants (DESIGN.md, "Modal dialogs"). */
-	--ui-modal-pad-x: 1.25rem;
-	--ui-modal-pad-y: 1rem;
+
+	/* Viewport caps bind only under text enlargement, where rem chrome would leave the title no width. */
+	--ui-modal-pad-x: min(1.25rem, 8vw);
+	--ui-modal-pad-y: min(1rem, 6vw);
 	--ui-modal-gap: 1rem;
 	--ui-modal-gap-xxs: 0.125rem;
 	--ui-modal-gap-xs: 0.25rem;
@@ -56,8 +58,8 @@
 	--ui-modal-title-line-height: 1.3;
 	--ui-modal-text-small: 0.875rem;
 	--ui-modal-text-base: 1rem;
-	--ui-modal-icon-size: 1.375rem;
-	--ui-modal-close-size: 2.25rem;
+	--ui-modal-icon-size: min(1.375rem, 10vw);
+	--ui-modal-close-size: min(2.25rem, 15vw);
 	--ui-modal-action-size: 2.375rem;
 	--ui-modal-result-min: 1.5rem;
 	--ui-modal-border-width: 1px;
@@ -3600,8 +3602,9 @@ main[tabindex]:focus-visible {
 	}
 }
 
-/* Header: icon + title on the left, close button on the right. */
+/* Header: icon + title on the left, close button on the right; a too narrow title moves the button above it. */
 .modal-header {
+	flex-wrap: wrap-reverse;
 	align-items: center;
 	gap: var(--ui-modal-gap-lg);
 }
@@ -3609,6 +3612,7 @@ main[tabindex]:focus-visible {
 .ju-modal-title {
 	display: flex;
 	align-items: center;
+	flex: 1 1 min(100%, 8rem);
 	gap: var(--ui-modal-gap-md);
 	min-width: 0;
 	margin: 0;
@@ -3659,8 +3663,22 @@ main[tabindex]:focus-visible {
 	scroll-margin-block: var(--ui-modal-gap);
 }
 
+/* With little height the body yields first, down to a usable floor, then the footer scrolls; else the shell clips both. */
+.modal-dialog-scrollable .modal-body {
+	flex-shrink: 1000;
+	min-height: min(4rem, 15dvh);
+}
+
+.modal-dialog-scrollable .modal-footer {
+	flex-shrink: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
 /* Footer: Cancel (secondary) before the primary action; stacked and full width on phones. */
 .modal-footer .btn {
+	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -3675,7 +3693,10 @@ main[tabindex]:focus-visible {
 
 @media (width <=576px) {
 	.modal-footer {
-		flex-direction: column;
+		flex-flow: column nowrap;
+
+		/* Bootstrap's flex-end would push overflowing actions above the scroll origin. */
+		justify-content: flex-start;
 		align-items: stretch;
 	}
 }
