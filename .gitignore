@@ -39,12 +39,9 @@ npm-debug.log*
 # ─── Generated at build time (commit SHA, see setup.conf / Dockerfile) ───
 /BUILD_INFO
 
-# ─── Local downloaded wheels for the `wheels` build context (see setup.conf) ───
-/wheels/
 # Build and release artifacts: wheels, checksums, image digests and scan reports
 *.whl
 SHA256SUMS
-/wheel-artifact/
 /digests/
 /trivy-*.json
 /trivy-*.status

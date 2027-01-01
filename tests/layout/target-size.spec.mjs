@@ -19,7 +19,14 @@ for (const coarse of [true, false]) {
 			const page = await context.newPage();
 			try {
 				await page.goto(`${app.base}${route}`, { waitUntil: "load" });
-				// The targets table is loaded after the page; measure only once its buttons exist.
+				// The table arrives after the page, and on phones its groups may or may not start collapsed (app.js).
+				if (route === "/ui/targets") {
+					await page.locator("#targets-accordion").waitFor();
+					await waitForVisualStability(page);
+					const closed = page.locator('.targets-group-header[aria-expanded="false"]');
+					while (await closed.count()) await closed.first().click();
+					await page.waitForFunction(() => document.querySelectorAll("#targets-accordion .accordion-collapse:not(.show)").length === 0);
+				}
 				await page.locator(".btn-icon:visible").first().waitFor();
 				await waitForVisualStability(page);
 				const result = await page.evaluate(() => {

@@ -237,7 +237,7 @@ test("the browser gate keeps the required check name and fails unless every shar
   assert.match(run, /\[ "\$SHARDS_RESULT" = "success" \]/);
 });
 
-test("development runs skip native wheel builds and report the coverage gap", () => {
+test("development runs skip the wheel download and report the coverage gap", () => {
   const wheels = ciWorkflow.jobs.wheels;
   assert.doesNotMatch(wheels.if, /github\.event_name == 'workflow_call'/, "the called workflow sees the caller's event name");
   assert.equal(ciWorkflow.on.workflow_call.inputs["run-full"].type, "boolean");

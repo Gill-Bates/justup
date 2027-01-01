@@ -88,9 +88,8 @@ successful resource-release result.
 
 ### Integration verification
 
-Run the focused tests for each changed owner through `tools/run-limited.sh`. Test the compiled
-private wheels, not only catalog source imports. Use the producer's wheel, installed-tree and
-native-module checkers; keep each tested wheel's source commit, filename and SHA-256 together.
+Run the focused tests for each changed owner through `tools/run-limited.sh`, against the pinned
+`gillbates-*` wheels from the index, not against library source checkouts.
 The browser checks for local flags use Chromium and WebKit; WebKit is not evidence for real iOS
 Safari. PDF flag rendering still uses the separate PNG loader.
 

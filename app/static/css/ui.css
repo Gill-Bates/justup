@@ -2567,8 +2567,13 @@ textarea.smtp-editor-frame {
 
 	container: action-main / size;
 
-	/* Focus targets stop above the sticky bar. % is the scrollport height: nothing is reserved below 17rem, where the bar does not stick. */
-	scroll-padding-bottom: clamp(0px, calc((100% - 17rem + 1px) * 1000), calc(var(--ui-action-bar-h) + 0.5rem));
+	/* Focus targets stop above the bar; 30% of 17rem (where it sticks) still clears it, and WebKit needs that share below, too.
+	 * % is the scrollport height: a <main> no taller than the bar gets none, or its buttons would be cut off (400% zoom). */
+	scroll-padding-bottom: min(
+		calc(var(--ui-action-bar-h) + 0.5rem),
+		30%,
+		max(0px, calc((100% - var(--ui-action-bar-h) - 0.5rem) * 1000))
+	);
 }
 
 @container action-main (height >=17rem) {

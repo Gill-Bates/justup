@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { expect } from "@playwright/test";
 import { test, deleteTargets } from "./fixtures.mjs";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const VIEWPORTS = [
@@ -27,6 +28,17 @@ const BODIES = {
 	gaps: { name: "Downtime Gaps", host: "gaps.dt.example.net", is_enabled: false, enable_tcp_connect: true, tcp_host: "gaps.dt.example.net", tcp_ports: "25" },
 	nodata: { name: "Downtime NoData", host: "nodata.dt.example.net", is_enabled: false, enable_tcp_connect: true, tcp_host: "nodata.dt.example.net", tcp_ports: "25" },
 };
+// DC-DOWN-5, restated on purpose instead of importing the production formatter. Runs in the page, so in its time zone.
+function expectedRange({ start, end, useUtc }, now = Date.now()) {
+	const format = new Intl.DateTimeFormat("en-US", { timeZone: useUtc === "true" ? "UTC" : undefined, year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+	const parts = (value) => Object.fromEntries(format.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+	const a = parts(start), b = parts(end);
+	const withYear = a.year !== parts(now).year || a.year !== b.year;
+	const day = (p) => `${p.day} ${p.month}${withYear ? ` ${p.year}` : ""}`;
+	const clock = (p) => `${p.hour}:${p.minute}`;
+	if (a.year === b.year && a.month === b.month && a.day === b.day) return `${day(a)} · ${clock(a)}–${clock(b)}`;
+	return `${day(a)} ${clock(a)} → ${day(b)} ${clock(b)}`;
+}
 test.describe.configure({ mode: "serial" });
 const ids = {};
 test.afterAll(({ browser, app, adminState }) => deleteTargets(browser, app, adminState, Object.values(ids)));
@@ -133,7 +145,11 @@ test("downtime card: compact event and mixed kinds @downtime-history", async ({ 
 		await item.waitFor();
 		const { height, lineHeight } = await item.evaluate((el) => ({ height: el.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(el).lineHeight) }));
 		assert.ok(height <= lineHeight * 3 + 16, `simple event is ${height}px high`);
-		assert.match(await item.innerText(), /Downtime[\s\S]*\d+ \w{3} · \d\d:\d\d[–]\d\d:\d\d[\s\S]*TCP:25/);
+		const stamps = await item.locator(".downtime-when").evaluate((el) => ({ ...el.dataset }));
+		assert.equal(Date.parse(stamps.end) - Date.parse(stamps.start), 3 * 60_000, "the seeded outage lasts three minutes");
+		// Polled: the server's UTC text is rewritten to the browser zone only after htmx has settled.
+		await expect.poll(() => item.locator(".downtime-when-text").innerText()).toBe(await page.evaluate(expectedRange, stamps));
+		assert.match(await item.innerText(), /Downtime[\s\S]*TCP:25/);
 		// The interface names states but does not explain terms; that belongs to the documentation.
 		assert.equal(await page.locator("#downtime-history-card details, #downtime-history-card .downtime-info").count(), 0);
 		assert.doesNotMatch(await page.locator("#downtime-history-card").innerText(), /confirmed outage|neither as downtime/);

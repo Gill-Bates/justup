@@ -2,7 +2,7 @@
 # .github/workflows/ci.yml
 # Copyright (C) 2026 Gill-Bates http://github.com/Gill-Bates
 #
-# CI runs lightweight checks on branches/PRs and builds native wheels, full pytest and browser
+# CI runs lightweight checks on branches/PRs and downloads wheels, runs full pytest and browser
 # matrices only for tag pushes or when run-full is set (workflow_dispatch, or docker-build.yml
 # through its workflow_call input; the called workflow sees the caller's event name).
 # Actions caching stays disabled because this workflow runs inside release tags; docs-build.yml
@@ -22,14 +22,14 @@ on:
   workflow_dispatch:
     inputs:
       run-full:
-        description: Build native wheels and run full pytest and browser suites
+        description: Download wheels and run full pytest and browser suites
         type: boolean
         default: false
   # The release workflow calls this as its gate, independent of push and PR filters.
   workflow_call:
     inputs:
       run-full:
-        description: Build native wheels and run full pytest and browser suites
+        description: Download wheels and run full pytest and browser suites
         type: boolean
         default: false
     secrets:
@@ -51,7 +51,7 @@ defaults:
     shell: bash
 
 jobs:
-  # Lightweight checks for branch/PR runs without building private native wheels.
+  # Lightweight checks for branch/PR runs without the gillbates wheels.
   dev-checks:
     name: Ruff + dependency-free tests
     needs: [workflows, manifest, container, frontend, source-scan]

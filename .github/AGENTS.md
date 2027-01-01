@@ -29,7 +29,7 @@ GitHub repository automation and assets: CI/CD workflows (PR gate with Ruff and 
 - Every third-party workflow action is pinned to a full commit SHA with a version comment; keep pins when editing.
 - Do not commit secrets; workflows read Docker Hub credentials from repository secrets.
 - Agents neither push nor publish (the user pushes); no weakening of gates and no skipped tests to get a workflow green.
-- `ci.yml` runs on branch pushes and PRs targeting `main`. Those runs use lightweight checks; native wheels, full pytest and Chromium/WebKit browser jobs run when the release workflow calls CI or on manual dispatch with `run-full=true`. `docker-build.yml` starts from version tags or a manual tag dispatch. Keep the focused browser shards and shell viewport matrix in full CI; the full profile and Firefox remain local.
+- `ci.yml` runs on branch pushes and PRs targeting `main`. Those runs use lightweight checks; wheel downloads, full pytest and Chromium/WebKit browser jobs run when the release workflow calls CI or on manual dispatch with `run-full=true`. `docker-build.yml` starts from version tags or a manual tag dispatch. Keep the focused browser shards and shell viewport matrix in full CI; the full profile and Firefox remain local.
 
 ### Testing Requirements
 - Workflow structure and release helpers have local tests; a GitHub Actions run is still needed to verify hosted job execution.

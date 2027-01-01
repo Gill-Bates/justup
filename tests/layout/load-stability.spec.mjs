@@ -47,6 +47,8 @@ function recorder(sidebarCollapsed) {
 			const dimmed = [document.body, ...document.querySelectorAll(".ju-shell, .ju-content, main")].filter((el) => Number(getComputedStyle(el).opacity) < 1);
 			if (dimmed.length) record.dimmed.push({ t: Math.round(performance.now()), nodes: dimmed.map((el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : "")) });
 			const marks = Object.fromEntries(Object.entries(landmarks).map(([key, selector]) => [key, rectOf(selector)]));
+			// A KPI row the parser is still filling is not rendered yet; the toolbar after its container proves it is complete.
+			if (!document.querySelector(".target-toolbar")) marks.kpi = null;
 			record.frames.push({
 				t: Math.round(performance.now()), theme: root.getAttribute("data-bs-theme"), sidebarSmall: root.classList.contains("ju-nav-sm"),
 				ready: Object.values(marks).every(Boolean), marks, plex: document.fonts.check('1em "IBM Plex Sans"'),

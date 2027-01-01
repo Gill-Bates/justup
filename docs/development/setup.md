@@ -5,7 +5,7 @@
 - Python ≥ 3.14
 - Node.js 24 (for JS/CSS lint and `node:test`; the major CI pins in `ci.yml`, keep it in step)
 - The system tools `ping` (for checks) and `nmap` (for traceroute and port scans)
-- Compiled shared-package wheels for your Python ABI and platform (see [Shared packages](#shared-packages))
+- A platform with prebuilt shared-package wheels (see [Shared packages](#shared-packages))
 
 On Debian/Ubuntu:
 
@@ -70,7 +70,7 @@ runtime dependency.
 CI's `wheels` job downloads and SHA-256 verifies the prebuilt wheels once per
 architecture (no Git, compiler or token needed for the wheel download). Tests and
 the image build consume the same artifact; the image receives it as
-`--build-context wheels=wheels`, without Git credentials.
+`--build-context wheels=<directory>`, without Git credentials.
 Private implementation modules ship compiled, not as editable source installs.
 
 ## Frontend tools
