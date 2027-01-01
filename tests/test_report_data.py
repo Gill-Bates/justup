@@ -24,6 +24,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from gillbates_hardware_governor import ResourceSnapshot
 
 from app.api import reports
 from app.api.auth import get_current_user
@@ -31,7 +32,7 @@ from app.db import sqlite as sqlite_db
 from app.db import tsdb as tsdb_db
 from app.services import pdf_report
 from app.services.pdf_locale import PDFLocale
-from app.services.pdf_worker import PDFJobRequest, PDFWorker
+from app.services.pdf_worker import PDFJobRequest, PDFWorker, compute_worker_counts
 from app.utils import crypto
 from app.utils.availability_series import AvailabilitySeries
 from app.utils.deps import get_conn
@@ -371,3 +372,19 @@ def test_both_report_paths_pass_identical_report_inputs(flags, fake_tsdb, tmp_pa
     assert ep.pop("target")["id"] == wk.pop("target")["id"]
     assert ep == wk
     assert endpoint.status_counts_exact is True
+
+
+GIB = 1024 * 1024 * 1024
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "expected"),
+    [
+        (ResourceSnapshot(16.0, 8 * GIB, 8 * GIB), (8, 16)),
+        (ResourceSnapshot(16.0, 4 * GIB, 1 * GIB), (1, 16)),
+        (ResourceSnapshot(4.0, 8 * GIB, 8 * GIB), (2, 8)),
+        (ResourceSnapshot(None, None, None), (1, 2)),
+    ],
+)
+def test_pdf_worker_counts_follow_cpu_and_memory_budget(snapshot, expected):
+    assert compute_worker_counts(snapshot) == expected

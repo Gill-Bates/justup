@@ -13,7 +13,6 @@ import asyncio
 import contextlib
 import functools
 import logging
-import math
 import os
 import tempfile
 import threading
@@ -26,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from gillbates_hardware_governor import ResourceSnapshot, detect_resources, resolve_count, resolve_memory_budget
 
 from ..utils import maintenance
 from ..utils.report_metrics import collect_report_inputs, report_filename
@@ -46,70 +47,16 @@ _MEM_BUDGET_FRACTION = 0.25
 _MAX_IO_WORKERS = 16
 
 
-def _read_int(path: str) -> int | None:
-    """Read a single integer from a (cgroup/proc) file; None if absent or unlimited."""
-    try:
-        raw = Path(path).read_text().strip()
-        return int(raw) if raw.isdigit() else None
-    except OSError, ValueError:
-        return None
-
-
-def _effective_cores() -> int:
-    """CPU cores usable by this process (affinity and cgroup quota aware)."""
-    try:
-        cores = len(os.sched_getaffinity(0))
-    except AttributeError, OSError:
-        cores = os.cpu_count() or 1
-
-    quota: float | None = None
-    try:  # cgroup v2: "<max|quota> <period>"
-        parts = Path("/sys/fs/cgroup/cpu.max").read_text().split()
-        if len(parts) == 2 and parts[0] != "max":
-            quota = int(parts[0]) / int(parts[1])
-    except OSError, ValueError, ZeroDivisionError:
-        pass
-    if quota is None:  # cgroup v1
-        q = _read_int("/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
-        period = _read_int("/sys/fs/cgroup/cpu/cpu.cfs_period_us")
-        if q and period:
-            quota = q / period
-
-    if quota is not None and quota > 0:
-        cores = min(cores, max(1, math.ceil(quota)))
-    return max(1, cores)
-
-
-def _available_memory() -> int | None:
-    """Available memory in bytes (cgroup limit if set, else MemAvailable); None if unknown."""
-    candidates: list[int] = []
-    limit = _read_int("/sys/fs/cgroup/memory.max") or _read_int("/sys/fs/cgroup/memory/memory.limit_in_bytes")
-    if limit and limit < 1 << 60:  # v1 reports a huge number for "unlimited"
-        candidates.append(limit)
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemAvailable:"):
-                candidates.append(int(line.split()[1]) * 1024)
-                break
-    except OSError, ValueError, IndexError:
-        pass
-    return min(candidates) if candidates else None
-
-
-def compute_worker_counts() -> tuple[int, int]:
+def compute_worker_counts(snapshot: ResourceSnapshot) -> tuple[int, int]:
     """Derive (cpu_workers, io_workers) from host cores and memory.
 
     CPU workers: half the cores, capped only by a memory budget. I/O workers: 2x cores.
     """
-    cores = _effective_cores()
-    cpu = max(1, cores // 2)
-
-    mem = _available_memory()
-    if mem is not None:
-        cpu = min(cpu, max(1, int(mem * _MEM_BUDGET_FRACTION) // _MEM_PER_CPU_WORKER))
-
-    io = min(max(2, cores * 2), _MAX_IO_WORKERS)
-
+    cpu = resolve_count(snapshot, multiplier=0.5, minimum=1, maximum=os.cpu_count() or 1).effective or 1
+    budget = resolve_memory_budget(snapshot, fraction=_MEM_BUDGET_FRACTION).effective
+    if budget is not None:
+        cpu = min(cpu, max(1, budget // _MEM_PER_CPU_WORKER))
+    io = resolve_count(snapshot, multiplier=2, minimum=2, maximum=_MAX_IO_WORKERS).effective or 2
     return cpu, io
 
 
@@ -179,7 +126,8 @@ class PDFWorker:
     """Single-instance background PDF generation worker."""
 
     def __init__(self, *, storage_dir: Path, cpu_workers: int | None = None, io_workers: int | None = None) -> None:
-        auto_cpu, auto_io = compute_worker_counts()
+        snapshot = detect_resources()
+        auto_cpu, auto_io = compute_worker_counts(snapshot)
         cpu_workers = cpu_workers or auto_cpu
         io_workers = io_workers or auto_io
         self.storage_dir = storage_dir
@@ -190,12 +138,12 @@ class PDFWorker:
         self.stop_event = asyncio.Event()
 
         _log.info(
-            "PDF worker initialized: storage=%s, cpu_workers=%d, io_workers=%d (host: %d cores, %s MiB available)",
+            "PDF worker initialized: storage=%s, cpu_workers=%d, io_workers=%d (host: %s cores, %s MiB available)",
             self.storage_dir,
             cpu_workers,
             io_workers,
-            _effective_cores(),
-            (_available_memory() or 0) // (1024 * 1024) or "?",
+            snapshot.cpu_available,
+            (snapshot.memory_available or 0) // (1024 * 1024) or "?",
         )
 
     def shutdown(self) -> None:

@@ -1092,6 +1092,22 @@ class TestSnapshotAndIntegrity:
             snap.close()
         assert not list((tmp_path / "snap0").glob("*-wal"))
 
+    def test_snapshot_refuses_existing_destination_and_keeps_it(self, tmp_path: Path):
+        src = tmp_path / "sqlite"
+        src.mkdir(mode=0o700)
+        db = src / "justup.db"
+        seed = sqlite3.connect(db)
+        seed.execute("CREATE TABLE t (x INTEGER)")
+        seed.commit()
+        seed.close()
+        snap = tmp_path / "snap"
+        snap.mkdir(mode=0o700)
+        existing = snap / "justup.db"
+        existing.write_bytes(b"previous snapshot")
+        with pytest.raises(BackupError, match=r"could not snapshot database justup\.db"):
+            backup_mod.snapshot_database(db, existing)
+        assert existing.read_bytes() == b"previous snapshot"
+
     def test_authenticated_but_corrupt_database_is_rejected_before_any_swap(self, env, tmp_path: Path):
         data_dir = env[2]
         marker = data_dir / "sqlite" / "keep.txt"

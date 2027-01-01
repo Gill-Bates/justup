@@ -57,6 +57,7 @@ exports those hash-locked requirements without changing the public dependency ra
 | `gillbates-country-flags` | Bundled flag assets |
 | `gillbates-github-release-checker` | Release version comparison |
 | `gillbates-geoip` | GeoLite2 City and ASN download and lookup |
+| `gillbates-hardware-governor` | CPU and memory detection for PDF worker pool sizes |
 | `gillbates-logging` | Log formatting and startup banner |
 | `gillbates-public-ip` | Public egress detection |
 | `gillbates-shutdown-handler` | Signal-handler chaining for orderly shutdown |

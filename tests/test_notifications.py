@@ -492,7 +492,7 @@ def test_backup_snapshot_keeps_notifications_and_read_state(db, tmp_path: Path):
     inbox.mark_read(conn, admin, 1)
     conn.commit()
     snap = tmp_path / "snap"
-    snap.mkdir()
+    snap.mkdir(mode=0o700)  # the toolkit's strict path policy requires a private destination directory
     backup_mod.snapshot_database(path, snap / path.name)  # online backup: includes uncheckpointed WAL data
     restored = sqlite_db.connect(snap / "n.db")
     try:
