@@ -2569,12 +2569,12 @@ textarea.smtp-editor-frame {
 
 	container: action-main / size;
 
-	/* Focus targets stop above the bar; 30% of 17rem (where it sticks) still clears it, and WebKit needs that share below, too.
-	 * % is the scrollport height: a <main> no taller than the bar gets none, or its buttons would be cut off (400% zoom). */
+	/* Focus targets stop above the bar: WebKit's Tab focus lands 10 px short of scroll-padding, so the bar gets 1rem clearance.
+	 * % is the scrollport height: no padding for a <main> no taller than the bar (400% zoom); 35% keeps 17rem clear in WebKit. */
 	scroll-padding-bottom: min(
-		calc(var(--ui-action-bar-h) + 0.5rem),
-		30%,
-		max(0px, calc((100% - var(--ui-action-bar-h) - 0.5rem) * 1000))
+		calc(var(--ui-action-bar-h) + 1rem),
+		35%,
+		max(0px, calc((100% - var(--ui-action-bar-h) - 1rem) * 1000))
 	);
 }
 

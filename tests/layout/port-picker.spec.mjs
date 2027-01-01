@@ -643,3 +643,48 @@ test.describe("target form", () => {
 		assert.equal(after.enable_ping, true);
 	});
 });
+
+// Forward Tab scrolls the field into view with the bar's scroll-padding; WebKit lands it about 10 px short of that padding.
+test("forward Tab reaches the manual port field clear of the sticky action bar at 960x540 @portpicker", async ({ app, page, browserName }) => {
+	await page.setViewportSize({ width: 960, height: 540 });
+	await page.goto(`${app.base}/`);
+	const id = await page.evaluate(async (label) => {
+		const response = await window.apiFetch("/targets", {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ name: `Manual port focus ${label}`, group: "Port focus", host: `port-focus-${label}.example.org`, enable_ping: true }),
+		});
+		return response.status === 201 ? (await response.json()).id : `HTTP ${response.status}`;
+	}, browserName);
+	assert.equal(typeof id, "number", `target fixture could not be created: ${id}`);
+	try {
+		await page.goto(`${app.base}/ui/targets/${id}/edit`);
+		const networkTab = page.getByRole("tab", { name: "Network" }).first();
+		await networkTab.click();
+		await networkTab.focus();
+		for (let presses = 0; presses < 20; presses += 1) {
+			if ((await page.evaluate(() => document.activeElement?.id)) === "edit-manual-ports") break;
+			await page.keyboard.press("Tab");
+		}
+		assert.equal(await page.evaluate(() => document.activeElement?.id), "edit-manual-ports", "forward Tab reaches the manual port field");
+		// The focus scroll is smooth: measure once <main> has stopped moving.
+		await page.evaluate(() => new Promise((resolve) => {
+			const main = document.querySelector("main");
+			let last = null;
+			let stable = 0;
+			const tick = () => {
+				stable = main.scrollTop === last ? stable + 1 : 0;
+				last = main.scrollTop;
+				if (stable >= 10) resolve();
+				else setTimeout(tick, 100);
+			};
+			tick();
+		}));
+		const geometry = await page.evaluate(() => ({
+			field: document.getElementById("edit-manual-ports").getBoundingClientRect().bottom,
+			bar: document.querySelector("#target-form .sticky-actions--always").getBoundingClientRect().top,
+		}));
+		assert.ok(geometry.field <= geometry.bar, `the field ends at ${geometry.field} px, under the action bar at ${geometry.bar} px`);
+	} finally {
+		await page.evaluate((targetId) => window.apiFetch(`/targets/${targetId}`, { method: "DELETE" }), id);
+	}
+});
