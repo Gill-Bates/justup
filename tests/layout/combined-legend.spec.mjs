@@ -18,6 +18,10 @@ const TARGET_PATH = "/ui/targets/4";
 const VIEWPORTS = [{ w: 1280, h: 720 }, { w: 390, h: 844 }, { w: 320, h: 640 }];
 const THEMES = ["light", "dark"];
 
+// While an animation runs, Chart.js update("none") draws nothing and point positions are still moving.
+const waitForChartsIdle = (page) => page.waitForFunction(() => Object.values(window.Chart.instances)
+	.every((chart) => !window.Chart.animator.has(chart)), null, { timeout: 10_000 });
+
 async function openTarget(browser, app, adminState, viewport) {
 	const context = await browser.newContext({ viewport: { width: viewport.w, height: viewport.h }, storageState: adminState });
 	const page = await context.newPage();
@@ -29,6 +33,7 @@ async function openTarget(browser, app, adminState, viewport) {
 	await page.waitForFunction(() => document.querySelectorAll("#combined-legend .combined-legend-btn").length > 1, null, { timeout: 30000 });
 	await page.locator("#combined-legend").scrollIntoViewIfNeeded();
 	await waitForVisualStability(page);
+	await waitForChartsIdle(page);
 	return { context, page, problems };
 }
 
@@ -42,6 +47,7 @@ const setTheme = async (page, theme) => {
 			getComputedStyle(swatch).getPropertyValue("--swatch-color").trim().toLowerCase() === token;
 	}, theme, { timeout: 10000 });
 	await waitForVisualStability(page);
+	await waitForChartsIdle(page);
 };
 
 const legendState = (page) => page.evaluate(() => {
@@ -102,6 +108,7 @@ test("single HTTP metric uses online green and touch/keyboard points at phone wi
 				});
 				await page.locator("#chart-combined").scrollIntoViewIfNeeded();
 				await waitForVisualStability(page);
+				await waitForChartsIdle(page);
 				const state = await page.evaluate(() => {
 					const canvas = document.getElementById("chart-combined");
 					const chart = window.Chart.getChart(canvas);
