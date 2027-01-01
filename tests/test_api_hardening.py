@@ -458,6 +458,7 @@ class TestRecipients:
         from app.api import recipients as recipients_api
 
         monkeypatch.setattr(recipients_api, "_require_signal_account", lambda: None)
+        monkeypatch.setattr(recipients_api, "_check_signal_registration", lambda _phone: None)
         no_channel = env["admin"].call("POST", "/recipients", {"name": "B"})
         assert no_channel.status_code == 422
         both = env["admin"].call(

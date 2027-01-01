@@ -247,12 +247,22 @@ const watchListSettle = (page) => page.evaluate(() => {
 	document.body.addEventListener("htmx:afterSettle", (event) => { if (event.target.id === "targets-table") window.__listSettled += 1; });
 });
 
-// Resolves once the response for the next fragment request was handled by htmx and the request is done.
+// Done at afterSettle for a swap, at beforeSwap for a patched answer; .htmx-request is gone before either settles.
+// Listeners run after the app's. A live-event answer would release them early: callers that swap turn events off.
 async function refreshAndSettle(page) {
-	const answered = page.waitForResponse((response) => response.url().includes("/ui/fragments/targets-table"));
-	await page.evaluate(() => window.htmx.trigger("#targets-table", "refresh"));
-	await answered;
-	await page.waitForFunction(() => !document.querySelector("#targets-table.htmx-request"));
+	await page.evaluate(() => new Promise((resolve) => {
+		const table = document.getElementById("targets-table");
+		const done = () => {
+			document.body.removeEventListener("htmx:beforeSwap", answered);
+			document.body.removeEventListener("htmx:afterSettle", settled);
+			resolve();
+		};
+		const answered = (event) => { if (event.detail.target === table && !event.detail.shouldSwap) done(); };
+		const settled = (event) => { if (event.target === table) done(); };
+		document.body.addEventListener("htmx:beforeSwap", answered);
+		document.body.addEventListener("htmx:afterSettle", settled);
+		window.htmx.trigger(table, "refresh");
+	}));
 }
 
 for (const viewport of SHORT_VIEWPORTS) {
@@ -314,7 +324,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 
 	test(`a removed target above the anchor keeps the anchor offset at ${label} @targets-live-update`, async ({ browser, app, adminState }) => {
 		let drop = null;
-		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body) => (drop ? dropRow(body, drop) : body) });
+		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body) => (drop ? dropRow(body, drop) : body), liveEvents: false });
 		try {
 			await arm(page, "end");
 			const before = await anchorOf(page);
@@ -342,6 +352,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 		let add = false;
 		const { context, page, problems } = await open(browser, app, adminState, viewport, {
 			transform: (body) => (add ? addRowBefore(body, rowsOf(body)[0].id, "9001") : body),
+			liveEvents: false,
 		});
 		try {
 			await arm(page, 140);
@@ -361,7 +372,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 
 	test(`a removed focused target hands focus to the next row, then the previous one at ${label} @targets-live-update`, async ({ browser, app, adminState }) => {
 		let drop = null;
-		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body) => (drop ? dropRow(body, drop) : body) });
+		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body) => (drop ? dropRow(body, drop) : body), liveEvents: false });
 		try {
 			await openAllGroups(page);
 			const ids = await page.evaluate(() => [...document.querySelectorAll("#targets-table tr[data-target-id]")].filter((row) => row.getClientRects().length).map((row) => row.dataset.targetId));
@@ -369,12 +380,9 @@ for (const viewport of SHORT_VIEWPORTS) {
 			const focusRow = async (id) => { await page.focus(`#targets-table tr[data-target-id="${id}"] td[data-label=Name] a`); drop = id; await refreshAndSettle(page); };
 			const focusedId = () => page.evaluate(() => document.activeElement.closest("tr")?.dataset.targetId ?? document.activeElement.id);
 			await focusRow(ids[1]);
-			// The handoff runs in htmx's settle step, which can still be pending when the request is done.
-			await page.waitForFunction((id) => document.activeElement.closest("tr")?.dataset.targetId === id, ids[2]).catch(() => {});
 			assert.equal(await focusedId(), ids[2], "focus did not move to the next row");
 			// The last row has no next row: the previous one takes over.
 			await focusRow(ids[ids.length - 1]);
-			await page.waitForFunction((id) => document.activeElement.closest("tr")?.dataset.targetId === id, ids[ids.length - 2]).catch(() => {});
 			assert.equal(await focusedId(), ids[ids.length - 2], "focus did not move to the previous row");
 			assert.deepEqual(problems, []);
 		} finally {
@@ -384,7 +392,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 
 	test(`a shorter list near the end clamps and does not jump to the top at ${label} @targets-live-update`, async ({ browser, app, adminState }) => {
 		let drop = [];
-		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body) => drop.reduce(dropRow, body) });
+		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body) => drop.reduce(dropRow, body), liveEvents: false });
 		try {
 			await arm(page, "end");
 			const ids = await page.evaluate(() => [...document.querySelectorAll("#targets-table tr[data-target-id]")].map((row) => row.dataset.targetId));
@@ -410,6 +418,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 				const keys = [...body.matchAll(/data-group-key="(targets_group_[^"]+)"/g)].map((match) => match[1]);
 				return body.replaceAll(keys[keys.length - 1], `${keys[keys.length - 1]}_renamed`);
 			},
+			liveEvents: false,
 		});
 		try {
 			assert.ok(await page.locator("#targets-table .accordion-item").count() >= 2, "the fixture needs two groups");

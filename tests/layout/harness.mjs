@@ -295,6 +295,8 @@ async function startApp() {
 	const env = {
 		...process.env,
 		SECRET_KEY: randomBytes(32).toString("base64"),
+		// Without this the app uses the container path, which is not writable in CI and may hold a real account locally.
+		SIGNAL_DATA_DIR: path.join(data, "signal"),
 		JUSTUP_DATA_DIR: data, JUSTUP_HOST: "127.0.0.1", JUSTUP_PORT: String(port), LOG_LEVEL: "WARNING",
 		// The first-boot GeoIP download is not needed here; a dead proxy makes it fail instantly.
 		HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1,localhost",
