@@ -332,9 +332,10 @@ test("peaks render as red triangles with solid stems to the median and no connec
 					for (let y = ys.top; y <= ys.bottom; y += 1 / ratio) if (isPeak(x * ratio, y * ratio, 64)) between += 1;
 				}
 				const area = chart.chartArea;
-				return { stemRun, between, gap: second.x - first.x, count: stems.length, inside: stems.every((st) => st.top >= area.top - 1 && st.bottom <= area.bottom + 1) };
+				return { anim: window.Chart.animator.has(chart), stemRun, between, gap: second.x - first.x, count: stems.length, inside: stems.every((st) => st.top >= area.top - 1 && st.bottom <= area.bottom + 1) };
 			});
 			assert.equal(pixels.count, 2, `${theme}: two separate peaks`);
+			console.log('PROBE', theme, JSON.stringify(pixels));
 			assert.ok(pixels.stemRun.every((share) => share > 0.8), `${theme}: each stem is drawn solid down to its median (${pixels.stemRun})`);
 			assert.ok(pixels.gap > 100, `${theme}: the stems leave room to look for a line (${pixels.gap}px)`);
 			assert.equal(pixels.between, 0, `${theme}: no line connects the two peaks`);
