@@ -17,12 +17,13 @@ import { collectPageErrors } from "./page-errors.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MODALS = path.join(ROOT, "app", "templates", "settings", "modals.html");
 
+// material-icons.css bounds the icon boxes; settings.storage.js, not loaded here, enables the restore fields.
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/static/css/bootstrap.min.css"><link rel="stylesheet" href="/static/css/ui.css">
+<link rel="stylesheet" href="/static/css/bootstrap.min.css"><link rel="stylesheet" href="/static/css/material-icons.css"><link rel="stylesheet" href="/static/css/ui.css">
 </head><body><button type="button" id="opener">Open</button>
 ${readFileSync(MODALS, "utf8")}
-${recipientScripts().map((src) => `<script src="/static/js/${src}"></script>`).join("")}</body></html>`;
+${recipientScripts().map((src) => `<script src="/static/js/${src}"></script>`).join("")}<script>document.getElementById("restore-fields").disabled = false;</script></body></html>`;
 
 const test = base.extend({
 	modalBase: [async ({}, use) => {
@@ -171,7 +172,12 @@ test("modal semantics, focus and geometry @modal", async ({ page, browserName, m
 					await page.keyboard.press("Tab");
 					if (!(await page.evaluate((i) => { const a = document.activeElement; return a === document.body || document.getElementById(i).contains(a); }, id))) { fail("Tab reached content behind the dialog"); break; }
 				}
-				await page.evaluate((i) => document.getElementById(i).querySelector("input:not(.visually-hidden), .modal-footer .btn")?.focus(), id);
+				const refocused = await page.evaluate((i) => {
+					const m = document.getElementById(i);
+					m.querySelector("input:not([type=hidden]):not(.visually-hidden), .modal-footer .btn")?.focus();
+					return m.contains(document.activeElement);
+				}, id);
+				if (!refocused) fail("no field or footer action takes focus");
 				await page.keyboard.press("Escape");
 				if (!(await closed(page, id))) {
 					fail("Escape did not close the dialog");

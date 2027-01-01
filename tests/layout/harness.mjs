@@ -1530,6 +1530,29 @@ async function auditShellSelfTest(context) {
 	// The too-high footer is a different class than a footer outside the viewport.
 	const high = await run(".ju-shell{height:calc(100vh - 80px)}", "top");
 	assert.ok(!high.has("footer-outside-viewport") && !high.has("shell-viewport-overflow"), "shell self-test: too-high footer was misclassified");
+	await auditActionBarSelfTest(context);
+}
+
+// A persistent bar may overlap a panel that cannot fit above it, never a control or a region that can.
+async function auditActionBarSelfTest(context) {
+	const css = readFileSync(path.join(repo, "app/static/css/gentelella-layout.css"), "utf8");
+	const page = await context.newPage();
+	const covered = async (content, barHeight) => {
+		await page.setContent(`<!doctype html><style>body{margin:0}${css}</style><div id="app-shell" class="ju-shell"><div class="ju-content">
+			<header class="ju-topbar">Top</header><main id="main-content"><form><div style="height:800px"></div>${content}<div style="height:600px"></div>
+			<div class="ui-form-actions" style="position:sticky;bottom:0;height:${barHeight}px;background:#fff"><button type="submit">Save</button></div></form></main>
+			<footer class="ju-footer">Footer</footer></div></div>`);
+		return (await runAudit(page, "top")).issues.filter((issue) => issue.type === "control-covered").map((issue) => issue.node);
+	};
+	try {
+		const short = await covered('<button id="b" type="button">Apply</button><input id="f"><div id="r" tabindex="0" style="height:60px">Region</div>', 200);
+		for (const node of ["button#b", "input#f", "div#r"]) assert.ok(short.includes(node), `action bar self-test: covered ${node} not reported (got ${short})`);
+		const panel = '<div id="p" tabindex="0" style="height:2000px">Panel</div>';
+		assert.deepEqual(await covered(panel, 200), [], "action bar self-test: a panel taller than the free area was reported");
+		assert.deepEqual(await covered(panel, 700), ["div#p"], "action bar self-test: a bar covering most of main was not reported for a tall panel");
+	} finally {
+		await page.close();
+	}
 }
 
 // The sandbox notice is dropped for pages with sandboxed frames only, and only when the text matches exactly.

@@ -295,12 +295,18 @@ test("peaks render as red triangles with solid stems to the median and no connec
 			assert.ok(config.noNull && config.solid && config.singleAxis, `${theme}: stems above their median on one axis, solid curves`);
 			assert.ok(config.tooltip.includes(`${config.real} ms`) && config.tooltip.includes("median"), `${theme}: tooltip keeps the real maximum and median (${config.tooltip})`);
 
-			// Canvas pixels: only the two-peak port stays visible, so the row between its stems must hold no peak color.
+			// Canvas pixels: only the two-peak port stays visible, so the space between its stems must hold no peak color.
 			const pixels = await page.evaluate(() => {
 				const canvas = document.getElementById("chart-combined");
 				const chart = window.Chart.getChart(canvas);
 				chart.data.datasets.forEach((d, i) => chart.setDatasetVisibility(i, d._kind === "status" || d._srcKey === "tcp:8443"));
 				chart._showPeaks = true;
+				const peak = chart.data.datasets.find((d) => d._kind === "peak" && d._srcKey === "tcp:8443");
+				// The dark theme's outage-band edges are within the color tolerance of a peak.
+				Object.entries(chart.options.plugins.annotation.annotations).forEach(([key, box]) => { if (key.startsWith("down")) box.display = false; });
+				// In 24 h the peaks can be one 30 min bucket apart; zoom to them so the space between is never empty.
+				const [from, to] = [peak.data[0].x, peak.data[peak.data.length - 1].x];
+				Object.assign(chart.options.scales.x, { min: from - (to - from) / 10, max: to + (to - from) / 10 });
 				chart.update("none");
 				const probe = document.createElement("canvas").getContext("2d");
 				probe.fillStyle = chart._palette.peak;
@@ -308,11 +314,10 @@ test("peaks render as red triangles with solid stems to the median and no connec
 				const rgb = Array.from(probe.getImageData(0, 0, 1, 1).data.slice(0, 3));
 				const ratio = canvas.width / canvas.clientWidth;
 				const { data, width } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
-				const isPeak = (x, y) => {
+				const isPeak = (x, y, minAlpha = 200) => {
 					const i = (Math.round(y) * width + Math.round(x)) * 4;
-					return data[i + 3] > 200 && [0, 1, 2].every((k) => Math.abs(data[i + k] - rgb[k]) <= 24);
+					return data[i + 3] > minAlpha && [0, 1, 2].every((k) => Math.abs(data[i + k] - rgb[k]) <= 24);
 				};
-				const peak = chart.data.datasets.find((d) => d._kind === "peak" && d._srcKey === "tcp:8443");
 				const ys = chart.scales.y;
 				const stems = peak.data.map((p) => ({ x: chart.scales.x.getPixelForValue(p.x), top: ys.getPixelForValue(p.y), bottom: ys.getPixelForValue(p.median) }));
 				const stemRun = stems.map((st) => {
@@ -321,14 +326,17 @@ test("peaks render as red triangles with solid stems to the median and no connec
 					return hit / Math.max(total, 1);
 				});
 				const [first, second] = stems;
-				const midY = (Math.min(first.top, second.top) + Math.min(first.bottom, second.bottom)) / 2;
+				// A peak-to-peak line runs at marker height, and antialiasing can split it into two faint rows.
 				let between = 0;
-				for (let x = first.x + 6; x < second.x - 6; x += 1 / ratio) if (isPeak(x * ratio, midY * ratio)) between += 1;
+				for (let x = first.x + 6; x < second.x - 6; x += 1 / ratio) {
+					for (let y = ys.top; y <= ys.bottom; y += 1 / ratio) if (isPeak(x * ratio, y * ratio, 64)) between += 1;
+				}
 				const area = chart.chartArea;
-				return { stemRun, between, count: stems.length, inside: stems.every((st) => st.top >= area.top - 1 && st.bottom <= area.bottom + 1) };
+				return { stemRun, between, gap: second.x - first.x, count: stems.length, inside: stems.every((st) => st.top >= area.top - 1 && st.bottom <= area.bottom + 1) };
 			});
 			assert.equal(pixels.count, 2, `${theme}: two separate peaks`);
 			assert.ok(pixels.stemRun.every((share) => share > 0.8), `${theme}: each stem is drawn solid down to its median (${pixels.stemRun})`);
+			assert.ok(pixels.gap > 100, `${theme}: the stems leave room to look for a line (${pixels.gap}px)`);
 			assert.equal(pixels.between, 0, `${theme}: no line connects the two peaks`);
 			assert.ok(pixels.inside, `${theme}: stems stay inside the plot area`);
 			await page.evaluate(() => {

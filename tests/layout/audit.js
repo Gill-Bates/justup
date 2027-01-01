@@ -297,8 +297,17 @@
 			if (persistent) {
 				const saved = main.scrollTop;
 				el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-				const r = el.getBoundingClientRect();
-				const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				let r = el.getBoundingClientRect();
+				let y = r.top + r.height / 2;
+				// A focusable panel taller than the room above the bar never clears it: its top has to fill most of <main> instead.
+				if (!el.matches("a[href], button, input, select, textarea, summary") && r.height > bar.getBoundingClientRect().top - main.getBoundingClientRect().top) {
+					el.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+					r = el.getBoundingClientRect();
+					const from = Math.max(r.top, main.getBoundingClientRect().top);
+					const room = bar.getBoundingClientRect().top - from;
+					y = room >= main.clientHeight / 2 ? from + room / 2 : r.top + r.height / 2;
+				}
+				const hit = document.elementFromPoint(r.left + r.width / 2, y);
 				reachable = !!hit && (el === hit || el.contains(hit) || hit.contains(el) || !!(el.labels && Array.from(el.labels).some((l) => l.contains(hit))));
 				main.scrollTo({ top: saved, behavior: "instant" });
 			}

@@ -17,7 +17,7 @@ import { collectPageErrors } from "./page-errors.mjs";
 
 const CLS_BUDGET = 0.01;
 
-async function open(browser, app, adminState, viewport, { transform = null } = {}) {
+async function open(browser, app, adminState, viewport, { transform = null, liveEvents = true } = {}) {
 	const context = await browser.newContext({ viewport, storageState: adminState });
 	const page = await context.newPage();
 	const problems = [];
@@ -46,6 +46,8 @@ async function open(browser, app, adminState, viewport, { transform = null } = {
 		if (transform) body = await transform(body, new URL(route.request().url()));
 		await route.fulfill({ response, body });
 	});
+	// A stream that never answers delivers no events, so only the test's own refresh can write.
+	if (!liveEvents) await page.route("**/ui/events", () => {});
 	await page.goto(app.base + "/ui/targets", { waitUntil: "load" });
 	await page.waitForFunction(() => document.querySelectorAll("#targets-table tbody tr[data-search]").length >= 4, null, { timeout: 20000 });
 	await page.waitForFunction(() => !document.querySelector("#targets-table .status-unknown, #targets-table [hx-get*='/ui/fragments/uptime/']"), null, { timeout: 20000 });
@@ -55,7 +57,7 @@ async function open(browser, app, adminState, viewport, { transform = null } = {
 
 for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
 	test(`a changed poll rewrites only the changed cell at ${viewport.width}x${viewport.height} @targets-live-update`, async ({ browser, app, adminState }) => {
-		const { context, page, problems, setMode, getRouteError } = await open(browser, app, adminState, viewport);
+		const { context, page, problems, setMode, getRouteError } = await open(browser, app, adminState, viewport, { liveEvents: false });
 		try {
 			// Tag the live nodes, then watch the container.
 			await page.evaluate(() => {
@@ -239,6 +241,12 @@ const offsetOf = (page, id) => page.evaluate((rowId) => {
 }, id);
 const scrollOf = (page) => page.evaluate(() => { const main = document.getElementById("main-content"); return { top: main.scrollTop, max: main.scrollHeight - main.clientHeight }; });
 
+// Counts settled list swaps; registered after the app's listener, so its work is done when the count rises.
+const watchListSettle = (page) => page.evaluate(() => {
+	window.__listSettled = 0;
+	document.body.addEventListener("htmx:afterSettle", (event) => { if (event.target.id === "targets-table") window.__listSettled += 1; });
+});
+
 // Resolves once the response for the next fragment request was handled by htmx and the request is done.
 async function refreshAndSettle(page) {
 	const answered = page.waitForResponse((response) => response.url().includes("/ui/fragments/targets-table"));
@@ -251,7 +259,9 @@ for (const viewport of SHORT_VIEWPORTS) {
 	const label = `${viewport.width}x${viewport.height}`;
 
 	test(`an identical answer writes nothing and keeps scroll and focus at ${label} @targets-live-update`, async ({ browser, app, adminState }) => {
-		const { context, page, problems } = await open(browser, app, adminState, viewport);
+		// A scheduled check reloads status cells by itself and can change the data: replay the loaded answer.
+		let loaded = null;
+		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body) => (loaded ??= body), liveEvents: false });
 		try {
 			const scrollTop = await arm(page, 140);
 			await focusQuietly(page, "#targets-table tbody tr:not([hidden]) td[data-label=Name] a >> nth=1");
@@ -489,7 +499,7 @@ for (const viewport of SHORT_VIEWPORTS) {
 
 test(`refresh events inside the throttle window collapse into one trailing refresh @targets-live-update`, async ({ browser, app, adminState }) => {
 	let requests = 0;
-	const { context, page, problems } = await open(browser, app, adminState, { width: 1280, height: 720 }, { transform: (body) => { requests += 1; return body; } });
+	const { context, page, problems } = await open(browser, app, adminState, { width: 1280, height: 720 }, { transform: (body) => { requests += 1; return body; }, liveEvents: false });
 	try {
 		const baseline = requests;
 		// Three events in the same window: the first starts a refresh, the other two leave one trailing refresh.
@@ -505,14 +515,15 @@ test(`refresh events inside the throttle window collapse into one trailing refre
 
 for (const viewport of SHORT_VIEWPORTS) {
 	test(`a pager click starts at the top of the list and keeps focus on a pager button at ${viewport.width}x${viewport.height} @targets-live-update`, async ({ browser, app, adminState }) => {
-		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body, url) => pagedWorld(body, Number(url.searchParams.get("page") ?? 1)) });
+		const { context, page, problems } = await open(browser, app, adminState, viewport, { transform: (body, url) => pagedWorld(body, Number(url.searchParams.get("page") ?? 1)), liveEvents: false });
 		try {
 			await arm(page, "end");
+			await watchListSettle(page);
 			await page.focus('#targets-table .page-link[aria-label="Next page"]');
 			await page.evaluate(() => { document.getElementById("main-content").scrollTop = 1e6; });
 			await page.keyboard.press("Enter");
-			await page.waitForFunction(() => document.getElementById("targets-page-state").value === "2");
-			await page.waitForFunction(() => !document.querySelector("#targets-table.htmx-request"));
+			// The request class is gone before htmx settles, and the scroll and focus hand-over run on settle.
+			await page.waitForFunction(() => window.__listSettled > 0);
 			const pageNumber = await page.evaluate(() => document.querySelector("#targets-table .text-body-secondary.small").textContent.trim());
 			assert.equal(pageNumber, "Page 2 of 2");
 			const listTop = await page.evaluate(() => Math.round(document.getElementById("targets-table").getBoundingClientRect().top - document.getElementById("main-content").getBoundingClientRect().top));
@@ -525,3 +536,34 @@ for (const viewport of SHORT_VIEWPORTS) {
 		}
 	});
 }
+
+test(`a background answer between the pager swap and its settle keeps the pager hand-over @targets-live-update`, async ({ browser, app, adminState }) => {
+	const { context, page, problems } = await open(browser, app, adminState, SHORT_VIEWPORTS[0], { transform: (body, url) => pagedWorld(body, Number(url.searchParams.get("page") ?? 1)), liveEvents: false });
+	try {
+		await arm(page, "end");
+		await watchListSettle(page);
+		await page.evaluate(() => {
+			// A long settle delay holds the window open; the recorded order proves the answer fell inside it.
+			window.htmx.config.defaultSettleDelay = 3000;
+			window.__order = [];
+			const table = document.getElementById("targets-table");
+			table.addEventListener("htmx:afterSwap", (event) => {
+				if (event.target !== table || window.__order.length) return;
+				window.__order.push("swap");
+				window.htmx.trigger(table, "refresh");
+			});
+			table.addEventListener("htmx:beforeSwap", (event) => { if (event.target === table && window.__order.length) window.__order.push("answer"); });
+			table.addEventListener("htmx:afterSettle", (event) => { if (event.target === table) window.__order.push("settle"); });
+		});
+		await page.focus('#targets-table .page-link[aria-label="Next page"]');
+		await page.keyboard.press("Enter");
+		await page.waitForFunction(() => window.__listSettled > 0);
+		assert.deepEqual(await page.evaluate(() => window.__order), ["swap", "answer", "settle"]);
+		const listTop = await page.evaluate(() => Math.round(document.getElementById("targets-table").getBoundingClientRect().top - document.getElementById("main-content").getBoundingClientRect().top));
+		assert.ok(listTop >= -1, `the new page does not start at the top of the list (${listTop}px)`);
+		assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Previous page");
+		assert.deepEqual(problems, []);
+	} finally {
+		await context.close();
+	}
+});

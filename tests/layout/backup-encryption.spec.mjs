@@ -62,6 +62,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 768, height: 600 }
             await page.locator("#restore-file").setInputFiles({ name: "renamed.jupbackup", mimeType: "application/octet-stream", buffer: encrypted });
             const dialog = page.getByRole("dialog", { name: "Confirm Restore" });
             await expect(dialog).toBeVisible();
+            await expect(dialog.getByLabel("Backup password", { exact: true })).toBeFocused();
             await dialog.getByLabel("Backup password", { exact: true }).fill("Wrong synthetic backup passphrase!");
             await dialog.getByLabel("Current administrator password").fill("Layout-Check-Pw-2026!");
             const responseEvent = page.waitForResponse((response) => new URL(response.url()).pathname === "/settings/restore");

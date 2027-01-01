@@ -14,6 +14,7 @@ The worker client is replaced by a local stand-in; no Nmap process and no networ
 from __future__ import annotations
 
 import asyncio
+import socket
 import threading
 import time
 from datetime import timedelta
@@ -390,7 +391,14 @@ class TestValidation:
             "localhost",
         ],
     )
-    def test_invalid_or_forbidden_hosts(self, client, stub, host):
+    def test_invalid_or_forbidden_hosts(self, client, stub, monkeypatch, host):
+        # "10.0.0.1-10" is a well-formed hostname; without this the verdict depends on the speed of a real DNS server.
+        def resolve(name, *args, _real=socket.getaddrinfo, **kwargs):
+            if name == "localhost":
+                return _real(name, *args, **kwargs)
+            raise socket.gaierror(socket.EAI_NONAME, "unknown")
+
+        monkeypatch.setattr(socket, "getaddrinfo", resolve)
         response = _start(client, host=host)
         assert response.status_code == 422
         assert stub.calls == []

@@ -355,7 +355,6 @@
 		const detail = event.detail;
 		// Status and uptime cells swap on their own while a list swap settles; only a swap of the list resets it.
 		if (!detail || detail.target !== container || event.target !== container) return;
-		transaction = null;
 		if (!detail.xhr || detail.xhr.status !== 200 || typeof detail.serverResponse !== 'string') return;
 		if (isSuperseded(detail)) {
 			detail.shouldSwap = false;
@@ -380,7 +379,8 @@
 			}
 		}
 		holdAnchor = null;
-		transaction = begin(userAction);
+		// Until the settle, only a user request may replace the state captured before the previous swap.
+		if (!transaction || userAction) transaction = begin(userAction);
 	});
 
 	// Registered after targets-search.js, so its filter and group state are applied before the scroll is restored.

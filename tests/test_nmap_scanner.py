@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 import stat
 import sys
 import textwrap
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -254,7 +256,9 @@ class TestArguments:
         "host",
         ["10.0.0.0/24", "10.0.0.1-5", "10.0.0.1 10.0.0.2", "-oN /tmp/x", "a,b", "--script=x", "", "127.0.0.1"],
     )
-    def test_no_cidr_ranges_lists_options_or_blocked_targets(self, use, host):
+    def test_no_cidr_ranges_lists_options_or_blocked_targets(self, use, monkeypatch, host):
+        # "10.0.0.1-5" is a well-formed hostname; without this the verdict depends on the speed of a real DNS server.
+        monkeypatch.setattr(socket, "getaddrinfo", Mock(side_effect=socket.gaierror(socket.EAI_NONAME, "unknown")))
         use(OK_BODY)
         with pytest.raises(NmapScannerError) as exc:
             asyncio.run(scanner.scan_selected_ports(host, [22], [], timeout=5))

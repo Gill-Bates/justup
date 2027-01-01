@@ -37,7 +37,7 @@
 	var skipReturn = new WeakSet(); // child dialogs whose next hidden event hands focus back to the parent
 
 	function usable(el) {
-		if (!el || el.disabled || el.hidden || el.readOnly) return false;
+		if (!el || el.matches(':disabled') || el.hidden || el.readOnly) return false;
 		if (el.closest('[hidden], [inert]') || el.getAttribute('aria-hidden') === 'true') return false;
 		return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
 	}
