@@ -32,7 +32,6 @@ Contract:
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import os
@@ -135,13 +134,9 @@ class EgressResult(TypedDict):
 def parse_echo_address(text: str, family: Family) -> str | None:
     """Return the canonical global address of ``family`` or None (also rejects IPv4-mapped forms)."""
     try:
-        canonical = parse_public_ip(text, family)
-        ip = ipaddress.ip_address(canonical)
+        return parse_public_ip(text, family)
     except TargetError, ValueError:
         return None
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        return None
-    return canonical
 
 
 def _detector() -> PublicIPDetector:

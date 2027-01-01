@@ -32,11 +32,34 @@ from app.utils.time import utcnow
 _log = logging.getLogger(__name__)
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 NOT_INSTALLED = "Nmap is not installed on this host. Install the nmap package and restart justUp!"
+# The owner pid in the name lets a later start recognise directories a killed process left behind.
+_DIR_PREFIX = "justup-nmap-"
 
 
 def external_worker_configured() -> bool:
     """True when something else (the container entrypoint) owns the worker socket."""
     return bool(os.environ.get("JUSTUP_NMAP_SOCKET"))
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _remove_orphaned_directories(tmp: Path | None = None) -> None:
+    """Remove socket directories of dead web processes that never reached stop()."""
+    for path in (tmp or Path(tempfile.gettempdir())).glob(f"{_DIR_PREFIX}*"):
+        owner, separator, _ = path.name[len(_DIR_PREFIX) :].partition("-")
+        if not separator or not owner.isdigit() or int(owner) <= 0 or _pid_alive(int(owner)):
+            continue
+        if path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.getuid():
+            continue
+        shutil.rmtree(path, ignore_errors=True)
 
 
 class LocalWorker:
@@ -64,8 +87,9 @@ class LocalWorker:
             self._status("failed", "nmap binary not found", NOT_INSTALLED)
             _log.warning("%s Port discovery stays unavailable.", NOT_INSTALLED)
             return
+        _remove_orphaned_directories()
         # The private 0700 directory keeps the socket away from other local users.
-        self._directory = Path(tempfile.mkdtemp(prefix="justup-nmap-"))
+        self._directory = Path(tempfile.mkdtemp(prefix=f"{_DIR_PREFIX}{os.getpid()}-"))
         nmap_client.SOCKET_PATH = str(self._directory / "nmap.sock")
         self._task = asyncio.create_task(self._supervise(), name="nmap-local-worker")
 

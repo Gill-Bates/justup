@@ -201,3 +201,14 @@ def test_status_endpoint_hides_accounts_and_refresh_for_non_admin(monkeypatch):
     assert user["accounts"] == [] and user["reachable"] is True
     assert admin["accounts"] == ["+49***78"]
     assert seen == [False, True]
+
+
+def test_unwritable_data_dir_is_reported_as_unavailable_status(tmp_path):
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("", encoding="utf-8")
+    backend = mod.SignalCliBackend(cli_path="/bin/true", data_dir=str(blocker / "signal"))
+
+    status = backend.status(force_refresh=True)
+
+    assert status.reachable is False and status.registered is False
+    assert status.error is not None and "data directory" in status.error

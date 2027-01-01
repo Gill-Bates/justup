@@ -11,19 +11,6 @@ set -e
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-# Ensure Python output is not lost on crashes/restarts
-export PYTHONUNBUFFERED=1
-export PYTHONFAULTHANDLER=1
-export PYTHONIOENCODING=utf-8
-
-# UTF-8 locale for proper emoji/unicode support in notifications
-export LANG=${LANG:-en_US.UTF-8}
-export LC_ALL=${LC_ALL:-en_US.UTF-8}
-
-# Reduce risk of OpenBLAS threading issues on small/old hosts
-export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
-export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
-
 # Build JAVA_TOOL_OPTIONS from customizable env vars (signal-cli memory tuning)
 export JAVA_TOOL_OPTIONS="-Dsignal-cli.home=${SIGNAL_DATA_DIR:-/app/data/signal} -Xms${JAVA_XMS:-64m} -Xmx${JAVA_XMX:-256m}"
 

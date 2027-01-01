@@ -222,8 +222,6 @@ class SignalCliBackend(SignalBackend):
         self._last_send_times: dict[str, float] = {}
         self._send_lock = threading.Lock()
 
-        Path(self._data_dir).mkdir(parents=True, exist_ok=True)
-
     def __del__(self) -> None:
         """Cleanup: Terminate any lingering link process.
 
@@ -280,6 +278,19 @@ class SignalCliBackend(SignalBackend):
             return resolved
         raise SignalNotInstalled(f"signal-cli not found: {self._cli_path}")
 
+    def _ensure_data_dir(self) -> None:
+        """Create the signal-cli data directory on first use; a failure is reported, not raised at construction.
+
+        Raises:
+            SignalUnavailable: if the directory cannot be created
+        """
+        try:
+            Path(self._data_dir).mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise SignalUnavailable(
+                f"Signal data directory cannot be created: {self._data_dir} ({exc.strerror or type(exc).__name__})"
+            ) from exc
+
     def _run_signal_cli(
         self,
         args: list[str],
@@ -302,6 +313,7 @@ class SignalCliBackend(SignalBackend):
             SignalTimeout: if command times out
         """
         resolved = self._resolve_cli()
+        self._ensure_data_dir()
 
         cmd = [
             resolved,
@@ -635,6 +647,7 @@ class SignalCliBackend(SignalBackend):
 
         try:
             resolved = self._resolve_cli()
+            self._ensure_data_dir()
 
             self._cleanup_link_process()
 

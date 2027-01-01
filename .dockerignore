@@ -7,8 +7,21 @@
 # Block everything by default (also covers .git/, .gitignore, data/, docs/, tests/)
 **
 
-# ─── ALLOW: Application files ───
-!app/**
+# ─── ALLOW: Application files, by suffix (an allowlist: stray data, keys or databases under app/ stay out) ───
+!app/**/*.py
+!app/**/*.js
+!app/**/*.css
+!app/**/*.html
+!app/**/*.md
+!app/**/*.svg
+!app/**/*.png
+!app/**/*.ttf
+!app/**/*.woff2
+!app/**/*.json
+!app/**/*.geojson
+!app/**/*.txt
+!app/justup-cli
+!app/static/vendor/gentelella/LICENSE
 
 # ─── ALLOW: Build inputs read by docker/Dockerfile ───
 !docker/entrypoint.sh

@@ -24,6 +24,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
+from gillbates_sqlite_toolkit import SqliteToolkitError, backup_to, connect
+
 from ..db import sqlite as sqlite_db
 from .crypto import decrypt_secret, derive_domain_keys
 
@@ -271,16 +273,13 @@ def snapshot_database(source: Path, dest: Path) -> None:
     """Copy a live database transaction-consistently with the SQLite online backup API."""
     dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        src_conn = sqlite3.connect(f"{source.resolve().as_uri()}?mode=rw", uri=True, timeout=30)
+        # Callers run the integrity and schema checks on the snapshot right after this copy.
+        src_conn = connect(source, read_only=True, journal_mode=None, synchronous=None, busy_timeout_ms=30_000)
         try:
-            dst_conn = sqlite3.connect(str(dest))
-            try:
-                src_conn.backup(dst_conn)
-            finally:
-                dst_conn.close()
+            backup_to(src_conn, dest, verify=False)
         finally:
             src_conn.close()
-    except sqlite3.Error as exc:
+    except (sqlite3.Error, SqliteToolkitError, OSError) as exc:
         _log.error("SQLite snapshot of %s failed: %s", source.name, exc)
         raise BackupError(f"Backup failed: could not snapshot database {source.name}") from exc
 

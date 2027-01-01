@@ -14,6 +14,8 @@ import asyncio
 import os
 import signal
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -91,6 +93,22 @@ async def test_worker_is_started_ready_supervised_and_cleaned_up(local):
         socket_dir = local._directory
         await local.stop()
     assert not socket_dir.exists()
+
+
+def test_socket_directories_of_dead_web_processes_are_removed(tmp_path):
+    dead_pid = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    orphan = tmp_path / f"justup-nmap-{dead_pid}-orphan"
+    live = tmp_path / f"justup-nmap-{os.getpid()}-live"
+    unowned = tmp_path / "justup-nmap-unowned"
+    for directory in (orphan, live, unowned):
+        directory.mkdir()
+
+    nmap_local._remove_orphaned_directories(tmp_path)
+
+    assert not orphan.exists()
+    assert live.exists() and unowned.exists()
 
 
 async def _ready() -> bool:

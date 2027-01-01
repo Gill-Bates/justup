@@ -88,7 +88,6 @@ RUN rm -rf /usr/local/lib/python3.14/site-packages/pip* \
 FROM deps-builder AS app-source
 # App source (pure Python, no compilation step)
 COPY app/ app/
-COPY pyproject.toml ./
 # Remove __pycache__ directories
 RUN find app/ -type d -name "__pycache__" -prune -exec rm -rf {} +
 
@@ -564,6 +563,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIA
  # Under no-new-privileges, ping sockets depend on the kernel's ping_group_range.
  && setcap cap_net_raw+ep /bin/ping \
  && chmod u-s /bin/ping \
+ && apt-get purge -y libcap2-bin \
  && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* \
  && sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen \
