@@ -5,6 +5,7 @@
 //
 
 import { test as base } from "@playwright/test";
+import { recordHangDiagnostics } from "./hang-diagnostics.mjs";
 import { seed, startApp } from "./harness.mjs";
 
 function parseColor(value) {
@@ -48,6 +49,7 @@ export async function deleteTargets(browser, app, adminState, ids) {
 }
 
 export const test = base.extend({
+	hangDiagnostics: [recordHangDiagnostics, { auto: true }],
 	app: [async ({}, use) => {
 		const app = await startApp();
 		try {
