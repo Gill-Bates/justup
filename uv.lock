@@ -656,6 +656,15 @@ wheels = [
 ]
 
 [[package]]
+name = "gillbates-hardware-governor"
+version = "0.1.1"
+source = { registry = "https://gill-bates.github.io/python-wheels/simple/" }
+wheels = [
+    { url = "https://github.com/Gill-Bates/python-wheels/releases/download/ci-52996557110/gillbates_hardware_governor-0.1.1-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:76013328161daaf6c4ecb8e9b870853d922dde4332d2a4a9d056ba91b3b9fab5" },
+    { url = "https://github.com/Gill-Bates/python-wheels/releases/download/ci-52996557110/gillbates_hardware_governor-0.1.1-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:5471f93616573148a06215e52a7342238f81eddaa4c1b39453d0454110690a1c" },
+]
+
+[[package]]
 name = "gillbates-logging"
 version = "0.18.1"
 source = { registry = "https://gill-bates.github.io/python-wheels/simple/" }
@@ -832,6 +841,7 @@ dependencies = [
     { name = "gillbates-country-flags" },
     { name = "gillbates-geoip" },
     { name = "gillbates-github-release-checker" },
+    { name = "gillbates-hardware-governor" },
     { name = "gillbates-logging" },
     { name = "gillbates-public-ip" },
     { name = "gillbates-shutdown-handler" },
@@ -883,6 +893,7 @@ requires-dist = [
     { name = "gillbates-country-flags", specifier = "==0.6.4", index = "https://gill-bates.github.io/python-wheels/simple/" },
     { name = "gillbates-geoip", specifier = "==0.17.1", index = "https://gill-bates.github.io/python-wheels/simple/" },
     { name = "gillbates-github-release-checker", specifier = "==0.3.6", index = "https://gill-bates.github.io/python-wheels/simple/" },
+    { name = "gillbates-hardware-governor", specifier = "==0.1.1", index = "https://gill-bates.github.io/python-wheels/simple/" },
     { name = "gillbates-logging", specifier = "==0.18.1", index = "https://gill-bates.github.io/python-wheels/simple/" },
     { name = "gillbates-public-ip", specifier = "==0.14.3", index = "https://gill-bates.github.io/python-wheels/simple/" },
     { name = "gillbates-shutdown-handler", specifier = "==0.15.4", index = "https://gill-bates.github.io/python-wheels/simple/" },

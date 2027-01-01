@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import importlib.util
 import re
 import subprocess
@@ -157,6 +158,26 @@ def test_public_dependencies_of_shared_packages_are_declared_directly():
         for entry in packages[name].get("dependencies", [])
     }
     assert required - declared == set()
+
+
+def test_extras_of_shared_packages_accept_the_direct_pins():
+    """Wheels are installed with --no-deps, so a pin outside an extra's range breaks that extra at run time."""
+    pins = {canonicalize_name(dep.name): dep for dep in _direct_dependencies()}
+    conflicts = []
+    for name in pins:
+        if not name.startswith("gillbates-"):
+            continue
+        for raw in importlib.metadata.requires(name) or []:
+            requirement = Requirement(raw)
+            if requirement.marker is None or "extra" not in str(requirement.marker):
+                continue
+            direct = pins.get(canonicalize_name(requirement.name))
+            if direct is None:
+                continue
+            pinned = next(iter(direct.specifier)).version
+            if not requirement.specifier.contains(pinned, prereleases=True):
+                conflicts.append(f"{name} extra needs {requirement.specifier}, manifest pins {pinned}")
+    assert conflicts == []
 
 
 def test_runtime_installers_do_not_reference_github_sslyze_sources():

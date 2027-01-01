@@ -44,7 +44,7 @@ Dev tools remain pinned in the `dev` extra; Zensical is in the
 
 ### Shared packages
 
-Ten runtime packages ship as prebuilt compiled wheels on the explicit PEP 503 index
+Eleven runtime packages ship as prebuilt compiled wheels on the explicit PEP 503 index
 `https://gill-bates.github.io/python-wheels/simple/` (cp314, `manylinux_2_28_x86_64`
 and `manylinux_2_28_aarch64`). `pyproject.toml` pins their exact versions and binds
 every `gillbates-*` package to the `gillbates` index in `[tool.uv.sources]`;
@@ -53,7 +53,7 @@ exports those hash-locked requirements without changing the public dependency ra
 
 | Package | Integration in justUp! |
 | --- | --- |
-| `gillbates-auth-toolkit` | Signed login proofs and honeypot validation |
+| `gillbates-auth-toolkit` | Signed login proofs, honeypot validation and backup encryption (`encryption` extra) |
 | `gillbates-country-flags` | Bundled flag assets |
 | `gillbates-github-release-checker` | Release version comparison |
 | `gillbates-geoip` | GeoLite2 City and ASN download and lookup |

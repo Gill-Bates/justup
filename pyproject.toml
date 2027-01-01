@@ -15,6 +15,7 @@ dependencies = [
     "gillbates-country-flags==0.6.4",
     "gillbates-github-release-checker==0.3.6",
     "gillbates-geoip==0.17.1",
+    "gillbates-hardware-governor==0.1.1",
     "gillbates-logging==0.18.1",
     "gillbates-public-ip==0.14.3",
     "gillbates-shutdown-handler==0.15.4",
@@ -220,6 +221,7 @@ gillbates-auth-toolkit = { index = "gillbates" }
 gillbates-ci-toolkit = { index = "gillbates" }
 gillbates-country-flags = { index = "gillbates" }
 gillbates-geoip = { index = "gillbates" }
+gillbates-hardware-governor = { index = "gillbates" }
 gillbates-github-release-checker = { index = "gillbates" }
 gillbates-logging = { index = "gillbates" }
 gillbates-public-ip = { index = "gillbates" }
