@@ -266,7 +266,9 @@ test("combined chart draws every API point of a series after a reload @combined-
 	}
 });
 
-test("peaks render as red triangles with solid stems to the median and no connecting line @combined-legend", async ({ browser, app, adminState }) => {
+// Known flake: in CI the stem share was 0 once (not reproduced in 40 probe runs); cause unproven, see .agents/tasks/justup-feature-v1.1.0-layout-fix/report.md.
+// The annotation records the exception only; it does not change the result, and Playwright offers no expiry for it.
+test("peaks render as red triangles with solid stems to the median and no connecting line @combined-legend", { annotation: { type: "known-flake", description: "CI once measured 0 stem pixels; cause not established (report.md); owner reviews the exception" } }, async ({ browser, app, adminState }) => {
 	const { context, page, problems } = await openTarget(browser, app, adminState, VIEWPORTS[0]);
 	try {
 		for (const theme of THEMES) {
