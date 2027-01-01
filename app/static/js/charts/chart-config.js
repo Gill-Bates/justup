@@ -111,6 +111,25 @@ function createAreaGradient(color, topAlpha) {
   };
 }
 
+// The zoom plugin drops chart events for 500 ms after a drag, mouseout included, so the
+// hover would stick and come back on the next update. `_lastEvent` is what Chart.js replays.
+window.Chart?.register?.({
+  id: "justupClearHoverOnLeave",
+  afterInit(chart) {
+    chart._clearHover = () => {
+      if (!chart._lastEvent && !chart.getActiveElements().length) return;
+      chart._lastEvent = null;
+      chart.setActiveElements([]);
+      chart.tooltip?.setActiveElements([], { x: 0, y: 0 });
+      chart.update("none");
+    };
+    chart.canvas?.addEventListener("mouseleave", chart._clearHover);
+  },
+  beforeDestroy(chart) {
+    chart.canvas?.removeEventListener("mouseleave", chart._clearHover);
+  },
+});
+
 /**
  * Zoom/pan plugin options (shared by all line charts).
  * Requires chartjs-plugin-zoom.

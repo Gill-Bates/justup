@@ -96,6 +96,41 @@ async function zoomIntoBand(page, id) {
 	return zoomed;
 }
 
+test("chart-combined tooltip stays gone when the pointer leaves right after a drag zoom @combined-clip", async ({ browser, app, adminState }) => {
+	const id = "chart-combined";
+	const { context, page } = await open(browser, app, adminState, VIEWPORTS[0], "light", id);
+	try {
+		const point = await page.evaluate((canvasId) => {
+			const canvas = document.getElementById(canvasId);
+			const chart = window.Chart.getChart(canvas);
+			const rect = canvas.getBoundingClientRect();
+			const { left, right } = chart.chartArea;
+			for (const [index, dataset] of chart.data.datasets.entries()) {
+				if (dataset._kind !== "ms" || !chart.isDatasetVisible(index)) continue;
+				const hit = chart.getDatasetMeta(index).data.find((p) => p.x > left + 320 && p.x < right);
+				if (hit) return { x: rect.left + hit.x, y: rect.top + hit.y };
+			}
+			return null;
+		}, id);
+		assert.ok(point, "the fixture has a response-time point to hover");
+		await page.mouse.move(point.x, point.y);
+		await page.waitForFunction((canvasId) => window.Chart.getChart(document.getElementById(canvasId)).tooltip.getActiveElements().length > 0, id);
+		await page.mouse.down();
+		await page.mouse.move(point.x - 300, point.y, { steps: 4 });
+		await page.mouse.up();
+		await page.mouse.move(2, 2); // no wait: the zoom plugin still drops chart events here
+		// A reset redraws the chart without the pointer, which used to bring the tooltip back.
+		const hovered = await page.evaluate((canvasId) => {
+			const chart = window.Chart.getChart(document.getElementById(canvasId));
+			window.JuChartReset.resetChartView(chart);
+			return chart.tooltip.getActiveElements().length;
+		}, id);
+		assert.equal(hovered, 0, "no tooltip while the pointer is outside the chart");
+	} finally {
+		await context.close();
+	}
+});
+
 for (const id of CHARTS) {
 	for (const viewport of VIEWPORTS) {
 		for (const theme of ["light", "dark"]) {
