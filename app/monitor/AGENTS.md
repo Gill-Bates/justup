@@ -8,7 +8,7 @@ Repository and `app/` rules also apply. `scheduler.py` is the single in-process 
 - `quality_probe.py` measures the monitor's own connectivity. While its state is `down` or `degraded`, target
   checks are suspended so the host's outage raises no alerts; keep that gate in front of any new check path.
 - `scheduler.py` owns check cadence, retry and alert state, and writes results through `app/db`. It publishes
-  through `services/event_bus` and `app/services/notifications`; the dependency never points back from them.
+  through `app/services/event_bus.py` and `app/services/notifications`; the dependency never points back from them.
 - Settings that the UI manages (quality score, thresholds) are read through `app/utils/runtime_settings.py`,
   not environment variables.
 - Checks: `tests/test_check_*.py`, `tests/test_scheduler_*.py`, `tests/test_quality_gate.py`,
